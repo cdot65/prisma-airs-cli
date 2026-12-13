@@ -1,72 +1,83 @@
 ---
 name: prisma-airs-cli
 description: >
-  Operate Palo Alto Networks Prisma AIRS with the native Rust `airs` CLI (also invoked as
-  `airs-cli` or `airs-cli-rs`): manage tenants, preflight diagnostics, top-level workspaces
-  and IAM scopes, runtime prompt scanning, security profiles, custom topics, Enterprise DLP,
-  AI Gateway control plane and inference, AI Red Team, Model Security supply chain, AI Supply
-  Chain telemetry, and optional runtime MCP sessions. Use when the user asks to run `airs`,
-  scan prompts, manage AIRS tenants or workspaces/scopes, configure AI Gateway or Red Team,
-  manage runtime profiles/topics/DLP, audit Model Security or supply chain artifacts, or
-  diagnose Prisma AIRS CLI errors.
+  Operate Palo Alto Networks Prisma AIRS with the native Rust `airs` CLI (also `airs-cli` /
+  `airs-cli-rs`) and bundled preflight, fail-closed scan gate, debug log, and workspace
+  diagnostic scripts: manage tenants, workspaces and IAM scopes, runtime prompt scanning,
+  legacy/directional profiles, custom topics, Signal Brief agent reviews, Enterprise DLP, AI
+  Gateway control plane/inference, AI Red Team, Model Security supply chain, and AI Supply
+  Chain telemetry. Use when the user asks to run `airs`, gate prompts fail-closed, review a
+  Signal Brief bundle, manage AIRS tenants/workspaces/scopes, edit directional profiles or
+  DLP/Gateway/Red Team/Model Security resources, or diagnose Prisma AIRS CLI errors or 403s.
 ---
 
 # Prisma AIRS CLI (`airs`)
 
-`airs` is the native Rust CLI for Prisma AIRS (built on `scm-sdk`). Read only the domain
-reference you need from the routing table below; run `airs <command> --help` when exact flags
-or JSON schemas are needed.
+`airs` is the native Rust CLI for Prisma AIRS (built on `scm-sdk`). Load only the domain
+reference you need from the table below, prefer the bundled helper scripts for repeatable
+preflight/gating/triage tasks, and run `airs <command> --help` for exact JSON schemas.
 
-## Quick start (always run preflight first)
+## Quick start (always preflight first)
 
 ```bash
+# Recommended: one-shot binary, tenant, doctor, and 3-credential-plane readiness check
+scripts/airs-preflight.sh --output json
+
+# Or run the underlying CLI checks directly
 airs --version
 airs tenant list --output json
 airs doctor --output json
 ```
 
-Use `--tenant <name>` on one-off commands instead of mutating the globally selected tenant.
+Pass `--tenant <name>` for one-off invocations instead of mutating the selected tenant.
 
 ## Core operating rules
 
-1. **Tenant TOML store only.** Configuration lives exclusively in `~/.config/airs-cli/`
-   (`config.toml` and `tenants/<name>.toml`, movable via `AIRS_CLI_CONFIG_DIR` or
-   `XDG_CONFIG_HOME`). Never export or rely on legacy `PANW_*` env vars — `airs` ignores them.
-2. **Always pass `--output json` for parsing.** Valid values are `pretty`, `table`, `json`
-   (there is no `yaml` or `csv` output flag). `stdout` carries data only; `stderr` carries
-   status lines (silenced with `--quiet`) and errors.
+1. **Tenant TOML store only.** Config lives exclusively in `~/.config/airs-cli/`
+   (`AIRS_CLI_CONFIG_DIR` or `XDG_CONFIG_HOME`). `PANW_*` env vars are ignored.
+2. **Use `--output json` for parsing — except HTML-only reports.** Valid formats are `pretty`,
+   `table`, `json` (no `yaml`/`csv`/`markdown`). `stdout` carries data; `stderr` carries
+   status lines (silenced by `--quiet`) and errors. **HTML-only reports** (`runtime report`,
+   `gateway report`, `redteam report` without `<jobId>`, `supplychain report`) **refuse both
+   `--output` and `--debug`**.
 3. **Respect the three credential planes:**
-   - **Management OAuth (`mgmt*`)**: workspaces, scopes, runtime profiles/topics/assets/DLP,
-     Gateway control plane & telemetry, Red Team, Model Security, Supply Chain.
+   - **Management OAuth (`mgmt*`)**: workspaces, scopes, profiles, topics, assets, DLP,
+     Gateway control plane/telemetry, Red Team, Model Security, Supply Chain.
    - **Runtime scan (`airsApiKey`/`airsApiToken` or `--scanner <name>`)**: `runtime scan`,
-     `bulk-scan`, `resume-poll`.
-   - **Gateway inference key**: `gateway inference` (no SCM OAuth required).
-4. **Confirm destructive mutations.** Commands like `delete`, `archive`, `abort`, `cleanup`,
-   and `restore` prompt unless `--force` is passed. Always confirm with the user before using
-   `--force`, and back up first (`runtime profiles backup`, `runtime dlp backup`,
-   `redteam targets backup`) when changing policy.
-5. **Fail closed and protect secrets.** Never inspect raw tenant TOML files for secrets —
-   use `airs tenant read` (redacted). Never treat unknown, failed, or timed-out scan results
-   as `allow`. Use `--debug` to write redacted JSONL API traces for troubleshooting.
-6. **Exit codes:** `0` success, `1` operational/API error, `2` usage/validation error
-   (checked before reading the tenant), `130`/`143` interrupted.
+     `bulk-scan`, `resume-poll`, `topics eval`, `scan-logs results|reports`.
+   - **Gateway inference (`gatewayInferenceApiKey`)**: `gateway inference` (no SCM OAuth).
+4. **Fail closed on scans.** `airs runtime scan` exits `0` for **both** `allow` and `block`.
+   Always inspect the JSON `action` field — or call `scripts/airs-scan-gate.sh` (exits `0`
+   only on `allow`, `3` on `block`, `1` on failed/timeout/unknown). Always scan by **profile
+   name**, never by UUID.
+5. **Confirm destructive mutations & pass secrets safely.** Confirm with the user before
+   passing `--force` (`delete`, `archive`, `abort`, `cleanup`, `restore`, `rotate`, `replace`).
+   Never read raw tenant TOML files (`airs tenant read` redacts secrets) and never pass secrets
+   in argv — use `--stdin`, `--client-secret-stdin`, `--key-stdin`, `--key-file`,
+   `--secret-output`, `--url-file`, or `--variables-file`.
+6. **Exit codes & non-retried writes:** `0` success (including scan `block`), `1` operational/API
+   failure (or `Outcome unknown` on a non-retried write), `2` usage/validation error (checked
+   before touching the tenant), `130`/`143` interrupted.
 
-## Global flags (accepted on every subcommand)
+## Bundled helper scripts (`scripts/`)
 
-| Flag | Purpose |
-|------|---------|
-| `--output <pretty\|table\|json>` | Output format (`json` for automation; rejected by HTML-only `supplychain report`) |
-| `--quiet` | Suppress status/progress lines on stderr |
-| `--debug` | Write redacted API request/response diagnostics to a private JSONL file |
-| `--tenant <name>` | Target a registered tenant for one invocation without switching |
+Portable stdlib-only scripts (Linux & macOS; support `--tenant`, `--output json|text`, `--airs-bin`):
+
+| Script | Purpose |
+|--------|---------|
+| [airs-preflight.sh](scripts/airs-preflight.sh) | Checks binary/PATH shadowing, `tenant list`, `doctor`, and 3-plane readiness (including `gatewayInferenceApiKey`). |
+| [airs-scan-gate.sh](scripts/airs-scan-gate.sh) | Fail-closed scan gate (`0`=allow, `3`=block, `1`=fail-closed, `2`=usage/UUID guard; optional `--fail-on-triggered`). |
+| [airs-debug-summary.py](scripts/airs-debug-summary.py) | Parses latest `$XDG_STATE_HOME/airs-cli/debug/debug-api-*.jsonl` (HTTP attempts, `x-request-id`, `validation_failure`/`validation_diagnostic`). |
+| [airs-workspace-diagnose.sh](scripts/airs-workspace-diagnose.sh) | Cross-checks a workspace across Workspace Service, Gateway data/admin planes, and IAM scopes to pinpoint `403` mismatches. |
 
 ## Domain references
 
 Load only the reference matching the task:
 
-| Domain | Commands covered | Reference |
-|--------|------------------|-----------|
-| Tenants, Diagnostics, Workspaces & Scopes | `tenant`, `tenant scanners`, `doctor`, `workspaces`, `scopes` | [tenants-and-workspaces.md](references/tenants-and-workspaces.md) |
+| Domain | Commands & topics covered | Reference |
+|--------|---------------------------|-----------|
+| Tenants, Diagnostics, Workspaces & Scopes | `tenant`, `tenant scanners`, `doctor`, `workspaces` (3-step create & planes), `scopes` | [tenants-and-workspaces.md](references/tenants-and-workspaces.md) |
 | Runtime Security, DLP & Optional MCP | `runtime scan\|bulk-scan\|resume-poll`, `profiles`, `topics`, `api-keys`, `customer-apps`, `scan-logs`, `dashboard`, `sessions`, `report`, `runtime dlp` (14 families), `mcp` | [runtime-and-dlp.md](references/runtime-and-dlp.md) |
-| AI Gateway | `gateway configs\|guardrails\|providers`, `admin-guardrails`, `integrations`, `mcp`, `egress-allowlist`, `api-keys`, `deployments`, `organisations`, `plugins`, `telemetry`, `audit-logs`, `report`, `inference` | [gateway.md](references/gateway.md) |
-| Red Team, Model Security & Supply Chain | `redteam` (`--workspace`, scans, targets, adapters, prompt sets), `model-security` (groups, rules, scans, supply chain `scsg`/`artifact-scans`/`artifacts`/`artifact-overrides`), `supplychain` | [redteam-and-modelsec.md](references/redteam-and-modelsec.md) |
+| AI Gateway | `gateway configs\|guardrails\|providers`, `admin-guardrails`, `integrations`, `mcp`, `egress-allowlist`, `api-keys service\|user`, `deployments`, `organisations`, `plugins`, `telemetry`, `audit-logs`, `report`, `inference` | [gateway.md](references/gateway.md) |
+| Red Team, Model Security & Supply Chain | `redteam` (`--workspace`, scans, targets, adapters, prompt sets), `model-security` (groups, rules, scans, `scsg`, `artifact-scans`, `artifacts`, `artifact-overrides`, `pypi-auth`, `install`), `supplychain` | [redteam-and-modelsec.md](references/redteam-and-modelsec.md) |
+| Playbooks & Triage Workflows | Signal Brief coding-agent review loop, directional profiles, dry-run/cross-tenant backup & restore, Gateway `--dry-run`, error triage & secret hygiene | [workflows.md](references/workflows.md) |

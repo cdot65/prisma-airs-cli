@@ -1,7 +1,8 @@
 # AI Gateway (`airs gateway`)
 
-`airs gateway` covers the AI Gateway control plane (management OAuth), telemetry/audit logs,
-environment reports, and runtime inference (separate inference API key — no SCM OAuth).
+`airs gateway` covers the AI Gateway control plane (management OAuth), runtime telemetry,
+audit logs, environment reports, and runtime inference (separate `gatewayInferenceApiKey` —
+no SCM OAuth required).
 
 > For workspaces and IAM scopes, use top-level `airs workspaces` and `airs scopes`
 > (see [tenants-and-workspaces.md](tenants-and-workspaces.md)); `gateway workspaces` and
@@ -9,99 +10,122 @@ environment reports, and runtime inference (separate inference API key — no SC
 
 ## 1. Workspace-scoped data-plane resources
 
-`configs`, `guardrails`, and `providers` require `--workspace <uuid>`:
+`configs`, `guardrails`, `providers`, and `api-keys service` require `--workspace <uuid>`:
 
 ```bash
 # Routing configs
 airs gateway configs list --workspace <uuid> --output json
 airs gateway configs get <id> --workspace <uuid> --output json
-airs gateway configs create --workspace <uuid> --file config.json --output json
+airs gateway configs create --name routing --workspace <uuid> --file config.json --set config.retry.attempts=3 --output json
 airs gateway configs update <id> --workspace <uuid> --file config.json --output json
 airs gateway configs delete <id> --workspace <uuid> --force
 
 # Workspace guardrails
 airs gateway guardrails list --workspace <uuid> --output json
 airs gateway guardrails get <id> --workspace <uuid> --output json
-airs gateway guardrails create --workspace <uuid> --file guardrail.json --output json
+airs gateway guardrails create --name "WS Guard" --workspace <uuid> --file guardrail.json --output json
 airs gateway guardrails delete <id> --workspace <uuid> --force
 
 # Workspace provider bindings
 airs gateway providers list --workspace <uuid> --output json
 airs gateway providers get <id> --workspace <uuid> --output json
+
+# Service & user API keys (new/rotated secrets write ONLY to a new 0600 --secret-output file)
+airs gateway api-keys service list --workspace <uuid> --output json
+airs gateway api-keys service create --name ci --workspace <uuid> --scopes completions.write --type service --dry-run --output json
+airs gateway api-keys service create --name ci --workspace <uuid> --scopes completions.write --type service --secret-output ./ci-key.json --output json
+airs gateway api-keys service rotate <id> --secret-output ./rotated-key.json --force --output json
+airs gateway api-keys user list --workspace <uuid> --output json
 ```
 
-If any of these return `403`, inspect workspace scope bindings with
-`airs workspaces list --output json` and `airs scopes list --output json`.
+If any data-plane call returns `403`, run `scripts/airs-workspace-diagnose.sh <workspace>`.
 
 ## 2. Organisation & admin-plane control plane
 
 ```bash
-# Organisation guardrails (admin plane)
+# Organisation guardrails & MCP mappings (admin plane)
 airs gateway admin-guardrails list --output json
 airs gateway admin-guardrails get <uuid> --output json
 airs gateway admin-guardrails create --name "Org Guard" --target llm --file body.json --output json
+airs gateway admin-guardrails mcp-servers list <guardrailId> --output json
+airs gateway admin-guardrails mcp-servers sync <guardrailId> --file mappings.json --force --output json
 airs gateway admin-guardrails delete <uuid> --force
 
-# Provider integrations (supports repeatable --tag, --clear-tags, and tag-filtered list)
+# Provider integrations (repeatable --tag, --clear-tags, tag-filtered list; key via --key-stdin/--key-file)
 airs gateway integrations list --output json
-airs gateway integrations list --tag prod --output json
+airs gateway integrations list --tag env=prod --output json
+airs gateway integrations providers --output json
 airs gateway integrations get <id> --output json
-airs gateway integrations update <id> --tag prod --tag eu --output json
+airs gateway integrations create --ai-provider openai --name openai-prod --slug openai-prod --tag env=prod --key-stdin < provider.key
+airs gateway integrations update <id> --tag env=prod --tag region=eu --output json
 airs gateway integrations update <id> --clear-tags --output json
-airs gateway integrations models <id> --output json
-airs gateway integrations workspaces <id> --output json
+airs gateway integrations models list <id> --output json
+airs gateway integrations workspaces list <id> --output json
+airs gateway integrations workspaces set <id> --workspace-binding <slug>=true --preserve-existing --output json
 
 # MCP integrations & servers (supports --tag / --clear-tags)
 airs gateway mcp integrations list --output json
-airs gateway mcp integrations list --tag internal --output json
+airs gateway mcp integrations list --tag team=secops --output json
 
-# Organisation egress allowlist domains (admin plane)
+# Organisation egress allowlist domains (admin plane; flag is --domain)
 airs gateway egress-allowlist list --output json
 airs gateway egress-allowlist get <id> --output json
-airs gateway egress-allowlist create --domain api.example.com --description "Partner API" --output json
+airs gateway egress-allowlist create --domain api.openai.com --description "OpenAI API" --output json
 airs gateway egress-allowlist update <id> --description "Updated" --output json
+airs gateway egress-allowlist update <id> --clear-description --output json
 airs gateway egress-allowlist delete <id> --force
 
-# Gateway API keys, deployments, organisations, plugins
-airs gateway api-keys list --output json
+# Deployments (supports --dry-run preview), organisations & plugins
 airs gateway deployments list --output json
+airs gateway deployments update <id> --set auth_settings.allow_all_workspaces=true --dry-run --output json
+airs gateway deployments update <id> --rotate-auth true --secret-output ./edge-creds.json --force --output json
 airs gateway organisations info --output json
+airs gateway organisations auth-settings get --output json
 airs gateway plugins list --output json
 ```
 
-Many gateway create/update commands accept `--file <path>` as a JSON request base plus
-repeatable `--set <path=value>` (typed JSON) and `--set-string <path=value>` (literal string)
-overrides. Run `airs gateway <group> <op> --help` to confirm supported flags.
+Request bodies merge in precedence order: `--file <json>` < named flags < `--set <path=value>`
+(typed JSON) / `--set-string <path=value>` (literal string). YAML files are refused.
 
 ## 3. Telemetry, audit logs & environment report
 
-```bash
-# Audit logs & read-only environment report (alias: dashboard)
-airs gateway audit-logs list --output json
-airs gateway report --output json
+Every `gateway telemetry` subcommand requires `--workspace <ref>` (slug, UUID, or unique display
+name; display names require the admin-plane grant too — prefer slug/UUID if you only hold a
+data-plane grant). `--days` cannot be combined with `--start`/`--end` (zoned ISO-8601).
 
+```bash
 # Data-plane runtime telemetry
-airs gateway telemetry requests --output json
-airs gateway telemetry tokens --output json
-airs gateway telemetry cost --output json
-airs gateway telemetry latency --output json
-airs gateway telemetry errors --output json
-airs gateway telemetry logs --output json
-airs gateway telemetry cache --output json
-airs gateway telemetry users --output json
-airs gateway telemetry feedback --output json
+airs gateway telemetry requests --workspace <ref> --days 7 --output json
+airs gateway telemetry tokens --workspace <ref> --days 7 --output json
+airs gateway telemetry cost --workspace <ref> --days 30 --output json
+airs gateway telemetry latency --workspace <ref> --days 7 --output json
+airs gateway telemetry errors --workspace <ref> --days 7 --output json
+airs gateway telemetry cache summary --workspace <ref> --days 7 --output json
+airs gateway telemetry users --workspace <ref> --days 7 --output json
+airs gateway telemetry feedback distribution --workspace <ref> --days 7 --output json
+airs gateway telemetry group-by model --workspace <ref> --columns cost,total_tokens --output json
+airs gateway telemetry logs list --workspace <ref> --page-size 20 --current-page 0 --output json
+
+# Organisation audit logs (`--reveal-sensitive` shows bodies/headers with credentials still withheld)
+airs gateway audit-logs list --days 1 --output json
+airs gateway audit-logs list --days 1 --reveal-sensitive --output json
+
+# Environment report (alias: dashboard; HTML-only: REFUSES --output and --debug!)
+airs gateway report --workspace <ref> --days 7 --output-file ./gateway-weekly.html
 ```
 
 ## 4. Runtime inference (`airs gateway inference`)
 
-Uses the separate Gateway inference API key (no SCM OAuth required). Supports OpenAI-compatible,
-Anthropic-compatible, and typed decision calls:
+Uses `gatewayInferenceApiKey` (`x-portkey-api-key`, no SCM OAuth). Each call is sent once
+(model calls are billed; never auto-retried). Pass `--endpoint <url>` to override the base URL
+(including `/v1`), or `--file <path>` for a full JSON payload (mutually exclusive with prompt /
+`--state`).
 
 ```bash
-# OpenAI-compatible endpoints
+# OpenAI-compatible endpoints (flags before `--`)
 airs gateway inference chat --model <provider/model> --output json -- "Summarize this"
-airs gateway inference responses --model <provider/model> --output json -- "Summarize this"
-airs gateway inference embeddings --model <provider/embed-model> --output json -- "text to embed"
+airs gateway inference responses --model <provider/model> --stream --output json -- "Summarize this"
+airs gateway inference embeddings --model <provider/embed-model> --dimensions 256 --output json -- "text to embed"
 
 # Anthropic-compatible endpoints
 airs gateway inference messages --model <provider/claude-model> --max-tokens 1024 --output json -- "Hello"
@@ -113,7 +137,3 @@ airs gateway inference decisions --model <provider/model> \
   --questions '{"approve":{"type":"boolean","description":"Should refund be approved?"}}' \
   --output json
 ```
-
-Pass `--endpoint <url>` to override the configured runtime base URL (including `/v1`), or
-`--file <path>` for a full JSON request payload (mutually exclusive with positional prompt /
-`--state`).

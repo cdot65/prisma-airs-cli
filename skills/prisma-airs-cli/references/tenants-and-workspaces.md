@@ -12,9 +12,11 @@ airs tenant read --output json
 airs tenant get <tenant> mgmtTsgId --output json
 airs tenant path
 
-# Register & configure a tenant non-interactively (pass secret via stdin, never argv)
+# Register & configure a tenant non-interactively (secrets via stdin, never argv)
 printf '%s\n' "$SECRET" | airs tenant create prod \
   --tsg-id 1234567890 --client-id prod-client --client-secret-stdin
+printf '%s\n' "$SCAN_KEY" | airs tenant set prod airsApiKey --stdin
+printf '%s\n' "$INF_KEY" | airs tenant set prod gatewayInferenceApiKey --stdin
 airs tenant switch prod
 airs tenant set prod defaultOutput json
 airs tenant set prod workspaceServiceEndpoint https://api.strata.paloaltonetworks.com
@@ -22,23 +24,35 @@ airs tenant unset prod defaultOutput
 airs tenant delete old-tenant --force
 ```
 
+> Never pass secret values as positional arguments to `airs tenant set` (the CLI refuses them);
+> pipe via `--stdin` or use an interactive terminal prompt. `airs tenant set <name> mgmtTsgId`
+> updates both the tenant file and the TSG pin in `config.toml`.
+
 ### Application-bound scanner bindings (`airs tenant scanners`)
 
 ```bash
 airs tenant scanners list <tenant> --output json
 airs tenant scanners set <tenant> <scannerName> --file scanner.toml
-airs tenant scanners bind-default <tenant> <scannerName>
+airs tenant scanners bind-default <tenant> <scannerName> --app-id <appId>
 airs tenant scanners remove <tenant> <scannerName> --force
 airs tenant scanners snapshots <tenant> --output json
-airs tenant scanners restore <tenant> <snapshotId>
-airs tenant scanners delete-snapshot <tenant> <snapshotId> --force
+airs tenant scanners restore <tenant> --file <snapshotPath> --expect-tsg <tsgId> --force
+airs tenant scanners delete-snapshot <tenant> --file <snapshotPath> --force
 ```
 
 ## 2. Preflight diagnostics (`airs doctor`)
 
-Always verify tenant config, credential planes, and connectivity before live operations:
+`airs doctor` runs 9 checks (`Executable`, `Tenant`, `Config file`, `Environment`,
+`Scanner credentials`, `Management credentials`, `Scanner API`, `Management OAuth`,
+`Gateway API`). It exits `1` when any check has `status: "fail"` while still printing the
+JSON array `{name, status, detail, hint?}` to stdout.
 
 ```bash
+# Recommended: includes 3rd credential plane (gatewayInferenceApiKey) check
+scripts/airs-preflight.sh --output json
+scripts/airs-preflight.sh --tenant prod --output text
+
+# Direct CLI invocation
 airs doctor --output json
 airs --tenant prod doctor --output json
 ```
@@ -58,12 +72,13 @@ Pass `--plane data` or `--plane admin` when you explicitly need legacy AI Gatewa
 airs workspaces list --output json
 airs workspaces list --name prod --limit 50 --output json        # Workspace Service filters
 airs workspaces list --plane admin --all --output json           # Gateway active + archived
-airs workspaces get <uuid-or-slug> --output json
-airs workspaces get <uuid-or-slug> --plane admin --output json
+airs workspaces get <uuid-or-name> --output json                 # Workspace Service (UUID or exact name)
+airs workspaces get <uuid-or-slug> --plane data --output json    # Gateway data plane
+airs workspaces get <uuid-or-slug> --plane admin --output json   # Gateway admin plane
 
 # Update a workspace (Workspace Service default; --plane admin for Gateway settings)
-airs workspaces update <uuid-or-slug> --description "Production workloads" --output json
-airs workspaces update <uuid-or-slug> --clear-description --output json
+airs workspaces update <uuid-or-name> --description "Production workloads" --output json
+airs workspaces update <uuid-or-name> --clear-description --output json
 airs workspaces update <uuid-or-slug> --plane admin --metadata '{"env":"prod"}' --output json
 
 # Archive (soft delete on Gateway admin plane — no hard delete exists)
@@ -110,7 +125,14 @@ airs scopes delete ws_production_bx7qw0 --force
 
 ### Troubleshooting `403` workspace permission errors
 
-When a Gateway or Red Team call fails with `403` on a workspace:
-1. Run `airs scopes list --output json` and `airs workspaces list --output json`.
-2. Confirm the workspace's `scope_name` exists, is bound to the workspace, and is granted to
-   your service account in Strata Cloud Manager.
+Run the bundled cross-plane diagnostic script first:
+
+```bash
+scripts/airs-workspace-diagnose.sh <workspace-name-slug-or-uuid> --output text
+```
+
+Or inspect manually:
+1. Run `airs workspaces get <ref> --plane admin --output json` (check `status` and `scopeName`).
+2. Run `airs scopes get <scopeName> --output json` and verify the workspace `slug`/`id` appears in `resources`.
+3. If missing from `resources`, bind with `airs scopes bind <scopeName> --workspace <slug-or-id>`.
+4. If already bound yet `--plane data` returns `403`, grant your service account access to `<scopeName>` in Strata Cloud Manager IAM.

@@ -1,0 +1,555 @@
+//! Keeps `skills/prisma-airs-cli/` in step with the generated clap command reference
+//! (`docs-site/docs/reference/commands/`).
+//!
+//! Pure file checks (no network, no tenant store, no external runtime):
+//! - `SKILL.md` stays concise (<= 100 lines) with valid frontmatter triggers.
+//! - Relative links in `SKILL.md` and `references/*.md` resolve to existing files.
+//! - Every `airs ...` command in shell code blocks resolves to a valid leaf command in the
+//!   generated clap reference, uses only accepted flags, supplies required `--flag` options
+//!   from `Usage:`, and never passes `--output` or `--debug` to HTML-only report commands.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+#[derive(Default)]
+struct CommandSpec {
+    subcommands: BTreeMap<String, String>,
+    flags: BTreeMap<String, bool>,
+    short_flags: BTreeMap<String, bool>,
+    required_flags: BTreeSet<String>,
+    refuses_output: bool,
+    refuses_debug: bool,
+    optional_job_id_report: bool,
+}
+
+fn parse_reference_docs(ref_dir: &Path) -> BTreeMap<Vec<String>, CommandSpec> {
+    let mut specs = BTreeMap::new();
+    let mut entries: Vec<PathBuf> = fs::read_dir(ref_dir)
+        .expect("read command reference dir")
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().and_then(|e| e.to_str()) == Some("md"))
+        .collect();
+    entries.sort();
+
+    for path in entries {
+        let text = fs::read_to_string(&path).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        let mut i = 0;
+        while i < lines.len() {
+            if let Some(cmd_path) = parse_heading(lines[i]) {
+                i += 1;
+                while i < lines.len() && !lines[i].starts_with("```") {
+                    i += 1;
+                }
+                if i >= lines.len() {
+                    break;
+                }
+                let fence_len = lines[i].bytes().take_while(|&b| b == b'`').count();
+                let fence = "`".repeat(fence_len);
+                i += 1;
+                let mut help_lines = Vec::new();
+                while i < lines.len() && !lines[i].starts_with(&fence) {
+                    help_lines.push(lines[i]);
+                    i += 1;
+                }
+                specs.insert(cmd_path.clone(), parse_help_block(&cmd_path, &help_lines));
+            }
+            i += 1;
+        }
+    }
+    specs
+}
+
+fn parse_heading(line: &str) -> Option<Vec<String>> {
+    let trimmed = line.trim();
+    let hashes = trimmed.bytes().take_while(|&b| b == b'#').count();
+    if hashes == 0 || hashes > 6 {
+        return None;
+    }
+    let rest = trimmed[hashes..].strip_prefix(' ')?.trim();
+    let parts: Vec<String> = rest.split_whitespace().map(str::to_owned).collect();
+    if parts.first().map(String::as_str) != Some("airs") {
+        return None;
+    }
+    if parts.iter().all(|p| {
+        p.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    }) {
+        Some(parts)
+    } else {
+        None
+    }
+}
+
+fn parse_help_block(path: &[String], lines: &[&str]) -> CommandSpec {
+    let mut spec = CommandSpec::default();
+    let mut section = "";
+    for &line in lines {
+        if let Some(usage) = line.strip_prefix("Usage: ") {
+            for token in usage.split_whitespace() {
+                if token.starts_with("--")
+                    && token
+                        .bytes()
+                        .skip(2)
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                {
+                    spec.required_flags.insert(token.to_owned());
+                }
+            }
+            if path == ["airs", "redteam", "report"] && usage.contains("[jobId]") {
+                spec.optional_job_id_report = true;
+            }
+            continue;
+        }
+        match line {
+            "Commands:" => {
+                section = "Commands";
+                continue;
+            }
+            "Options:" => {
+                section = "Options";
+                continue;
+            }
+            "Arguments:" | "Examples:" => {
+                section = "";
+                continue;
+            }
+            _ => {}
+        }
+        if line.trim().is_empty() {
+            continue;
+        }
+        if section == "Commands" && line.starts_with("  ") {
+            let trimmed = line.trim();
+            let mut split = trimmed.splitn(2, char::is_whitespace);
+            let name = split.next().unwrap_or("");
+            if name.is_empty() || name == "help" {
+                continue;
+            }
+            spec.subcommands.insert(name.to_owned(), name.to_owned());
+            if let Some(desc) = split.next()
+                && let Some(start) = desc.find("[aliases:")
+                && let Some(end) = desc[start..].find(']')
+            {
+                let alias_list = &desc[start + "[aliases:".len()..start + end];
+                for alias in alias_list.split(',') {
+                    let alias = alias.trim();
+                    if !alias.is_empty() {
+                        spec.subcommands.insert(alias.to_owned(), name.to_owned());
+                    }
+                }
+            }
+        } else if section == "Options" && line.starts_with("  ") {
+            let trimmed = line.trim_start();
+            let (short, rest) = if trimmed.starts_with('-') && !trimmed.starts_with("--") {
+                if let Some((s, after)) = trimmed.split_once(',') {
+                    (Some(s.trim()), after.trim_start())
+                } else {
+                    (None, trimmed)
+                }
+            } else {
+                (None, trimmed)
+            };
+            if !rest.starts_with("--") {
+                continue;
+            }
+            let long_len = rest
+                .bytes()
+                .take_while(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                .count();
+            let long_flag = &rest[..long_len];
+            let after = rest[long_len..].trim_start();
+            let takes_value = after.starts_with('<');
+            spec.flags.insert(long_flag.to_owned(), takes_value);
+            if let Some(s) = short {
+                spec.short_flags.insert(s.to_owned(), takes_value);
+            }
+            if long_flag == "--output" && after.contains("Refused by this command") {
+                spec.refuses_output = true;
+            }
+            if long_flag == "--debug" && after.contains("Refused by this command") {
+                spec.refuses_debug = true;
+            }
+        }
+    }
+    if matches!(
+        path.iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .as_slice(),
+        ["airs", "runtime", "report"]
+            | ["airs", "gateway", "report"]
+            | ["airs", "supplychain", "report"]
+    ) {
+        spec.refuses_debug = true;
+    }
+    spec
+}
+
+/// Minimal POSIX-like word splitter supporting single/double quotes and `#` comments.
+fn shell_split(input: &str) -> Result<Vec<String>, String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut in_token = false;
+    let mut quote: Option<char> = None;
+    let mut chars = input.chars().peekable();
+
+    while let Some(c) = chars.next() {
+        match quote {
+            Some('\'') => {
+                if c == '\'' {
+                    quote = None;
+                } else {
+                    current.push(c);
+                }
+            }
+            Some('"') => {
+                if c == '"' {
+                    quote = None;
+                } else if c == '\\' {
+                    if let Some(next) = chars.next() {
+                        current.push(next);
+                    }
+                } else {
+                    current.push(c);
+                }
+            }
+            None => match c {
+                '#' if !in_token => break,
+                '\'' | '"' => {
+                    quote = Some(c);
+                    in_token = true;
+                }
+                '\\' => {
+                    if let Some(next) = chars.next() {
+                        current.push(next);
+                        in_token = true;
+                    }
+                }
+                c if c.is_whitespace() => {
+                    if in_token {
+                        tokens.push(std::mem::take(&mut current));
+                        in_token = false;
+                    }
+                }
+                _ => {
+                    current.push(c);
+                    in_token = true;
+                }
+            },
+            _ => unreachable!(),
+        }
+    }
+    if quote.is_some() {
+        return Err("unterminated quote".to_owned());
+    }
+    if in_token {
+        tokens.push(current);
+    }
+    Ok(tokens)
+}
+
+fn strip_redirections(tokens: Vec<String>) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        match tokens[i].as_str() {
+            ">" | ">>" | "<" | "2>" => i += 2,
+            "2>&1" => i += 1,
+            _ => {
+                out.push(tokens[i].clone());
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+fn extract_airs_commands(md_path: &Path) -> Vec<(usize, String)> {
+    let text = fs::read_to_string(md_path).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = Vec::new();
+    let mut in_shell = false;
+    let mut fence = String::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let trimmed = lines[i].trim_start();
+        if !in_shell {
+            if trimmed.starts_with("```") {
+                let count = trimmed.bytes().take_while(|&b| b == b'`').count();
+                let lang = trimmed[count..].trim().to_ascii_lowercase();
+                if matches!(lang.as_str(), "bash" | "sh" | "zsh" | "shell") {
+                    in_shell = true;
+                    fence = "`".repeat(count);
+                }
+            }
+            i += 1;
+            continue;
+        }
+        if trimmed.starts_with(&fence) {
+            in_shell = false;
+            i += 1;
+            continue;
+        }
+        let start_line = i + 1;
+        let mut buf = lines[i].trim_end().to_owned();
+        while buf.ends_with('\\') && i + 1 < lines.len() {
+            buf.pop();
+            buf = format!("{} {}", buf.trim_end(), lines[i + 1].trim());
+            i += 1;
+        }
+        i += 1;
+        let trimmed_cmd = buf.trim();
+        if trimmed_cmd.is_empty() || trimmed_cmd.starts_with('#') {
+            continue;
+        }
+        for segment in trimmed_cmd.split('|') {
+            let seg = segment.trim();
+            if seg == "airs" || seg.starts_with("airs ") {
+                out.push((start_line, seg.to_owned()));
+            }
+        }
+    }
+    out
+}
+
+fn validate_command(
+    specs: &BTreeMap<Vec<String>, CommandSpec>,
+    file_label: &str,
+    line_no: usize,
+    cmd: &str,
+) -> Vec<String> {
+    let mut errors = Vec::new();
+    let tokens = match shell_split(cmd) {
+        Ok(tokens) => strip_redirections(tokens),
+        Err(why) => {
+            return vec![format!(
+                "{file_label}:{line_no}: parse error in `{cmd}`: {why}"
+            )];
+        }
+    };
+    if tokens.first().map(String::as_str) != Some("airs") {
+        return errors;
+    }
+
+    let mut cur_path = vec!["airs".to_owned()];
+    let mut used_flags = BTreeSet::new();
+    let mut positionals = Vec::new();
+    let mut after_sep = false;
+    let mut i = 1;
+
+    while i < tokens.len() {
+        let tok = &tokens[i];
+        let Some(spec) = specs.get(&cur_path) else {
+            errors.push(format!(
+                "{file_label}:{line_no}: unknown command `{}`",
+                cur_path.join(" ")
+            ));
+            return errors;
+        };
+        if after_sep {
+            positionals.push(tok.clone());
+            i += 1;
+            continue;
+        }
+        if tok == "--" {
+            after_sep = true;
+            i += 1;
+            continue;
+        }
+        if tok.starts_with("--") {
+            let (flag, has_eq) = match tok.split_once('=') {
+                Some((f, _)) => (f, true),
+                None => (tok.as_str(), false),
+            };
+            match spec.flags.get(flag) {
+                Some(&takes_value) => {
+                    used_flags.insert(flag.to_owned());
+                    i += if takes_value && !has_eq { 2 } else { 1 };
+                }
+                None => {
+                    errors.push(format!(
+                        "{file_label}:{line_no}: unknown flag `{flag}` for `{}` in `{cmd}`",
+                        cur_path.join(" ")
+                    ));
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        if tok.starts_with('-') && tok.len() == 2 {
+            match spec.short_flags.get(tok.as_str()) {
+                Some(&takes_value) => {
+                    used_flags.insert(tok.clone());
+                    i += if takes_value { 2 } else { 1 };
+                }
+                None => {
+                    errors.push(format!(
+                        "{file_label}:{line_no}: unknown short flag `{tok}` for `{}` in `{cmd}`",
+                        cur_path.join(" ")
+                    ));
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        if let Some(canonical) = spec.subcommands.get(tok.as_str()) {
+            cur_path.push(canonical.clone());
+            i += 1;
+            continue;
+        }
+        positionals.push(tok.clone());
+        i += 1;
+    }
+
+    let Some(final_spec) = specs.get(&cur_path) else {
+        errors.push(format!(
+            "{file_label}:{line_no}: unknown command `{}`",
+            cur_path.join(" ")
+        ));
+        return errors;
+    };
+
+    let meta_flag = ["-V", "--version", "-h", "--help"]
+        .iter()
+        .any(|f| used_flags.contains(*f));
+    if !final_spec.subcommands.is_empty() && !meta_flag {
+        errors.push(format!(
+            "{file_label}:{line_no}: incomplete command group `{}` in `{cmd}`",
+            cur_path.join(" ")
+        ));
+        return errors;
+    }
+
+    for req in &final_spec.required_flags {
+        if !used_flags.contains(req)
+            && !used_flags.contains("--config")
+            && !used_flags.contains("--file")
+        {
+            errors.push(format!(
+                "{file_label}:{line_no}: missing required flag `{req}` for `{}` in `{cmd}`",
+                cur_path.join(" ")
+            ));
+        }
+    }
+
+    let is_html_report =
+        final_spec.refuses_output || (final_spec.optional_job_id_report && positionals.is_empty());
+    if is_html_report && used_flags.contains("--output") {
+        errors.push(format!(
+            "{file_label}:{line_no}: HTML-only command `{}` refuses `--output` in `{cmd}`",
+            cur_path.join(" ")
+        ));
+    }
+    if (final_spec.refuses_debug || (final_spec.optional_job_id_report && positionals.is_empty()))
+        && used_flags.contains("--debug")
+    {
+        errors.push(format!(
+            "{file_label}:{line_no}: HTML-only command `{}` refuses `--debug` in `{cmd}`",
+            cur_path.join(" ")
+        ));
+    }
+
+    errors
+}
+
+fn relative_links(text: &str) -> Vec<String> {
+    let mut links = Vec::new();
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b']' && i + 1 < bytes.len() && bytes[i + 1] == b'(' {
+            let start = i + 2;
+            if let Some(rel_end) = text[start..].find(')') {
+                let raw = &text[start..start + rel_end];
+                let path = raw.split('#').next().unwrap_or("");
+                if !path.is_empty()
+                    && !path.starts_with("http://")
+                    && !path.starts_with("https://")
+                    && !path.starts_with("mailto:")
+                {
+                    links.push(path.to_owned());
+                }
+                i = start + rel_end + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    links
+}
+
+#[test]
+fn skill_structure_links_and_commands_match_clap_reference() {
+    let repo = root();
+    let skill_dir = repo.join("skills/prisma-airs-cli");
+    let ref_dir = repo.join("docs-site/docs/reference/commands");
+    let specs = parse_reference_docs(&ref_dir);
+    assert!(
+        specs.len() > 150,
+        "expected >150 clap commands in reference docs, parsed {}",
+        specs.len()
+    );
+
+    let mut errors = Vec::new();
+    let skill_md = skill_dir.join("SKILL.md");
+    let skill_text = fs::read_to_string(&skill_md).expect("read SKILL.md");
+    let line_count = skill_text.lines().count();
+    if line_count > 100 {
+        errors.push(format!("SKILL.md has {line_count} lines (limit: 100)"));
+    }
+    if !skill_text.starts_with("---\n") {
+        errors.push("SKILL.md missing YAML frontmatter".to_owned());
+    } else if let Some((_, rest)) = skill_text[4..].split_once("\n---\n") {
+        let fm = &skill_text[4..skill_text.len() - rest.len() - 5];
+        if !fm.contains("name: prisma-airs-cli") {
+            errors.push("SKILL.md frontmatter missing `name: prisma-airs-cli`".to_owned());
+        }
+        if !fm.contains("Use when") {
+            errors.push("SKILL.md frontmatter description missing `Use when`".to_owned());
+        }
+    } else {
+        errors.push("SKILL.md unterminated YAML frontmatter".to_owned());
+    }
+
+    let mut md_files = vec![skill_md];
+    let refs_dir = skill_dir.join("references");
+    let mut ref_files: Vec<PathBuf> = fs::read_dir(&refs_dir)
+        .expect("read skill references dir")
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().and_then(|e| e.to_str()) == Some("md"))
+        .collect();
+    ref_files.sort();
+    md_files.extend(ref_files);
+
+    let mut checked = 0usize;
+    for md in &md_files {
+        let rel = md.strip_prefix(&repo).unwrap().display().to_string();
+        let content = fs::read_to_string(md).unwrap();
+        for target in relative_links(&content) {
+            let resolved = md.parent().unwrap().join(&target);
+            if !resolved.exists() {
+                errors.push(format!("{rel}: broken relative link `{target}`"));
+            }
+        }
+        for (line_no, cmd) in extract_airs_commands(md) {
+            checked += 1;
+            errors.extend(validate_command(&specs, &rel, line_no, &cmd));
+        }
+    }
+
+    assert!(
+        checked >= 100,
+        "expected >=100 `airs` examples validated in skill, found {checked}"
+    );
+    assert!(
+        errors.is_empty(),
+        "skills/prisma-airs-cli drift detected:\n{}",
+        errors.join("\n")
+    );
+}
