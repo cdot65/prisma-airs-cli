@@ -69,6 +69,80 @@ pub enum Dl {
     /// `DELETE /dlp/v2/api/<collection>/{id}` (patterns, dictionaries; on profiles the
     /// 501 trap).
     Delete(Collection),
+    /// `GET /dlp/v2/api/document-types`.
+    DocumentTypesList,
+    /// `GET /dlp/v2/api/document-types/{id}`.
+    DocumentTypesGet,
+    /// `POST /dlp/v2/api/document-types` (multipart).
+    DocumentTypesCreate,
+    /// `PUT /dlp/v2/api/document-types/{id}`.
+    DocumentTypesReplace,
+    /// `PATCH /dlp/v2/api/document-types/{id}`.
+    DocumentTypesPatch,
+    /// `DELETE /dlp/v2/api/document-types/{id}`.
+    DocumentTypesDelete,
+    /// `GET /dlp/v2/api/edm-datasets`.
+    EdmDatasetsList,
+    /// `GET /dlp/v2/api/edm-datasets/{id}`.
+    EdmDatasetsGet,
+    /// `DELETE /dlp/v2/api/edm-datasets/{id}`.
+    EdmDatasetsDelete,
+    /// `GET /dlp/v2/api/endpoint-policies`.
+    EndpointPoliciesList,
+    /// `GET /dlp/v2/api/endpoint-policies/{id}`.
+    EndpointPoliciesGet,
+    /// `POST /dlp/v2/api/endpoint-policies`.
+    EndpointPoliciesCreate,
+    /// `PUT /dlp/v2/api/endpoint-policies/{id}`.
+    EndpointPoliciesReplace,
+    /// `PATCH /dlp/v2/api/endpoint-policies/{id}`.
+    EndpointPoliciesPatch,
+    /// `DELETE /dlp/v2/api/endpoint-policies/{id}`.
+    EndpointPoliciesDelete,
+    /// `GET /dlp/v2/api/ocr`.
+    OcrGet,
+    /// `PUT /dlp/v2/api/ocr`.
+    OcrUpdate,
+    /// `GET /dlp/v2/api/peripherals`.
+    PeripheralsList,
+    /// `GET /dlp/v2/api/peripherals/{id}`.
+    PeripheralsGet,
+    /// `POST /dlp/v2/api/peripherals`.
+    PeripheralsCreate,
+    /// `PUT /dlp/v2/api/peripherals/{id}`.
+    PeripheralsReplace,
+    /// `DELETE /dlp/v2/api/peripherals/{id}`.
+    PeripheralsDelete,
+    /// `GET /dlp/v1/public/report/{reportId}`.
+    ReportGet,
+    /// `POST /dlp/v4/api/incidents`.
+    IncidentsQuery,
+    /// `GET /dlp/v4/api/incidents`.
+    IncidentsResults,
+    /// `GET /dlp/v4/api/incidents/{id}`.
+    IncidentsGet,
+    /// `POST /dlp/v4/api/incidents/download`.
+    IncidentsExport,
+    /// `POST /dlp/v4/api/incidents/management`.
+    IncidentsUpdate,
+    /// `GET /dlp/v2/api/incidents`.
+    LegacyIncidentsList,
+    /// `GET /dlp/v2/api/incidents/{id}`.
+    LegacyIncidentsGet,
+    /// `PUT /dlp/v1/api/incidents/{id}/assignee`.
+    LegacyIncidentsSetAssignee,
+    /// `PUT /dlp/v1/api/incidents/{id}/notes`.
+    LegacyIncidentsSetNotes,
+    /// `DELETE /dlp/v1/api/incidents/{id}/notes`.
+    LegacyIncidentsDeleteNotes,
+    /// `PUT /dlp/v1/api/incidents/{id}/resolution-status`.
+    LegacyIncidentsSetResolutionStatus,
+    /// `GET /dlp/v1/api/incidents/assignee`.
+    LegacyIncidentsListAssignees,
+    /// `PUT /dlp/v1/api/incidents/assignee`.
+    LegacyIncidentsSaveAssignee,
+    /// `GET /dlp/v1/api/incidents/assignee/{assigneeId}`.
+    LegacyIncidentsGetAssignee,
 }
 
 impl Dl {
@@ -99,12 +173,69 @@ impl Dl {
             Dl::Get(Collection::Patterns) => "dlp-data-patterns-get",
             Dl::Get(Collection::Profiles) => "dlp-data-profiles-get",
             Dl::Get(Collection::Dictionaries) => "dlp-dictionaries-get",
+            Dl::DocumentTypesList => "dlp-document-types-list",
+            Dl::DocumentTypesGet => "dlp-document-types-get",
+            Dl::DocumentTypesCreate => "dlp-document-types-create",
+            Dl::DocumentTypesReplace => "dlp-document-types-replace",
+            Dl::DocumentTypesPatch => "dlp-document-types-patch",
+            Dl::DocumentTypesDelete => "dlp-document-types-delete",
+            Dl::EdmDatasetsList => "dlp-edm-datasets-list",
+            Dl::EdmDatasetsGet => "dlp-edm-datasets-get",
+            Dl::EdmDatasetsDelete => "dlp-edm-datasets-delete",
+            Dl::EndpointPoliciesList => "dlp-endpoint-policies-list",
+            Dl::EndpointPoliciesGet => "dlp-endpoint-policies-get",
+            Dl::EndpointPoliciesCreate => "dlp-endpoint-policies-create",
+            Dl::EndpointPoliciesReplace => "dlp-endpoint-policies-replace",
+            Dl::EndpointPoliciesPatch => "dlp-endpoint-policies-patch",
+            Dl::EndpointPoliciesDelete => "dlp-endpoint-policies-delete",
+            Dl::OcrGet => "dlp-ocr-get",
+            Dl::OcrUpdate => "dlp-ocr-update",
+            Dl::PeripheralsList => "dlp-peripherals-list",
+            Dl::PeripheralsGet => "dlp-peripherals-get",
+            Dl::PeripheralsCreate => "dlp-peripherals-create",
+            Dl::PeripheralsReplace => "dlp-peripherals-replace",
+            Dl::PeripheralsDelete => "dlp-peripherals-delete",
+            Dl::ReportGet => "dlp-reports-get",
+            Dl::IncidentsQuery => "dlp-incidents-query",
+            Dl::IncidentsResults => "dlp-incidents-results",
+            Dl::IncidentsGet => "dlp-incidents-get",
+            Dl::IncidentsExport => "dlp-incidents-export",
+            Dl::IncidentsUpdate => "dlp-incidents-update",
+            Dl::LegacyIncidentsList => "dlp-legacy-incidents-list",
+            Dl::LegacyIncidentsGet => "dlp-legacy-incidents-get",
+            Dl::LegacyIncidentsSetAssignee => "dlp-legacy-incidents-set-assignee",
+            Dl::LegacyIncidentsSetNotes => "dlp-legacy-incidents-set-notes",
+            Dl::LegacyIncidentsDeleteNotes => "dlp-legacy-incidents-delete-notes",
+            Dl::LegacyIncidentsSetResolutionStatus => "dlp-legacy-incidents-set-resolution-status",
+            Dl::LegacyIncidentsListAssignees => "dlp-legacy-incidents-list-assignees",
+            Dl::LegacyIncidentsSaveAssignee => "dlp-legacy-incidents-save-assignee",
+            Dl::LegacyIncidentsGetAssignee => "dlp-legacy-incidents-get-assignee",
         }
     }
 
     /// Whether the route is a write (every non-GET DLP request, D160).
     pub fn is_write(self) -> bool {
-        !matches!(self, Dl::List(_) | Dl::Get(_))
+        !matches!(
+            self,
+            Dl::List(_)
+                | Dl::Get(_)
+                | Dl::DocumentTypesList
+                | Dl::DocumentTypesGet
+                | Dl::EdmDatasetsList
+                | Dl::EdmDatasetsGet
+                | Dl::EndpointPoliciesList
+                | Dl::EndpointPoliciesGet
+                | Dl::OcrGet
+                | Dl::PeripheralsList
+                | Dl::PeripheralsGet
+                | Dl::ReportGet
+                | Dl::IncidentsResults
+                | Dl::IncidentsGet
+                | Dl::LegacyIncidentsList
+                | Dl::LegacyIncidentsGet
+                | Dl::LegacyIncidentsListAssignees
+                | Dl::LegacyIncidentsGetAssignee
+        )
     }
 
     /// Whether the route is a trap no airs-cli-rs command may send (the profile DELETE
@@ -113,26 +244,101 @@ impl Dl {
         self == Dl::Delete(Collection::Profiles)
     }
 
-    /// Classifies a request path under `/dlp/v2/api/`; `None` for anything else.
+    /// Classifies a request path under `/dlp/`; `None` for anything else.
     pub fn classify(method: &str, path: &str) -> Option<Dl> {
+        if let Some(rest) = path.strip_prefix("/dlp/v1/public/report/") {
+            return (method == "GET" && !rest.is_empty() && !rest.contains('/'))
+                .then_some(Dl::ReportGet);
+        }
+        if let Some(rest) = path.strip_prefix("/dlp/v4/api/incidents") {
+            return match (method, rest) {
+                ("POST", "") => Some(Dl::IncidentsQuery),
+                ("GET", "") => Some(Dl::IncidentsResults),
+                ("POST", "/download") => Some(Dl::IncidentsExport),
+                ("POST", "/management") => Some(Dl::IncidentsUpdate),
+                ("GET", suffix) => {
+                    let id = suffix.strip_prefix('/')?;
+                    (!id.is_empty()
+                        && !id.contains('/')
+                        && !matches!(id, "download" | "management"))
+                    .then_some(Dl::IncidentsGet)
+                }
+                _ => None,
+            };
+        }
+        if let Some(rest) = path.strip_prefix("/dlp/v1/api/incidents/") {
+            let segs: Vec<&str> = rest.split('/').collect();
+            return match (method, segs.as_slice()) {
+                ("GET", ["assignee"]) => Some(Dl::LegacyIncidentsListAssignees),
+                ("PUT", ["assignee"]) => Some(Dl::LegacyIncidentsSaveAssignee),
+                ("GET", ["assignee", id]) if !id.is_empty() => Some(Dl::LegacyIncidentsGetAssignee),
+                ("PUT", [id, "assignee"]) if !id.is_empty() && *id != "assignee" => {
+                    Some(Dl::LegacyIncidentsSetAssignee)
+                }
+                ("PUT", [id, "notes"]) if !id.is_empty() && *id != "assignee" => {
+                    Some(Dl::LegacyIncidentsSetNotes)
+                }
+                ("DELETE", [id, "notes"]) if !id.is_empty() && *id != "assignee" => {
+                    Some(Dl::LegacyIncidentsDeleteNotes)
+                }
+                ("PUT", [id, "resolution-status"]) if !id.is_empty() && *id != "assignee" => {
+                    Some(Dl::LegacyIncidentsSetResolutionStatus)
+                }
+                _ => None,
+            };
+        }
         let rest = path.strip_prefix(PREFIX)?;
         let segments: Vec<&str> = rest.split('/').collect();
-        let collection = Collection::of(segments.first()?)?;
-        let item = segments.len() == 2 && !segments[1].is_empty();
         let top = segments.len() == 1;
-        match method {
-            "GET" if top => Some(Dl::List(collection)),
-            "GET" if item => Some(Dl::Get(collection)),
-            "POST" if top && collection != Collection::FilteringProfiles => {
-                Some(Dl::Create(collection))
+        let item = segments.len() == 2 && !segments[1].is_empty();
+        if let Some(collection) = Collection::of(segments.first()?) {
+            return match method {
+                "GET" if top => Some(Dl::List(collection)),
+                "GET" if item => Some(Dl::Get(collection)),
+                "POST" if top && collection != Collection::FilteringProfiles => {
+                    Some(Dl::Create(collection))
+                }
+                "PUT" if item => Some(Dl::Replace(collection)),
+                "PATCH" if item && collection != Collection::FilteringProfiles => {
+                    Some(Dl::Patch(collection))
+                }
+                "DELETE" if item && collection != Collection::FilteringProfiles => {
+                    Some(Dl::Delete(collection))
+                }
+                _ => None,
+            };
+        }
+        match (method, segments.as_slice()) {
+            ("GET", ["document-types"]) => Some(Dl::DocumentTypesList),
+            ("GET", ["document-types", id]) if !id.is_empty() => Some(Dl::DocumentTypesGet),
+            ("POST", ["document-types"]) => Some(Dl::DocumentTypesCreate),
+            ("PUT", ["document-types", id]) if !id.is_empty() => Some(Dl::DocumentTypesReplace),
+            ("PATCH", ["document-types", id]) if !id.is_empty() => Some(Dl::DocumentTypesPatch),
+            ("DELETE", ["document-types", id]) if !id.is_empty() => Some(Dl::DocumentTypesDelete),
+            ("GET", ["edm-datasets"]) => Some(Dl::EdmDatasetsList),
+            ("GET", ["edm-datasets", id]) if !id.is_empty() => Some(Dl::EdmDatasetsGet),
+            ("DELETE", ["edm-datasets", id]) if !id.is_empty() => Some(Dl::EdmDatasetsDelete),
+            ("GET", ["endpoint-policies"]) => Some(Dl::EndpointPoliciesList),
+            ("GET", ["endpoint-policies", id]) if !id.is_empty() => Some(Dl::EndpointPoliciesGet),
+            ("POST", ["endpoint-policies"]) => Some(Dl::EndpointPoliciesCreate),
+            ("PUT", ["endpoint-policies", id]) if !id.is_empty() => {
+                Some(Dl::EndpointPoliciesReplace)
             }
-            "PUT" if item => Some(Dl::Replace(collection)),
-            "PATCH" if item && collection != Collection::FilteringProfiles => {
-                Some(Dl::Patch(collection))
+            ("PATCH", ["endpoint-policies", id]) if !id.is_empty() => {
+                Some(Dl::EndpointPoliciesPatch)
             }
-            "DELETE" if item && collection != Collection::FilteringProfiles => {
-                Some(Dl::Delete(collection))
+            ("DELETE", ["endpoint-policies", id]) if !id.is_empty() => {
+                Some(Dl::EndpointPoliciesDelete)
             }
+            ("GET", ["ocr"]) => Some(Dl::OcrGet),
+            ("PUT", ["ocr"]) => Some(Dl::OcrUpdate),
+            ("GET", ["peripherals"]) => Some(Dl::PeripheralsList),
+            ("GET", ["peripherals", id]) if !id.is_empty() => Some(Dl::PeripheralsGet),
+            ("POST", ["peripherals"]) => Some(Dl::PeripheralsCreate),
+            ("PUT", ["peripherals", id]) if !id.is_empty() => Some(Dl::PeripheralsReplace),
+            ("DELETE", ["peripherals", id]) if !id.is_empty() => Some(Dl::PeripheralsDelete),
+            ("GET", ["incidents"]) => Some(Dl::LegacyIncidentsList),
+            ("GET", ["incidents", id]) if !id.is_empty() => Some(Dl::LegacyIncidentsGet),
             _ => None,
         }
     }
@@ -270,7 +476,282 @@ pub(crate) fn answer(data: &mut DlpData, route: Dl, request: &RecordedRequest) -
             }
         }
         Dl::List(collection) => list(data, collection, request, keywords),
-        write => super::dlp_writes::answer(data, write, request, keywords),
+        Dl::Create(_) | Dl::Replace(_) | Dl::Patch(_) | Dl::Delete(_) => {
+            super::dlp_writes::answer(data, route, request, keywords)
+        }
+        other => dlp_030_answer(other, request),
+    }
+}
+
+fn dlp_030_page(items: Vec<Value>) -> Value {
+    let count = items.len();
+    json!({
+        "content": items,
+        "pageable": {"pageNumber": 0, "pageSize": 20, "offset": 0, "paged": true, "unpaged": false},
+        "last": true,
+        "totalElements": count,
+        "totalPages": 1,
+        "size": 20,
+        "number": 0,
+        "first": true,
+        "numberOfElements": count,
+        "empty": count == 0
+    })
+}
+
+fn dlp_030_answer(route: Dl, request: &RecordedRequest) -> Planned {
+    let id = id_of(&request.path);
+    match route {
+        Dl::DocumentTypesList => Planned::json(
+            200,
+            &dlp_030_page(vec![json!({
+                "id": "dt-1",
+                "name": "Board Deck",
+                "description": "Quarterly board slides",
+                "category": "Confidential",
+                "type": "custom",
+                "detection_technique": "document_fingerprint",
+                "status": "completed",
+                "version": 1
+            })]),
+        ),
+        Dl::DocumentTypesGet
+        | Dl::DocumentTypesCreate
+        | Dl::DocumentTypesReplace
+        | Dl::DocumentTypesPatch => {
+            let status = if route == Dl::DocumentTypesCreate {
+                201
+            } else {
+                200
+            };
+            let effective_id = if route == Dl::DocumentTypesCreate {
+                "dt-new-1"
+            } else {
+                id.as_str()
+            };
+            Planned::json(
+                status,
+                &json!({
+                    "id": effective_id,
+                    "name": "Board Deck",
+                    "description": "Quarterly board slides",
+                    "category": "Confidential",
+                    "type": "custom",
+                    "detection_technique": "document_fingerprint",
+                    "status": "completed",
+                    "version": 1
+                }),
+            )
+        }
+        Dl::DocumentTypesDelete => Planned::status(204),
+        Dl::EdmDatasetsList => Planned::json(
+            200,
+            &dlp_030_page(vec![json!({
+                "id": "edm-1",
+                "name": "Customer Directory",
+                "region_name": "United States",
+                "tenant_id": "100",
+                "index_status": "completed",
+                "active_fields": [{"id": "f-1", "name": "ssn", "type": "string"}]
+            })]),
+        ),
+        Dl::EdmDatasetsGet => Planned::json(
+            200,
+            &json!({
+                "id": id,
+                "name": "Customer Directory",
+                "region_name": "United States",
+                "tenant_id": "100",
+                "index_status": "completed",
+                "active_fields": [{"id": "f-1", "name": "ssn", "type": "string"}]
+            }),
+        ),
+        Dl::EdmDatasetsDelete => Planned::status(204),
+        Dl::EndpointPoliciesList => Planned::json(
+            200,
+            &dlp_030_page(vec![json!({
+                "id": "ep-1",
+                "name": "Block USB Exfil",
+                "type": "endpoint_peripheral_control",
+                "severity": "high",
+                "enabled": true,
+                "priority": 1
+            })]),
+        ),
+        Dl::EndpointPoliciesGet
+        | Dl::EndpointPoliciesCreate
+        | Dl::EndpointPoliciesReplace
+        | Dl::EndpointPoliciesPatch => {
+            let status = if route == Dl::EndpointPoliciesCreate {
+                201
+            } else {
+                200
+            };
+            let effective_id = if route == Dl::EndpointPoliciesCreate {
+                "ep-new-1"
+            } else {
+                id.as_str()
+            };
+            Planned::json(
+                status,
+                &json!({
+                    "id": effective_id,
+                    "name": "Block USB Exfil",
+                    "type": "endpoint_peripheral_control",
+                    "severity": "high",
+                    "enabled": true,
+                    "priority": 1
+                }),
+            )
+        }
+        Dl::EndpointPoliciesDelete => Planned::status(204),
+        Dl::OcrGet => Planned::json(
+            200,
+            &json!({
+                "ocr_enablement": "ENABLED",
+                "ocr_enablement_banner": false,
+                "service_name": request.query_value("target-service-name").unwrap_or("gpcs")
+            }),
+        ),
+        Dl::OcrUpdate => Planned::status(204),
+        Dl::PeripheralsList => Planned::json(
+            200,
+            &dlp_030_page(vec![json!({
+                "id": "per-1",
+                "name": "Corp USB Drive",
+                "type": "usb",
+                "vendor_id": "0x1234",
+                "product_id": "0x5678",
+                "version": 1
+            })]),
+        ),
+        Dl::PeripheralsGet | Dl::PeripheralsCreate | Dl::PeripheralsReplace => {
+            let status = if route == Dl::PeripheralsCreate {
+                201
+            } else {
+                200
+            };
+            let effective_id = if route == Dl::PeripheralsCreate {
+                "per-new-1"
+            } else {
+                id.as_str()
+            };
+            Planned::json(
+                status,
+                &json!({
+                    "id": effective_id,
+                    "name": "Corp USB Drive",
+                    "type": "usb",
+                    "vendor_id": "0x1234",
+                    "product_id": "0x5678",
+                    "version": 1
+                }),
+            )
+        }
+        Dl::PeripheralsDelete => Planned::status(204),
+        Dl::ReportGet => Planned::json(
+            200,
+            &json!({
+                "report_id": id,
+                "data_profile_name": "PII Profile",
+                "file_name": "export.csv",
+                "data_pattern_rule_1_verdict": "MATCHED",
+                "tenant_id": "100"
+            }),
+        ),
+        Dl::IncidentsQuery | Dl::IncidentsResults => Planned::json(
+            200,
+            &json!({
+                "status": "READY",
+                "query_token": "qtok-1",
+                "total_rows": 1,
+                "rows": [{
+                    "incident_id": "inc-1",
+                    "action": "alert",
+                    "severity": "high",
+                    "status": "OPEN",
+                    "report_id": "rep-1"
+                }]
+            }),
+        ),
+        Dl::IncidentsGet => Planned::json(
+            200,
+            &json!({
+                "rows": [{
+                    "id": id,
+                    "tsg_id": "100",
+                    "status": "OPEN",
+                    "severity": "high",
+                    "action": "alert",
+                    "report_id": "rep-1"
+                }]
+            }),
+        ),
+        Dl::IncidentsExport => Planned::json(
+            200,
+            &json!({
+                "download_url": "https://downloads.example.test/incidents-export.csv?sig=synthetic"
+            }),
+        ),
+        Dl::IncidentsUpdate => Planned::json(
+            200,
+            &json!({
+                "success": 1
+            }),
+        ),
+        Dl::LegacyIncidentsList => Planned::json(
+            200,
+            &json!({
+                "page": {"number": 0, "size": 20, "total_elements": 1, "total_pages": 1},
+                "resources": [{
+                    "incident_id": "550e8400-e29b-41d4-a716-000000000007",
+                    "action": "alert",
+                    "channel": "ngfw",
+                    "data_profile_name": "PII Profile",
+                    "report_id": "rep-1",
+                    "tenant_id": "100"
+                }]
+            }),
+        ),
+        Dl::LegacyIncidentsGet => Planned::json(
+            200,
+            &json!({
+                "incident_id": id,
+                "action": "alert",
+                "channel": "ngfw",
+                "data_profile_name": "PII Profile",
+                "report_id": "rep-1",
+                "tenant_id": "100"
+            }),
+        ),
+        Dl::LegacyIncidentsSetAssignee
+        | Dl::LegacyIncidentsSetNotes
+        | Dl::LegacyIncidentsDeleteNotes
+        | Dl::LegacyIncidentsSetResolutionStatus
+        | Dl::LegacyIncidentsSaveAssignee => Planned::status(200),
+        Dl::LegacyIncidentsListAssignees => Planned::json(
+            200,
+            &json!([{
+                "id": "550e8400-e29b-41d4-a716-000000000007",
+                "emailAddress": "analyst@example.test",
+                "firstName": "Ada",
+                "lastName": "Lovelace",
+                "status": "ACTIVE",
+                "tenantId": "100"
+            }]),
+        ),
+        Dl::LegacyIncidentsGetAssignee => Planned::json(
+            200,
+            &json!({
+                "id": id,
+                "emailAddress": "analyst@example.test",
+                "firstName": "Ada",
+                "lastName": "Lovelace",
+                "status": "ACTIVE",
+                "tenantId": "100"
+            }),
+        ),
+        _ => Planned::empty_json(404),
     }
 }
 

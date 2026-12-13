@@ -27,6 +27,26 @@ use serde_json::{Value, json};
 const TSG: &str = "100";
 const BANNER: &str = "\n  Prisma AIRS — AI Gateway\n  Gateway workspace operations\n\n";
 const DATA_PLANE_NOTE: &str = "  Data-plane list shows only active workspaces you are scoped to — use --plane admin or --all for the whole tenant.\n";
+const WS_DEPRECATED: &str = "  ⚠ 'airs gateway workspaces' is deprecated — use 'airs workspaces'\n";
+const SCOPES_DEPRECATED: &str = "  ⚠ 'airs gateway scopes' is deprecated — use 'airs scopes'\n";
+
+fn strip_gw_deprecated<'a>(args: &[&str], stderr: &'a str) -> &'a str {
+    let first = args
+        .iter()
+        .copied()
+        .find(|arg| !arg.starts_with('-') && *arg != "gateway");
+    match first {
+        Some("workspaces" | "workspace") => {
+            stderr.strip_prefix(WS_DEPRECATED).unwrap_or_else(|| {
+                panic!("expected workspaces deprecation in stderr for {args:?}: {stderr}")
+            })
+        }
+        Some("scopes") => stderr.strip_prefix(SCOPES_DEPRECATED).unwrap_or_else(|| {
+            panic!("expected scopes deprecation in stderr for {args:?}: {stderr}")
+        }),
+        _ => stderr,
+    }
+}
 const WORKSPACES: &str = "GET /ai_gw/v2/workspaces";
 const ADMIN_WORKSPACES: &str = "GET /ai_gw/admin/v2/workspaces";
 const ARCHIVED_WORKSPACES: &str = "GET /ai_gw/admin/v2/workspaces?status=archived";
@@ -152,6 +172,7 @@ mod tree {
                 "audit-logs",
                 "configs",
                 "deployments",
+                "egress-allowlist",
                 "guardrails",
                 "inference",
                 "integrations",
@@ -269,7 +290,7 @@ mod workspaces {
                 fx::uuid(1)
             )
         );
-        assert_eq!(out.stderr, DATA_PLANE_NOTE);
+        assert_eq!(out.stderr, format!("{WS_DEPRECATED}{DATA_PLANE_NOTE}"));
         assert_eq!(f.api(), [WORKSPACES]);
         for request in f.server.requests() {
             if request.route != Route::Token {
@@ -278,7 +299,11 @@ mod workspaces {
         }
         for format in ["table", "json"] {
             let out = f.gw(&["workspaces", "ls", "--output", format]);
-            assert_eq!(out.stderr, DATA_PLANE_NOTE, "{format}");
+            assert_eq!(
+                out.stderr,
+                format!("{WS_DEPRECATED}{DATA_PLANE_NOTE}"),
+                "{format}"
+            );
         }
         let out = f.gw(&["--quiet", "workspaces", "list"]);
         assert_eq!(
@@ -289,7 +314,7 @@ mod workspaces {
             ),
             "--quiet keeps every data line (D230)"
         );
-        assert_eq!(out.stderr, "");
+        assert_eq!(out.stderr, WS_DEPRECATED);
     }
 
     /// TS `aigateway.spec.ts`: the plane and status pass through; `--all` merges admin
@@ -302,7 +327,10 @@ mod workspaces {
         assert_eq!(f.api(), [ADMIN_WORKSPACES]);
         assert_eq!(ids(&out.json(), "id"), [fx::uuid(1), fx::uuid(2)]);
         assert_eq!(out.json()[1]["isDefault"], false);
-        assert_eq!(out.stderr, "", "no data-plane note for the admin plane");
+        assert_eq!(
+            out.stderr, WS_DEPRECATED,
+            "no data-plane note for the admin plane"
+        );
         f.clear();
         let out = f.gw(&[
             "workspaces",
@@ -345,7 +373,7 @@ mod workspaces {
             ids(&out.json(), "id"),
             [fx::uuid(1), fx::uuid(2), fx::uuid(3)]
         );
-        assert_eq!(out.stderr, "");
+        assert_eq!(out.stderr, WS_DEPRECATED);
         let out = f.gw(&["workspaces", "list", "--all", "--output", "table"]);
         assert_eq!(
             out.stdout.lines().next().unwrap(),
@@ -383,7 +411,9 @@ mod workspaces {
         assert_eq!(out.json().as_array().unwrap().len(), 2);
         assert_eq!(
             out.stderr,
-            "  ⚠ The service returned 2 of more than 2 workspaces; the list is incomplete (the API offers no continuation)\n"
+            format!(
+                "{WS_DEPRECATED}  ⚠ The service returned 2 of more than 2 workspaces; the list is incomplete (the API offers no continuation)\n"
+            )
         );
         f.data(|data| {
             data.has_more = None;
@@ -392,12 +422,17 @@ mod workspaces {
         let out = f.gw(&["--quiet", "workspaces", "list", "--all", "--output", "json"]);
         assert_eq!(
             out.stderr,
-            "  ⚠ The service returned 2 of 4 workspaces; the list is incomplete (the API offers no continuation)\n  ⚠ The service returned 1 of 4 workspaces; the list is incomplete (the API offers no continuation)\n",
+            format!(
+                "{WS_DEPRECATED}  ⚠ The service returned 2 of 4 workspaces; the list is incomplete (the API offers no continuation)\n  ⚠ The service returned 1 of 4 workspaces; the list is incomplete (the API offers no continuation)\n"
+            ),
             "warnings survive --quiet"
         );
         f.data(|data| data.list_total = Some(json!(2.5)));
         let out = f.gw(&["workspaces", "list", "--plane", "admin", "--output", "json"]);
-        assert_eq!(out.stderr, "", "a total that is not a count says nothing");
+        assert_eq!(
+            out.stderr, WS_DEPRECATED,
+            "a total that is not a count says nothing"
+        );
     }
 
     /// The detail: TS bytes with every settings block, the table of the projection (D231),
@@ -543,7 +578,9 @@ mod workspaces {
         out.assert_code(1);
         assert_eq!(
             out.stderr,
-            "\n  ✗ Error: workspace name 'Production' is ambiguous (ws-produc-985697, ws-produc-111111) — use a slug or UUID\n\n"
+            format!(
+                "{WS_DEPRECATED}\n  ✗ Error: workspace name 'Production' is ambiguous (ws-produc-985697, ws-produc-111111) — use a slug or UUID\n\n"
+            )
         );
         f.clear();
         f.server.set_default(
@@ -566,7 +603,9 @@ mod workspaces {
         assert_eq!(out.stdout, "");
         assert_eq!(
             out.stderr,
-            "\n  ✗ Error: Workspace 'Production' cannot be resolved: the workspace list is incomplete (the API offers no continuation); use the workspace slug or UUID\n\n"
+            format!(
+                "{WS_DEPRECATED}\n  ✗ Error: Workspace 'Production' cannot be resolved: the workspace list is incomplete (the API offers no continuation); use the workspace slug or UUID\n\n"
+            )
         );
         assert_eq!(
             f.api(),
@@ -634,7 +673,9 @@ mod scopes {
         let out = f.gw(&["scopes", "list", "--output", "json"]);
         assert_eq!(
             out.stderr,
-            "  ⚠ The service returned 3 of 5 IAM scopes; the list is incomplete (the API offers no continuation)\n"
+            format!(
+                "{SCOPES_DEPRECATED}  ⚠ The service returned 3 of 5 IAM scopes; the list is incomplete (the API offers no continuation)\n"
+            )
         );
     }
 
@@ -1422,7 +1463,11 @@ mod checks {
             let out = f.gw_with(&full, &RunOptions::new().env("XDG_STATE_HOME", &state));
             out.assert_code(2);
             assert_eq!(out.stdout, "", "{args:?}");
-            assert_eq!(out.stderr, format!("\n  ✗ {message}\n\n"), "{args:?}");
+            assert_eq!(
+                strip_gw_deprecated(args, &out.stderr),
+                format!("\n  ✗ {message}\n\n"),
+                "{args:?}"
+            );
             assert!(!out.stderr.contains("do-not-echo"));
             assert!(f.server.requests().is_empty(), "{args:?}");
             assert!(
@@ -1574,13 +1619,10 @@ mod failures {
             let out = f.gw(args);
             out.assert_code(1);
             assert_eq!(out.stdout, "");
+            let rest = strip_gw_deprecated(args, &out.stderr);
             match hint {
-                Some(hint) => assert!(out.stderr.starts_with(hint), "{args:?}: {}", out.stderr),
-                None => assert!(
-                    out.stderr.starts_with("\n  ✗ Error:"),
-                    "{args:?}: {}",
-                    out.stderr
-                ),
+                Some(hint) => assert!(rest.starts_with(hint), "{args:?}: {}", out.stderr),
+                None => assert!(rest.starts_with("\n  ✗ Error:"), "{args:?}: {}", out.stderr),
             }
             assert!(out.stderr.contains("    HTTP 403\n"));
             // A read 403 is re-read once after a token refresh (D10, the SDK read rule).
@@ -1848,7 +1890,7 @@ mod interrupt {
             out.assert_code(code);
             assert_eq!(out.stdout, "");
             assert_eq!(
-                out.stderr,
+                strip_gw_deprecated(&args, &out.stderr),
                 "\n  ✗ Error: Interrupted; no data was written\n\n"
             );
         }

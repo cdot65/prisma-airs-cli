@@ -298,7 +298,7 @@ pub(crate) fn answer(
             }
             Planned::status(204)
         }
-        Dl::List(_) | Dl::Get(_) => not_found(),
+        _ => not_found(),
     }
 }
 

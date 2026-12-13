@@ -61,12 +61,14 @@ async fn fetch(
             )
         }
         MsList::Rules {
+            artifact_type,
             source_type,
             search,
         } => {
             let mut query = ModelSecurityRuleListOptions::default();
             query.skip = skip;
             query.limit = limit;
+            query.artifact_type = artifact_type.clone();
             query.source_type = source_type.clone();
             query.search_query = search.clone();
             (
@@ -95,6 +97,8 @@ async fn fetch(
         }
         MsList::Scans {
             window,
+            model_uuid,
+            supply_chain_group,
             eval_outcome,
             source_type,
             search,
@@ -108,7 +112,9 @@ async fn fetch(
             } else {
                 query.search = search.clone();
             }
+            query.model_uuid = model_uuid.clone();
             query.model_version_uuid = window.model_version.clone();
+            query.supply_chain_security_group_uuid = supply_chain_group.clone();
             query.eval_outcomes = eval_outcome.clone().map(|value| vec![value]);
             query.source_types = source_type.clone().map(|value| vec![value]);
             query.start_time = window.start.clone();

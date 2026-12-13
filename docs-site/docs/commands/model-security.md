@@ -7,16 +7,18 @@ sidebar_position: 6
 
 `airs model-security` covers AI Model Security: security groups, rules and rule
 instances, scans and their evaluations, violations and files, models and versions,
-labels, the PyPI index for the model-security client, and `install`.
+labels, supply chain artifact scanning (`artifact-scans`, `artifacts`,
+`supply-chain-groups` / `scsg`, `artifact-overrides`), the PyPI index for the
+model-security client, and `install`.
 
 ## Reads
 
 ```sh
 airs model-security groups list
 airs model-security groups get <uuid> --output json
-airs model-security rules list --source-type LOCAL --all
+airs model-security rules list --source-type LOCAL --artifact-type MODEL --all
 airs model-security rule-instances list <groupUuid> --state BLOCKING
-airs model-security scans list --eval-outcome BLOCKED --start 2026-01-01T00:00:00Z
+airs model-security scans list --eval-outcome BLOCKED --model-uuid <modelUuid> --supply-chain-group <scsgUuid> --start 2026-01-01T00:00:00Z
 airs model-security scans list --scan-origin MODEL_SECURITY_SDK --all --output json
 airs model-security scans evaluations <scanUuid> --output table
 airs model-security models versions <modelUuid> --all
@@ -61,6 +63,30 @@ takes `name`, `source_type`, `description` and `rule_configurations`, a rule-ins
 `groups update` without a flag are refused before the tenant is read, and no file or label
 content is ever echoed in a message. `--description ''` clears a description. The
 written record prints in the chosen `--output` on stdout, the `✓` line on stderr.
+
+## Supply chain artifact scanning
+
+```sh
+airs model-security artifact-scans list --artifact-type MODEL --all
+airs model-security artifact-scans get <scanUuid> --output json
+airs model-security artifact-scans create --config scan.json
+airs model-security artifact-scans lookup --fingerprint <sha256> --scsg-uuid <scsgUuid>
+airs model-security artifact-scans upload-url --output json
+airs model-security artifact-scans evaluations <scanUuid> --result FAILED
+airs model-security artifact-scans violations <scanUuid>
+airs model-security artifacts list --artifact-type DATASET --all
+airs model-security artifacts get <artifactUuid>
+airs model-security supply-chain-groups list                  # alias: scsg
+airs model-security scsg create --name "Prod Supply Chain"
+airs model-security scsg rule-instances list <scsgUuid>
+airs model-security scsg rule-instances update <scsgUuid> --config bulk-patch.json
+airs model-security artifact-overrides list --artifact-type MODEL
+airs model-security artifact-overrides create --config override.json
+airs model-security artifact-overrides delete <overrideUuid> --force
+```
+
+All supply chain lists support `--limit`, `--offset`, `--all`, and `--max`. Deletes require
+confirmation on a terminal and `--force` in non-interactive runs.
 
 ## PyPI access and install
 

@@ -34,6 +34,9 @@ pub const DEFAULT_RED_TEAM_MGMT_ENDPOINT: &str =
     "https://api.apps.paloaltonetworks.com/ai-red-teaming/mgmt-plane";
 pub const DEFAULT_RED_TEAM_BROKER_ENDPOINT: &str =
     "https://api.apps.paloaltonetworks.com/ai-red-teaming/data-plane/network-broker";
+/// The official Prisma AIRS Workspace Service production base (`scm-sdk 0.3.0`).
+pub const DEFAULT_WORKSPACE_SERVICE_ENDPOINT: &str =
+    "https://api.sase.paloaltonetworks.com/airs/workspace/v1";
 
 /// The SDK default budget for one request without explicit `RequestOptions`.
 pub const SINGLE_REQUEST_BUDGET: Duration = Duration::from_secs(60);
@@ -965,6 +968,103 @@ impl GatewayClients {
     }
 }
 
+/// The official AIRS Workspace Service client (`/airs/workspace/v1`, no `x-tsg-id`) paired
+/// with the tenant's IAM scopes client (`/iam/v1`, with `x-tsg-id`) on one OAuth identity.
+pub struct WorkspaceClients {
+    pub provider: Arc<RecordingProvider>,
+    pub workspaces: scm::airs::gateway::WorkspaceServiceClient,
+    pub iam: scm::shared::iam::IamScopesClient,
+}
+
+impl WorkspaceClients {
+    /// Build from the effective config (credentials already checked present): admits only
+    /// `workspaceServiceEndpoint`, `iamEndpoint`, and `mgmtTokenEndpoint`.
+    pub fn build(
+        config: &TenantConfig,
+        session: &Session,
+        secrets: &SecretSet,
+        debug: Option<&DebugLog>,
+    ) -> Result<Self, SetupError> {
+        let service = admit(
+            "workspaceServiceEndpoint",
+            config.effective_str("workspaceServiceEndpoint"),
+            DEFAULT_WORKSPACE_SERVICE_ENDPOINT,
+        )?;
+        let iam_endpoint = admit(
+            "iamEndpoint",
+            config.effective_str("iamEndpoint"),
+            scm::constants::DEFAULT_IAM_ENDPOINT,
+        )?;
+        let issuer = admit(
+            "mgmtTokenEndpoint",
+            config.effective_str("mgmtTokenEndpoint"),
+            DEFAULT_TOKEN_ENDPOINT,
+        )?;
+        let OAuthParts {
+            provider,
+            transport,
+            policy,
+        } = oauth_parts(
+            config,
+            &issuer,
+            &[service.clone(), iam_endpoint.clone()],
+            session,
+            secrets,
+            debug,
+            &LastStatus::default(),
+        )?;
+        let failed = || {
+            SetupError::sdk("AISEC_SDK_ERROR:The workspace service client could not be configured")
+        };
+        let mut limits = Limits::default();
+        limits.max_retries = MANAGEMENT_RETRIES;
+        let client = Client::builder(service)
+            .transport(transport)
+            .destination_policy(policy)
+            .authentication(Authentication::oauth(
+                provider.clone() as Arc<dyn TokenProvider>,
+                false,
+            ))
+            .session(session.clone())
+            .limits(limits)
+            .build()
+            .map_err(|_| failed())?;
+        let iam_client = client
+            .with_endpoint(iam_endpoint)
+            .and_then(|c| c.with_tsg_header(true))
+            .map_err(|_| failed())?;
+        let workspaces =
+            scm::airs::gateway::WorkspaceServiceClient::new(client).map_err(|_| failed())?;
+        let iam = scm::shared::iam::IamScopesClient::new(iam_client).map_err(|_| failed())?;
+        Ok(Self {
+            provider,
+            workspaces,
+            iam,
+        })
+    }
+
+    /// Fetch the OAuth token explicitly so token failures are reported as such.
+    pub async fn authenticate(
+        &self,
+        options: Option<&RequestOptions>,
+        budget: Duration,
+    ) -> Result<(), CliError> {
+        match self.provider.get_token(options).await {
+            Ok(_) => Ok(()),
+            Err(failure) => Err(error::from_sdk(
+                &failure,
+                &SdkContext {
+                    plane: Plane::Management,
+                    phase: Phase::Token,
+                    operation: Operation::Read,
+                    timeout: budget,
+                    secrets: &self.provider.secrets,
+                },
+            )),
+        }
+    }
+}
+
 /// The response bound of every supplychain answer (DESIGN §20.3, G66, D320): the unpaged
 /// finding list carries scanned code and can exceed the SDK's 8 MiB default.
 pub const SUPPLYCHAIN_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
@@ -1712,6 +1812,71 @@ mod tests {
         let bad_tsg = config(r#"{"mgmtClientId":"c","mgmtClientSecret":"s","mgmtTsgId":"x"}"#);
         assert_eq!(
             GatewayClients::build(&bad_tsg, &session, &secrets, None)
+                .err()
+                .unwrap()
+                .key,
+            Some("mgmtTsgId")
+        );
+    }
+
+    #[test]
+    fn workspace_clients_admit_only_workspace_service_and_iam_endpoints() {
+        let session = Session::new();
+        let secrets = SecretSet::default();
+        let defaults = config(r#"{"mgmtClientId":"c","mgmtClientSecret":"s","mgmtTsgId":"1"}"#);
+        let clients = WorkspaceClients::build(&defaults, &session, &secrets, None).unwrap();
+        assert_eq!(
+            clients
+                .workspaces
+                .client()
+                .endpoint()
+                .url()
+                .as_str()
+                .trim_end_matches('/'),
+            DEFAULT_WORKSPACE_SERVICE_ENDPOINT
+        );
+        assert_eq!(
+            clients
+                .iam
+                .client()
+                .endpoint()
+                .url()
+                .as_str()
+                .trim_end_matches('/'),
+            scm::constants::DEFAULT_IAM_ENDPOINT
+        );
+        // Unrelated bad endpoints are ignored by WorkspaceClients.
+        let loopback = config(
+            r#"{"mgmtClientId":"c","mgmtClientSecret":"s","mgmtTsgId":"1","workspaceServiceEndpoint":"http://127.0.0.1:1/airs/workspace/v1/","iamEndpoint":"http://127.0.0.1:1/iam","mgmtTokenEndpoint":"http://127.0.0.1:1/t","gatewayDataEndpoint":"http://example.test/not-used"}"#,
+        );
+        let clients = WorkspaceClients::build(&loopback, &session, &secrets, None).unwrap();
+        assert_eq!(
+            clients
+                .workspaces
+                .client()
+                .endpoint()
+                .url()
+                .as_str()
+                .trim_end_matches('/'),
+            "http://127.0.0.1:1/airs/workspace/v1"
+        );
+        for key in [
+            "workspaceServiceEndpoint",
+            "iamEndpoint",
+            "mgmtTokenEndpoint",
+        ] {
+            let bad = config(&format!(
+                r#"{{"mgmtClientId":"c","mgmtClientSecret":"s","mgmtTsgId":"1","{key}":"http://ws.example.test/x"}}"#
+            ));
+            let error = WorkspaceClients::build(&bad, &session, &secrets, None)
+                .err()
+                .unwrap();
+            assert_eq!(error.key, Some(key));
+            assert!(!error.message().contains("example.test"));
+        }
+        let bad_tsg = config(r#"{"mgmtClientId":"c","mgmtClientSecret":"s","mgmtTsgId":"x"}"#);
+        assert_eq!(
+            WorkspaceClients::build(&bad_tsg, &session, &secrets, None)
                 .err()
                 .unwrap()
                 .key,

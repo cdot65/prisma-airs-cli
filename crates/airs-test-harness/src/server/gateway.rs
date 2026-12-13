@@ -25,6 +25,8 @@ pub const DATA_PREFIX: &str = "/ai_gw/v2";
 pub const ADMIN_PREFIX: &str = "/ai_gw/admin/v2";
 /// The IAM prefix (`iamEndpoint = <base>/iam`).
 pub const IAM_PREFIX: &str = "/iam";
+/// The Workspace Service prefix (`workspaceServiceEndpoint = <base>/airs/workspace/v1`).
+pub const WORKSPACE_SERVICE_PREFIX: &str = "/airs/workspace/v1";
 
 /// A gateway fixture route (`Route::Gateway`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -199,6 +201,30 @@ pub enum Gw {
     InferenceResponses,
     /// `POST <inference>/embeddings` (chunk 4).
     InferenceEmbeddings,
+    /// `POST <inference>/messages` (scm-sdk 0.3.0 Anthropic Messages).
+    InferenceMessages,
+    /// `POST <inference>/messages/count_tokens` (scm-sdk 0.3.0).
+    InferenceCountTokens,
+    /// `POST <inference>/decisions` (scm-sdk 0.3.0).
+    InferenceDecisions,
+    /// `GET <admin>/egress-allowlist` (scm-sdk 0.3.0).
+    EgressAllowlistList,
+    /// `GET <admin>/egress-allowlist/{id}`.
+    EgressAllowlistGet,
+    /// `POST <admin>/egress-allowlist`.
+    EgressAllowlistCreate,
+    /// `PUT <admin>/egress-allowlist/{id}`.
+    EgressAllowlistUpdate,
+    /// `DELETE <admin>/egress-allowlist/{id}`.
+    EgressAllowlistDelete,
+    /// `GET <workspace-service>/workspaces` (scm-sdk 0.3.0 Workspace Service).
+    WorkspaceServiceList,
+    /// `GET <workspace-service>/workspaces/{id}`.
+    WorkspaceServiceGet,
+    /// `POST <workspace-service>/workspaces`.
+    WorkspaceServiceCreate,
+    /// `PUT <workspace-service>/workspaces/{id}`.
+    WorkspaceServiceUpdate,
 }
 
 impl Gw {
@@ -290,6 +316,18 @@ impl Gw {
             Gw::InferenceChat => "gw-inference-chat",
             Gw::InferenceResponses => "gw-inference-responses",
             Gw::InferenceEmbeddings => "gw-inference-embeddings",
+            Gw::InferenceMessages => "gw-inference-messages",
+            Gw::InferenceCountTokens => "gw-inference-count-tokens",
+            Gw::InferenceDecisions => "gw-inference-decisions",
+            Gw::EgressAllowlistList => "gw-egress-allowlist-list",
+            Gw::EgressAllowlistGet => "gw-egress-allowlist-get",
+            Gw::EgressAllowlistCreate => "gw-egress-allowlist-create",
+            Gw::EgressAllowlistUpdate => "gw-egress-allowlist-update",
+            Gw::EgressAllowlistDelete => "gw-egress-allowlist-delete",
+            Gw::WorkspaceServiceList => "ws-service-list",
+            Gw::WorkspaceServiceGet => "ws-service-get",
+            Gw::WorkspaceServiceCreate => "ws-service-create",
+            Gw::WorkspaceServiceUpdate => "ws-service-update",
         }
     }
 
@@ -397,11 +435,14 @@ impl Gw {
         Self::WRITES.contains(&self)
     }
 
-    /// The three inference runtime routes (chunk 4).
-    pub const INFERENCE: [Gw; 3] = [
+    /// The inference runtime routes (chunk 4 + scm-sdk 0.3.0).
+    pub const INFERENCE: [Gw; 6] = [
         Gw::InferenceChat,
         Gw::InferenceResponses,
         Gw::InferenceEmbeddings,
+        Gw::InferenceMessages,
+        Gw::InferenceCountTokens,
+        Gw::InferenceDecisions,
     ];
 
     /// Whether the route is on the inference runtime plane (billed model calls; never
@@ -410,10 +451,31 @@ impl Gw {
         Self::INFERENCE.contains(&self)
     }
 
-    /// Which plane the route belongs to: `data`, `admin`, `iam` or `runtime`.
+    /// Whether the route belongs to the AIRS Workspace Service (`/airs/workspace/v1`,
+    /// OAuth without `x-tsg-id`).
+    pub fn is_workspace_service(self) -> bool {
+        matches!(
+            self,
+            Gw::WorkspaceServiceList
+                | Gw::WorkspaceServiceGet
+                | Gw::WorkspaceServiceCreate
+                | Gw::WorkspaceServiceUpdate
+        )
+    }
+
+    /// Which plane the route belongs to: `data`, `admin`, `iam`, `workspace-service` or `runtime`.
     pub fn plane(self) -> &'static str {
         match self {
-            Gw::InferenceChat | Gw::InferenceResponses | Gw::InferenceEmbeddings => "runtime",
+            Gw::InferenceChat
+            | Gw::InferenceResponses
+            | Gw::InferenceEmbeddings
+            | Gw::InferenceMessages
+            | Gw::InferenceCountTokens
+            | Gw::InferenceDecisions => "runtime",
+            Gw::WorkspaceServiceList
+            | Gw::WorkspaceServiceGet
+            | Gw::WorkspaceServiceCreate
+            | Gw::WorkspaceServiceUpdate => "workspace-service",
             Gw::ScopeList | Gw::ScopeGet | Gw::ScopeCreate | Gw::ScopeUpdate | Gw::ScopeDelete => {
                 "iam"
             }
@@ -472,6 +534,8 @@ impl Gw {
                 ["deployments"] => Some(Gw::Deployments),
                 ["deployments", id] if item(id) => Some(Gw::DeploymentGet),
                 ["deployments", id, "ping"] if item(id) => Some(Gw::DeploymentPing),
+                ["egress-allowlist"] => Some(Gw::EgressAllowlistList),
+                ["egress-allowlist", id] if item(id) => Some(Gw::EgressAllowlistGet),
                 ["utils", "static-resources", "schema"] => Some(Gw::GuardrailCatalog),
                 ["utils", "static-resources", "ai-providers"] => Some(Gw::CatalogProviders),
                 ["integrations"] => Some(Gw::Integrations),
@@ -514,6 +578,13 @@ impl Gw {
                 _ => None,
             };
         }
+        if let Some(parts) = segments(WORKSPACE_SERVICE_PREFIX) {
+            return match parts.as_slice() {
+                ["workspaces"] => Some(Gw::WorkspaceServiceList),
+                ["workspaces", id] if item(id) => Some(Gw::WorkspaceServiceGet),
+                _ => None,
+            };
+        }
         let parts = segments(IAM_PREFIX)?;
         match parts.as_slice() {
             ["scopes"] => Some(Gw::ScopeList),
@@ -540,6 +611,9 @@ impl Gw {
                 ("POST", ["deployments"]) => Some(Gw::DeploymentCreate),
                 ("PUT", ["deployments", id]) if item(id) => Some(Gw::DeploymentUpdate),
                 ("DELETE", ["deployments", id]) if item(id) => Some(Gw::DeploymentArchive),
+                ("POST", ["egress-allowlist"]) => Some(Gw::EgressAllowlistCreate),
+                ("PUT", ["egress-allowlist", id]) if item(id) => Some(Gw::EgressAllowlistUpdate),
+                ("DELETE", ["egress-allowlist", id]) if item(id) => Some(Gw::EgressAllowlistDelete),
                 ("POST", ["integrations"]) => Some(Gw::IntegrationCreate),
                 ("PUT", ["integrations", id]) if item(id) => Some(Gw::IntegrationUpdate),
                 ("DELETE", ["integrations", id]) if item(id) => Some(Gw::IntegrationDelete),
@@ -588,6 +662,13 @@ impl Gw {
                 ("POST", ["api-keys", k, id, "rotate"]) if kind(k) && item(id) => {
                     Some(Gw::KeyRotate)
                 }
+                _ => None,
+            };
+        }
+        if let Some(parts) = segments(WORKSPACE_SERVICE_PREFIX) {
+            return match (method, parts.as_slice()) {
+                ("POST", ["workspaces"]) => Some(Gw::WorkspaceServiceCreate),
+                ("PUT", ["workspaces", id]) if item(id) => Some(Gw::WorkspaceServiceUpdate),
                 _ => None,
             };
         }
@@ -652,6 +733,10 @@ pub struct GatewayData {
     pub inference: BTreeMap<Gw, Value>,
     /// The SSE body of each streaming inference route (`"stream": true` bodies).
     pub inference_streams: BTreeMap<Gw, Vec<u8>>,
+    /// Workspace Service records (`/airs/workspace/v1/workspaces`).
+    pub service_workspaces: Vec<Value>,
+    /// Egress allowlist records (`/ai_gw/admin/v2/egress-allowlist`).
+    pub egress_allowlist: Vec<Value>,
 }
 
 impl GatewayData {
@@ -677,10 +762,59 @@ impl GatewayData {
             filter_boundaries: Some(fx::filter_boundaries()),
             inventory: Self::seeded_inventory(),
             write_answers: fx::write_answers(),
+            service_workspaces: Self::seeded_service_workspaces(),
+            egress_allowlist: Self::seeded_egress_allowlist(),
             ..Self::default()
         };
         super::inference::seeded(&mut data);
         data
+    }
+
+    /// Seeded egress allowlist entries (`/ai_gw/admin/v2/egress-allowlist`).
+    pub fn seeded_egress_allowlist() -> Vec<Value> {
+        vec![json!({
+            "id": fx::uuid(70),
+            "organisation_id": fx::uuid(fx::ORGANISATION),
+            "domain": "api.example.com",
+            "description": "Primary partner API",
+            "status": "active",
+            "created_by": fx::uuid(1),
+            "created_at": "2026-10-01T00:00:00Z",
+            "last_updated_at": "2026-10-01T00:00:00Z",
+            "object": "egress-allowlist",
+        })]
+    }
+
+    /// Seeded Workspace Service rows (`/airs/workspace/v1/workspaces`) matching the
+    /// official `Workspace` schema (`id`, `name`, `description`, `scope_name`,
+    /// `is_default`, `status`, `tsg_id`, `created_at`, `updated_at`, `created_by`).
+    pub fn seeded_service_workspaces() -> Vec<Value> {
+        vec![
+            json!({
+                "id": fx::uuid(1),
+                "name": "Main A",
+                "description": "Default tenant workspace",
+                "scope_name": "main_airs_workspace_1852583913",
+                "is_default": true,
+                "status": "active",
+                "tsg_id": "100",
+                "created_at": "2026-09-01T00:00:00Z",
+                "updated_at": "2026-10-01T00:00:00Z",
+                "created_by": "system",
+            }),
+            json!({
+                "id": fx::uuid(2),
+                "name": "Production",
+                "description": null,
+                "scope_name": "ws_production_bx7qw0",
+                "is_default": false,
+                "status": "active",
+                "tsg_id": "100",
+                "created_at": "2026-09-15T00:00:00Z",
+                "updated_at": null,
+                "created_by": "admin@example.test",
+            }),
+        ]
     }
 
     /// The chunk-2 inventory bodies (`fixtures::gateway`).
@@ -829,6 +963,12 @@ pub(crate) fn answer(data: &mut GatewayData, route: Gw, request: &RecordedReques
     let AuthIdentity::Bearer { tsg: Some(tsg) } = &request.auth else {
         return Planned::empty_json(401);
     };
+    if route.is_workspace_service() {
+        if request.header("x-tsg-id").is_some() {
+            return Planned::json(400, &json!({"message": "unexpected x-tsg-id header"}));
+        }
+        return workspace_service_answer(data, route, request, tsg);
+    }
     if request.header("x-tsg-id") != Some(tsg.as_str()) {
         return Planned::json(403, &json!({"message": "Forbidden"}));
     }
@@ -838,6 +978,16 @@ pub(crate) fn answer(data: &mut GatewayData, route: Gw, request: &RecordedReques
         .next()
         .map(percent_decode)
         .unwrap_or_default();
+    if matches!(
+        route,
+        Gw::EgressAllowlistList
+            | Gw::EgressAllowlistGet
+            | Gw::EgressAllowlistCreate
+            | Gw::EgressAllowlistUpdate
+            | Gw::EgressAllowlistDelete
+    ) {
+        return egress_allowlist_answer(data, route, request);
+    }
     if route.is_write() {
         return super::gateway_writes::answer(data, route, request, tsg);
     }
@@ -914,5 +1064,222 @@ pub(crate) fn answer(data: &mut GatewayData, route: Gw, request: &RecordedReques
             |body| Planned::json(200, body),
         ),
         _ => data.inventory_answer(route, request, tsg),
+    }
+}
+
+/// Answer `/ai_gw/admin/v2/egress-allowlist` CRUD routes.
+fn egress_allowlist_answer(
+    data: &mut GatewayData,
+    route: Gw,
+    request: &RecordedRequest,
+) -> Planned {
+    let last = request
+        .path
+        .rsplit('/')
+        .next()
+        .map(percent_decode)
+        .unwrap_or_default();
+    match route {
+        Gw::EgressAllowlistList => {
+            let mut rows = data.egress_allowlist.clone();
+            if let Some(search) = request.query_value("search") {
+                let needle = search.to_ascii_lowercase();
+                rows.retain(|row| {
+                    row["domain"]
+                        .as_str()
+                        .is_some_and(|d| d.to_ascii_lowercase().contains(&needle))
+                });
+            }
+            let total = rows.len();
+            let page = request
+                .query_value("current_page")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(0);
+            let size = request
+                .query_value("page_size")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(50);
+            let paged: Vec<Value> = rows
+                .into_iter()
+                .skip(page.saturating_mul(size))
+                .take(size)
+                .collect();
+            Planned::json(
+                200,
+                &json!({
+                    "object": "list",
+                    "total": total,
+                    "data": paged,
+                }),
+            )
+        }
+        Gw::EgressAllowlistGet => data
+            .egress_allowlist
+            .iter()
+            .find(|row| row["id"].as_str() == Some(last.as_str()))
+            .map_or_else(
+                || Planned::json(404, &json!({"message": "Egress allowlist entry not found"})),
+                |row| Planned::json(200, row),
+            ),
+        Gw::EgressAllowlistCreate => {
+            let body = request.body_json().unwrap_or(Value::Null);
+            let Some(domain) = body.get("domain").and_then(Value::as_str) else {
+                return Planned::json(400, &json!({"message": "domain is required"}));
+            };
+            let id = fx::uuid(71 + data.egress_allowlist.len() as u64);
+            let entry = json!({
+                "id": id,
+                "organisation_id": fx::uuid(fx::ORGANISATION),
+                "domain": domain,
+                "description": body.get("description").cloned().unwrap_or(Value::Null),
+                "status": "active",
+                "created_by": fx::uuid(1),
+                "created_at": "2026-12-12T00:00:00Z",
+                "last_updated_at": "2026-12-12T00:00:00Z",
+                "object": "egress-allowlist",
+            });
+            data.egress_allowlist.push(entry);
+            Planned::json(
+                200,
+                &json!({
+                    "id": id,
+                    "domain": domain,
+                    "object": "egress-allowlist",
+                }),
+            )
+        }
+        Gw::EgressAllowlistUpdate => {
+            let body = request.body_json().unwrap_or(Value::Null);
+            let Some(row) = data
+                .egress_allowlist
+                .iter_mut()
+                .find(|row| row["id"].as_str() == Some(last.as_str()))
+            else {
+                return Planned::json(404, &json!({"message": "Egress allowlist entry not found"}));
+            };
+            if let Some(domain) = body.get("domain") {
+                row["domain"] = domain.clone();
+            }
+            if let Some(desc) = body.get("description") {
+                row["description"] = desc.clone();
+            }
+            row["last_updated_at"] = json!("2026-12-13T00:00:00Z");
+            Planned::json(200, &json!({"status": "updated"}))
+        }
+        Gw::EgressAllowlistDelete => {
+            let before = data.egress_allowlist.len();
+            data.egress_allowlist
+                .retain(|row| row["id"].as_str() != Some(last.as_str()));
+            if data.egress_allowlist.len() == before {
+                Planned::json(404, &json!({"message": "Egress allowlist entry not found"}))
+            } else {
+                Planned::json(200, &json!({"status": "deleted"}))
+            }
+        }
+        _ => Planned::json(404, &json!({"message": "Not found"})),
+    }
+}
+
+/// Answer `/airs/workspace/v1/workspaces` requests (no `x-tsg-id` header).
+fn workspace_service_answer(
+    data: &mut GatewayData,
+    route: Gw,
+    request: &RecordedRequest,
+    tsg: &str,
+) -> Planned {
+    let last = request
+        .path
+        .rsplit('/')
+        .next()
+        .map(percent_decode)
+        .unwrap_or_default();
+    match route {
+        Gw::WorkspaceServiceList => {
+            let name = request.query_value("name");
+            let exact_name = request.query_value("exact_name");
+            let limit = request
+                .query_value("limit")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(20);
+            let offset = request
+                .query_value("offset")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(0);
+            let filtered: Vec<Value> = data
+                .service_workspaces
+                .iter()
+                .filter(|row| {
+                    let row_name = row.get("name").and_then(Value::as_str).unwrap_or_default();
+                    let ok_sub = name.is_none_or(|q| row_name.contains(q));
+                    let ok_exact = exact_name.is_none_or(|q| row_name == q);
+                    ok_sub && ok_exact
+                })
+                .cloned()
+                .collect();
+            let total_count = filtered.len();
+            let page: Vec<Value> = filtered.into_iter().skip(offset).take(limit).collect();
+            Planned::json(
+                200,
+                &json!({
+                    "workspaces": page,
+                    "total_count": total_count,
+                    "limit": limit,
+                    "offset": offset,
+                }),
+            )
+        }
+        Gw::WorkspaceServiceGet => data
+            .service_workspaces
+            .iter()
+            .find(|row| row.get("id").and_then(Value::as_str) == Some(last.as_str()))
+            .map_or_else(
+                || Planned::json(404, &json!({"message": "Workspace not found"})),
+                |row| Planned::json(200, row),
+            ),
+        Gw::WorkspaceServiceCreate => {
+            let body = request.body_json().unwrap_or(Value::Null);
+            let Some(name) = body.get("name").and_then(Value::as_str) else {
+                return Planned::json(422, &json!({"message": "name is required"}));
+            };
+            let Some(scope_name) = body.get("scope_name").and_then(Value::as_str) else {
+                return Planned::json(422, &json!({"message": "scope_name is required"}));
+            };
+            data.workspaces_created += 1;
+            let id = fx::uuid(4 + data.workspaces_created);
+            let description = body.get("description").cloned().unwrap_or(Value::Null);
+            let row = json!({
+                "id": id,
+                "name": name,
+                "description": description,
+                "scope_name": scope_name,
+                "is_default": false,
+                "status": "pending",
+                "tsg_id": tsg,
+                "created_at": "2026-12-13T00:00:00Z",
+                "updated_at": null,
+                "created_by": "cli-test",
+            });
+            data.service_workspaces.push(row.clone());
+            Planned::json(201, &row)
+        }
+        Gw::WorkspaceServiceUpdate => {
+            let body = request.body_json().unwrap_or(Value::Null);
+            let Some(row) = data
+                .service_workspaces
+                .iter_mut()
+                .find(|row| row.get("id").and_then(Value::as_str) == Some(last.as_str()))
+            else {
+                return Planned::json(404, &json!({"message": "Workspace not found"}));
+            };
+            if let Some(name) = body.get("name").and_then(Value::as_str) {
+                row["name"] = json!(name);
+            }
+            if let Some(description) = body.get("description") {
+                row["description"] = description.clone();
+            }
+            row["updated_at"] = json!("2026-12-13T01:00:00Z");
+            Planned::json(200, row)
+        }
+        _ => Planned::empty_json(404),
     }
 }

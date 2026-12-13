@@ -69,6 +69,9 @@ pub fn workspace(raw: &OValue) -> OValue {
         ("description", "description"),
         ("createdAt", "created_at"),
         ("lastUpdatedAt", "last_updated_at"),
+        ("updatedAt", "updated_at"),
+        ("createdBy", "created_by"),
+        ("tsgId", "tsg_id"),
     ] {
         push(&mut entries, key, raw.get(source));
     }
@@ -124,7 +127,8 @@ fn status_label(record: &OValue) -> String {
 fn status_style(label: &str) -> Style {
     match label.to_lowercase().as_str() {
         "active" => Style::Green,
-        "archived" => Style::Yellow,
+        "archived" | "pending" => Style::Yellow,
+        "broken" | "failed" | "deleting" => Style::Red,
         _ => Style::Dim,
     }
 }
@@ -184,21 +188,36 @@ pub fn render_workspace_list(
             json(out, &OValue::Array(projected))
         }
         Format::Table => {
-            let cells: Vec<Vec<String>> = rows
-                .iter()
-                .map(|row| {
-                    let row = workspace_row(row);
-                    ["id", "slug", "name", "status", "isDefault", "scopeName"]
-                        .iter()
-                        .map(|key| cell_text(row.get(key)))
-                        .collect()
-                })
-                .collect();
-            emit_table(
-                out,
-                &["ID", "Slug", "Name", "Status", "Default", "Scope"],
-                &cells,
-            );
+            let has_slugs = rows.is_empty() || rows.iter().any(|row| row.get("slug").is_some());
+            if has_slugs {
+                let cells: Vec<Vec<String>> = rows
+                    .iter()
+                    .map(|row| {
+                        let row = workspace_row(row);
+                        ["id", "slug", "name", "status", "isDefault", "scopeName"]
+                            .iter()
+                            .map(|key| cell_text(row.get(key)))
+                            .collect()
+                    })
+                    .collect();
+                emit_table(
+                    out,
+                    &["ID", "Slug", "Name", "Status", "Default", "Scope"],
+                    &cells,
+                );
+            } else {
+                let cells: Vec<Vec<String>> = rows
+                    .iter()
+                    .map(|row| {
+                        let row = workspace_row(row);
+                        ["id", "name", "status", "isDefault", "scopeName"]
+                            .iter()
+                            .map(|key| cell_text(row.get(key)))
+                            .collect()
+                    })
+                    .collect();
+                emit_table(out, &["ID", "Name", "Status", "Default", "Scope"], &cells);
+            }
             Ok(())
         }
         Format::Pretty => {
@@ -207,7 +226,15 @@ pub fn render_workspace_list(
                 pretty::empty_list(out, "workspaces");
                 return Ok(());
             }
-            pretty::section(out, "AI Gateway Workspaces:");
+            let has_slugs = rows.iter().any(|row| row.get("slug").is_some());
+            pretty::section(
+                out,
+                if has_slugs {
+                    "AI Gateway Workspaces:"
+                } else {
+                    "Workspaces:"
+                },
+            );
             for row in rows {
                 let id = out.paint(Style::Dim, &template(row.get("id")));
                 out.data_line(&format!("  {id}"));
@@ -218,11 +245,18 @@ pub fn render_workspace_list(
                 } else {
                     String::new()
                 };
-                let slug = out.paint(Style::Dim, &template(row.get("slug")));
-                out.data_line(&format!(
-                    "    {}  {slug}  {status}{default}",
-                    template(row.get("name"))
-                ));
+                if row.get("slug").is_some() {
+                    let slug = out.paint(Style::Dim, &template(row.get("slug")));
+                    out.data_line(&format!(
+                        "    {}  {slug}  {status}{default}",
+                        template(row.get("name"))
+                    ));
+                } else {
+                    out.data_line(&format!(
+                        "    {}  {status}{default}",
+                        template(row.get("name"))
+                    ));
+                }
                 if truthy(row.get("scopeName")) {
                     let scope = out.paint(
                         Style::Dim,
@@ -305,9 +339,11 @@ pub fn render_workspace_detail(
             pretty::section(out, "Workspace Detail:");
             let label = status_label(detail);
             let status = out.paint(status_style(&label), &label);
-            let mut pairs = vec![
-                ("ID".to_owned(), text(detail.get("id"))),
-                ("Slug".to_owned(), text(detail.get("slug"))),
+            let mut pairs = vec![("ID".to_owned(), text(detail.get("id")))];
+            if detail.get("slug").is_some() {
+                pairs.push(("Slug".to_owned(), text(detail.get("slug"))));
+            }
+            pairs.extend([
                 ("Name".to_owned(), text(detail.get("name"))),
                 ("Status".to_owned(), status),
                 (
@@ -319,12 +355,15 @@ pub fn render_workspace_detail(
                     }
                     .to_owned(),
                 ),
-            ];
+            ]);
             for (label, key) in [
                 ("Description", "description"),
                 ("Scope", "scopeName"),
+                ("TSG", "tsgId"),
                 ("Created", "createdAt"),
                 ("Updated", "lastUpdatedAt"),
+                ("Updated", "updatedAt"),
+                ("Created By", "createdBy"),
             ] {
                 if !matches!(detail.get(key), None | Some(OValue::Null)) {
                     pairs.push((label.to_owned(), text(detail.get(key))));

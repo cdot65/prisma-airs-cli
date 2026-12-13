@@ -11,7 +11,7 @@ use std::ffi::OsString;
 
 /// How each leaf command uses `--output` (DESIGN §2.4). [`command`] writes it into each
 /// leaf's help, and planning (`commands::plan`) reads the same table.
-pub const LEAF_OUTPUT: [(&[&str], FormatPolicy); 276] = [
+pub const LEAF_OUTPUT: &[(&[&str], FormatPolicy)] = &[
     (&["tenant", "list"], RENDERS),
     (&["tenant", "path"], FormatPolicy::Ignored),
     (&["tenant", "read"], RENDERS),
@@ -175,6 +175,117 @@ pub const LEAF_OUTPUT: [(&[&str], FormatPolicy); 276] = [
     ),
     (&["runtime", "dlp", "backup"], TENANT_DEFAULT),
     (&["runtime", "dlp", "restore"], TENANT_DEFAULT),
+    (
+        &["runtime", "dlp", "document-types", "list"],
+        TENANT_DEFAULT,
+    ),
+    (&["runtime", "dlp", "document-types", "get"], TENANT_DEFAULT),
+    (
+        &["runtime", "dlp", "document-types", "create"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["runtime", "dlp", "document-types", "replace"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["runtime", "dlp", "document-types", "patch"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["runtime", "dlp", "document-types", "delete"],
+        FormatPolicy::NoData,
+    ),
+    (&["runtime", "dlp", "edm-datasets", "list"], TENANT_DEFAULT),
+    (&["runtime", "dlp", "edm-datasets", "get"], TENANT_DEFAULT),
+    (
+        &["runtime", "dlp", "edm-datasets", "delete"],
+        FormatPolicy::NoData,
+    ),
+    (
+        &["runtime", "dlp", "endpoint-policies", "list"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["runtime", "dlp", "endpoint-policies", "get"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["runtime", "dlp", "endpoint-policies", "create"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["runtime", "dlp", "endpoint-policies", "replace"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["runtime", "dlp", "endpoint-policies", "patch"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["runtime", "dlp", "endpoint-policies", "delete"],
+        FormatPolicy::NoData,
+    ),
+    (&["runtime", "dlp", "incidents", "query"], TENANT_DEFAULT),
+    (&["runtime", "dlp", "incidents", "results"], TENANT_DEFAULT),
+    (&["runtime", "dlp", "incidents", "get"], TENANT_DEFAULT),
+    (&["runtime", "dlp", "incidents", "export"], TENANT_DEFAULT),
+    (&["runtime", "dlp", "incidents", "update"], TENANT_DEFAULT),
+    (
+        &["runtime", "dlp", "legacy-incidents", "list"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["runtime", "dlp", "legacy-incidents", "get"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["runtime", "dlp", "legacy-incidents", "set-assignee"],
+        FormatPolicy::NoData,
+    ),
+    (
+        &["runtime", "dlp", "legacy-incidents", "set-notes"],
+        FormatPolicy::NoData,
+    ),
+    (
+        &["runtime", "dlp", "legacy-incidents", "delete-notes"],
+        FormatPolicy::NoData,
+    ),
+    (
+        &[
+            "runtime",
+            "dlp",
+            "legacy-incidents",
+            "set-resolution-status",
+        ],
+        FormatPolicy::NoData,
+    ),
+    (
+        &["runtime", "dlp", "legacy-incidents", "list-assignees"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["runtime", "dlp", "legacy-incidents", "save-assignee"],
+        FormatPolicy::NoData,
+    ),
+    (
+        &["runtime", "dlp", "legacy-incidents", "get-assignee"],
+        TENANT_DEFAULT,
+    ),
+    (&["runtime", "dlp", "ocr", "get"], TENANT_DEFAULT),
+    (&["runtime", "dlp", "ocr", "update"], FormatPolicy::NoData),
+    (&["runtime", "dlp", "peripherals", "list"], TENANT_DEFAULT),
+    (&["runtime", "dlp", "peripherals", "get"], TENANT_DEFAULT),
+    (&["runtime", "dlp", "peripherals", "create"], TENANT_DEFAULT),
+    (
+        &["runtime", "dlp", "peripherals", "replace"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["runtime", "dlp", "peripherals", "delete"],
+        FormatPolicy::NoData,
+    ),
+    (&["runtime", "dlp", "reports", "get"], TENANT_DEFAULT),
     // model-security (§17.3): TypeScript's class A reads honour `defaultOutput`, the
     // class B reads render every format but ignore it (choice 19).
     (&["model-security", "groups", "list"], TENANT_DEFAULT),
@@ -200,6 +311,85 @@ pub const LEAF_OUTPUT: [(&[&str], FormatPolicy); 276] = [
     (&["model-security", "models", "files"], TENANT_DEFAULT),
     (&["model-security", "labels", "keys"], RENDERS),
     (&["model-security", "labels", "values"], RENDERS),
+    // Model Security supply chain (scm-sdk 0.3.0).
+    (
+        &["model-security", "artifact-overrides", "list"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["model-security", "artifact-overrides", "get"],
+        TENANT_DEFAULT,
+    ),
+    (&["model-security", "artifact-overrides", "create"], RENDERS),
+    (
+        &["model-security", "artifact-overrides", "delete"],
+        FormatPolicy::NoData,
+    ),
+    (
+        &["model-security", "artifact-scans", "list"],
+        TENANT_DEFAULT,
+    ),
+    (&["model-security", "artifact-scans", "get"], TENANT_DEFAULT),
+    (&["model-security", "artifact-scans", "create"], RENDERS),
+    (&["model-security", "artifact-scans", "lookup"], RENDERS),
+    (&["model-security", "artifact-scans", "upload-url"], RENDERS),
+    (
+        &["model-security", "artifact-scans", "evaluations"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["model-security", "artifact-scans", "violations"],
+        TENANT_DEFAULT,
+    ),
+    (&["model-security", "artifacts", "list"], TENANT_DEFAULT),
+    (&["model-security", "artifacts", "get"], TENANT_DEFAULT),
+    (
+        &["model-security", "supply-chain-groups", "list"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["model-security", "supply-chain-groups", "get"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["model-security", "supply-chain-groups", "create"],
+        RENDERS,
+    ),
+    (
+        &["model-security", "supply-chain-groups", "update"],
+        RENDERS,
+    ),
+    (
+        &["model-security", "supply-chain-groups", "delete"],
+        FormatPolicy::NoData,
+    ),
+    (
+        &[
+            "model-security",
+            "supply-chain-groups",
+            "rule-instances",
+            "list",
+        ],
+        TENANT_DEFAULT,
+    ),
+    (
+        &[
+            "model-security",
+            "supply-chain-groups",
+            "rule-instances",
+            "get",
+        ],
+        TENANT_DEFAULT,
+    ),
+    (
+        &[
+            "model-security",
+            "supply-chain-groups",
+            "rule-instances",
+            "update",
+        ],
+        RENDERS,
+    ),
     // M6d (§18.3): the reads TypeScript resolves honour `defaultOutput`.
     (&["runtime", "api-keys", "list"], TENANT_DEFAULT),
     (&["runtime", "customer-apps", "list"], TENANT_DEFAULT),
@@ -440,13 +630,25 @@ pub const LEAF_OUTPUT: [(&[&str], FormatPolicy); 276] = [
         FormatPolicy::NoData,
     ),
     (&["gateway", "inference", "chat"], FormatPolicy::Streams),
+    (&["gateway", "inference", "count-tokens"], TENANT_DEFAULT),
+    (&["gateway", "inference", "decisions"], TENANT_DEFAULT),
+    (
+        &["gateway", "inference", "embeddings"],
+        FormatPolicy::Streams,
+    ),
+    (&["gateway", "inference", "messages"], TENANT_DEFAULT),
     (
         &["gateway", "inference", "responses"],
         FormatPolicy::Streams,
     ),
+    // Egress allowlist (scm-sdk 0.3.0 official Gateway admin plane).
+    (&["gateway", "egress-allowlist", "list"], TENANT_DEFAULT),
+    (&["gateway", "egress-allowlist", "get"], TENANT_DEFAULT),
+    (&["gateway", "egress-allowlist", "create"], TENANT_DEFAULT),
+    (&["gateway", "egress-allowlist", "update"], TENANT_DEFAULT),
     (
-        &["gateway", "inference", "embeddings"],
-        FormatPolicy::Streams,
+        &["gateway", "egress-allowlist", "delete"],
+        FormatPolicy::NoData,
     ),
     (&["gateway", "report"], FormatPolicy::HtmlReport),
     // supplychain (§20.3): the four reads honour `defaultOutput` (TS).
@@ -455,6 +657,18 @@ pub const LEAF_OUTPUT: [(&[&str], FormatPolicy); 276] = [
     (&["supplychain", "stats"], TENANT_DEFAULT),
     (&["supplychain", "rules", "list"], TENANT_DEFAULT),
     (&["supplychain", "report"], FormatPolicy::HtmlReport),
+    // Top-level workspaces & scopes (promoted from gateway in scm-sdk 0.3.0).
+    (&["workspaces", "list"], TENANT_DEFAULT),
+    (&["workspaces", "get"], TENANT_DEFAULT),
+    (&["workspaces", "create"], TENANT_DEFAULT),
+    (&["workspaces", "update"], TENANT_DEFAULT),
+    (&["workspaces", "archive"], FormatPolicy::NoData),
+    (&["workspaces", "delete"], FormatPolicy::NoData),
+    (&["scopes", "list"], TENANT_DEFAULT),
+    (&["scopes", "get"], TENANT_DEFAULT),
+    (&["scopes", "create"], TENANT_DEFAULT),
+    (&["scopes", "bind"], TENANT_DEFAULT),
+    (&["scopes", "delete"], FormatPolicy::NoData),
 ];
 
 /// The `--output` help line of a leaf command.
@@ -584,8 +798,129 @@ pub enum TopCommand {
     Runtime(RuntimeGroup),
     /// AI Red Team scan operations
     Redteam(RedteamGroup),
+    /// Manage SCM IAM scopes — the objects a workspace scope_name points at (/iam/v1)
+    #[command(visible_alias = "scope")]
+    Scopes(GwScopesGroup),
     /// AI Supply Chain agent and skill scan telemetry (experimental, OAuth)
     Supplychain(SupplychainGroup),
+    /// Manage Prisma AIRS workspaces (Workspace Service primary, Gateway planes via --plane)
+    #[command(visible_alias = "workspace")]
+    Workspaces(WorkspacesGroup),
+}
+
+#[derive(Args)]
+pub struct WorkspacesGroup {
+    #[command(subcommand)]
+    pub command: Option<WorkspacesCommand>,
+}
+
+#[derive(Subcommand)]
+pub enum WorkspacesCommand {
+    /// Archive a workspace on the Gateway admin plane (soft delete — there is no hard delete)
+    #[command(after_help = GW_WORKSPACES_ARCHIVE_EXAMPLES)]
+    Archive(GwRefForceArgs),
+    /// Create a workspace: IAM scope → workspace → bind scope (Workspace Service primary; --plane admin for Gateway settings)
+    #[command(after_help = GW_WORKSPACES_CREATE_EXAMPLES)]
+    Create(Box<WorkspaceCreateArgs>),
+    /// Deprecated compatibility command for archive
+    #[command(hide = true)]
+    Delete(GwRefForceArgs),
+    /// Get one workspace by UUID or name (Workspace Service primary; --plane data|admin for Gateway settings)
+    #[command(after_help = GW_WORKSPACES_GET_EXAMPLES)]
+    Get(WorkspaceGetArgs),
+    /// List workspaces (Workspace Service primary; --plane data|admin or --all for Gateway planes)
+    #[command(visible_alias = "ls", after_help = GW_WORKSPACES_LIST_EXAMPLES)]
+    List(WorkspaceListArgs),
+    /// Update a workspace (Workspace Service primary; --plane admin for Gateway settings)
+    #[command(after_help = GW_WORKSPACES_UPDATE_EXAMPLES)]
+    Update(Box<WorkspaceUpdateArgs>),
+}
+
+#[derive(Args, Clone)]
+pub struct WorkspaceListArgs {
+    /// Merge active + archived Gateway admin-plane reads (whole tenant, both states)
+    #[arg(long)]
+    pub all: bool,
+    /// Filter by exact workspace name (Workspace Service)
+    #[arg(long = "exact-name", value_name = "name", allow_hyphen_values = true)]
+    pub exact_name: Option<String>,
+    /// Maximum workspaces per page, 1–100 (Workspace Service)
+    #[arg(long, value_name = "n", allow_hyphen_values = true)]
+    pub limit: Option<String>,
+    /// Filter by substring of workspace name (Workspace Service)
+    #[arg(long, value_name = "text", allow_hyphen_values = true)]
+    pub name: Option<String>,
+    /// Pagination offset (Workspace Service)
+    #[arg(long, value_name = "n", allow_hyphen_values = true)]
+    pub offset: Option<String>,
+    /// Control plane: service (default, Workspace Service), data (Gateway scoped), or admin (Gateway whole tenant)
+    #[arg(long, value_name = "plane", allow_hyphen_values = true)]
+    pub plane: Option<String>,
+    /// Filter by lifecycle state on Gateway planes: active or archived
+    #[arg(long, value_name = "status", allow_hyphen_values = true)]
+    pub status: Option<String>,
+}
+
+#[derive(Args, Clone)]
+pub struct WorkspaceGetArgs {
+    #[arg(value_name = "ref")]
+    pub reference: String,
+    /// Control plane: service (default, Workspace Service), data (Gateway scoped), or admin (Gateway whole tenant)
+    #[arg(long, value_name = "plane", allow_hyphen_values = true)]
+    pub plane: Option<String>,
+}
+
+#[derive(Args, Clone)]
+pub struct WorkspaceCreateArgs {
+    /// Workspace description
+    #[arg(long, value_name = "text", allow_hyphen_values = true)]
+    pub description: Option<String>,
+    /// Bind an IAM scope that already exists instead of creating one (requires --scope-name)
+    #[arg(long = "existing-scope")]
+    pub existing_scope: bool,
+    /// Workspace icon (Gateway admin plane)
+    #[arg(long, value_name = "icon", allow_hyphen_values = true)]
+    pub icon: Option<String>,
+    /// Display name
+    #[arg(long, value_name = "name", allow_hyphen_values = true)]
+    pub name: String,
+    /// Control plane: service (default, Workspace Service) or admin (Gateway admin plane)
+    #[arg(long, value_name = "plane", allow_hyphen_values = true)]
+    pub plane: Option<String>,
+    /// IAM scope to create and bind (e.g. ws_production_bx7qw0). Default: ws_<name>_<suffix>
+    #[arg(long = "scope-name", value_name = "scope", allow_hyphen_values = true)]
+    pub scope_name: Option<String>,
+    /// Comma-separated user ids to seed the workspace with (Gateway admin plane)
+    #[arg(long, value_name = "ids", allow_hyphen_values = true)]
+    pub users: Option<String>,
+    #[command(flatten)]
+    pub fields: GwWorkspaceFieldArgs,
+}
+
+#[derive(Args, Clone)]
+pub struct WorkspaceUpdateArgs {
+    #[arg(value_name = "ref")]
+    pub reference: String,
+    /// Clear the workspace description to null (Workspace Service)
+    #[arg(long = "clear-description")]
+    pub clear_description: bool,
+    /// New description
+    #[arg(long, value_name = "text", allow_hyphen_values = true)]
+    pub description: Option<String>,
+    /// Skip the confirmation prompt
+    #[arg(long)]
+    pub force: bool,
+    /// New icon (Gateway admin plane)
+    #[arg(long, value_name = "icon", allow_hyphen_values = true)]
+    pub icon: Option<String>,
+    /// New display name
+    #[arg(long, value_name = "name", allow_hyphen_values = true)]
+    pub name: Option<String>,
+    /// Control plane: service (default, Workspace Service) or admin (Gateway admin plane)
+    #[arg(long, value_name = "plane", allow_hyphen_values = true)]
+    pub plane: Option<String>,
+    #[command(flatten)]
+    pub fields: GwWorkspaceFieldArgs,
 }
 
 /// `supplychain` (DESIGN §20.2; TypeScript `agentguard`, renamed with no alias, D308).
@@ -1593,16 +1928,32 @@ pub enum DlpCommand {
     Backup(DlpBackupArgs),
     /// DLP dictionaries (multipart upload)
     Dictionaries(DlpDictionariesGroup),
+    /// DLP document types (fingerprint and trainable-classifier definitions)
+    DocumentTypes(DlpDocumentTypesGroup),
+    /// Exact data matching (EDM) datasets
+    EdmDatasets(DlpEdmDatasetsGroup),
+    /// Endpoint DLP policies
+    EndpointPolicies(DlpEndpointPoliciesGroup),
     #[command(
         about = "DLP data filtering profiles. Read + full-replace only. Create, patch, and delete are not exposed by the DLP API."
     )]
     FilteringProfiles(DlpFilteringGroup),
+    /// DLP incidents (/v4/api/incidents: query, results, get, export, update)
+    Incidents(DlpIncidentsGroup),
+    /// [Deprecated] Legacy DLP incident routes; prefer 'airs runtime dlp incidents'
+    LegacyIncidents(DlpLegacyIncidentsGroup),
+    /// Optical character recognition (OCR) enablement per target service
+    Ocr(DlpOcrGroup),
     /// DLP data patterns (full CRUD)
     Patterns(DlpPatternsGroup),
+    /// Peripheral devices referenced by endpoint policies
+    Peripherals(DlpPeripheralsGroup),
     #[command(
         about = "DLP data profiles. No supported DELETE; status-based retirement is not live-verified."
     )]
     Profiles(DlpProfilesGroup),
+    /// DLP scan reports
+    Reports(DlpReportsGroup),
     /// Restore DLP resources into the selected tenant, staged dictionaries → patterns → profiles; validate all dependencies before changes
     #[command(after_help = DLP_RESTORE_EXAMPLES)]
     Restore(DlpRestoreArgs),
@@ -2158,6 +2509,528 @@ pub struct DlpDictionaryReplaceArgs {
     /// Skip the confirmation prompt
     #[arg(long)]
     pub force: bool,
+}
+
+/// Shared JSON request body flags (`--body` or `--body-file`) for DLP 0.3.0 commands.
+#[derive(Args, Clone, Default)]
+pub struct DlpJsonBodyArgs {
+    /// Raw JSON request body (or "-" for stdin)
+    #[arg(long, value_name = "json|-", allow_hyphen_values = true)]
+    pub body: Option<String>,
+    /// JSON request body file
+    #[arg(
+        long = "body-file",
+        alias = "config",
+        value_name = "path",
+        allow_hyphen_values = true
+    )]
+    pub body_file: Option<std::ffi::OsString>,
+}
+
+/// `runtime dlp document-types` (`scm-sdk 0.3.0`).
+#[derive(Args)]
+pub struct DlpDocumentTypesGroup {
+    #[command(subcommand)]
+    pub command: Option<DlpDocumentTypesCommand>,
+}
+
+#[derive(Subcommand)]
+pub enum DlpDocumentTypesCommand {
+    /// Create a document type via multipart upload
+    Create(DlpDocumentTypeCreateArgs),
+    /// Delete a document type
+    #[command(visible_alias = "rm")]
+    Delete(DlpDeleteArgs),
+    /// Get a document type by id
+    Get(DlpGetArgs),
+    /// List document types
+    #[command(visible_alias = "ls")]
+    List(DlpV2ListArgs),
+    /// JSON Merge Patch a document type
+    Patch(DlpV2PatchArgs),
+    /// Full-replace a document type (PUT)
+    Replace(DlpV2ReplaceArgs),
+}
+
+/// `runtime dlp document-types create`.
+#[derive(Args, Clone)]
+pub struct DlpDocumentTypeCreateArgs {
+    #[command(flatten)]
+    pub body: DlpJsonBodyArgs,
+    /// Optional primary document file (filename taken from metadata original_file_name)
+    #[arg(long, value_name = "path", allow_hyphen_values = true)]
+    pub file: Option<std::ffi::OsString>,
+    /// Optional positive training sample file
+    #[arg(long, value_name = "path", allow_hyphen_values = true)]
+    pub positive: Option<std::ffi::OsString>,
+    /// Optional negative training sample file
+    #[arg(long, value_name = "path", allow_hyphen_values = true)]
+    pub negative: Option<std::ffi::OsString>,
+}
+
+/// `runtime dlp edm-datasets` (`scm-sdk 0.3.0`).
+#[derive(Args)]
+pub struct DlpEdmDatasetsGroup {
+    #[command(subcommand)]
+    pub command: Option<DlpEdmDatasetsCommand>,
+}
+
+#[derive(Subcommand)]
+pub enum DlpEdmDatasetsCommand {
+    /// Delete an EDM dataset
+    #[command(visible_alias = "rm")]
+    Delete(DlpDeleteArgs),
+    /// Get an EDM dataset by id
+    Get(DlpGetArgs),
+    /// List EDM datasets
+    #[command(visible_alias = "ls")]
+    List(DlpV2ListArgs),
+}
+
+/// `runtime dlp endpoint-policies` (`scm-sdk 0.3.0`).
+#[derive(Args)]
+pub struct DlpEndpointPoliciesGroup {
+    #[command(subcommand)]
+    pub command: Option<DlpEndpointPoliciesCommand>,
+}
+
+#[derive(Subcommand)]
+pub enum DlpEndpointPoliciesCommand {
+    /// Create an endpoint DLP policy
+    Create(DlpV2CreateArgs),
+    /// Delete an endpoint DLP policy
+    #[command(visible_alias = "rm")]
+    Delete(DlpDeleteArgs),
+    /// Get an endpoint DLP policy by id
+    Get(DlpGetArgs),
+    /// List endpoint DLP policies
+    #[command(visible_alias = "ls")]
+    List(DlpEndpointPolicyListArgs),
+    /// JSON Merge Patch an endpoint DLP policy
+    Patch(DlpV2PatchArgs),
+    /// Full-replace an endpoint DLP policy (PUT)
+    Replace(DlpV2ReplaceArgs),
+}
+
+/// `runtime dlp endpoint-policies list|ls`.
+#[derive(Args, Clone)]
+pub struct DlpEndpointPolicyListArgs {
+    #[command(flatten)]
+    pub paging: DlpListFlags,
+    /// Sort criteria (repeatable)
+    #[arg(long, value_name = "field,dir", action = clap::ArgAction::Append, allow_hyphen_values = true)]
+    pub sort: Vec<String>,
+    /// Filter by enabled state: true|false
+    #[arg(long, value_name = "bool", allow_hyphen_values = true)]
+    pub enabled: Option<String>,
+}
+
+/// `runtime dlp ocr` (`scm-sdk 0.3.0`).
+#[derive(Args)]
+pub struct DlpOcrGroup {
+    #[command(subcommand)]
+    pub command: Option<DlpOcrCommand>,
+}
+
+#[derive(Subcommand)]
+pub enum DlpOcrCommand {
+    /// Read OCR enablement status
+    Get(DlpOcrGetArgs),
+    /// Update OCR enablement for a target service
+    Update(DlpOcrUpdateArgs),
+}
+
+/// `runtime dlp ocr get`.
+#[derive(Args, Clone)]
+pub struct DlpOcrGetArgs {
+    /// Target service name (for example: gpcs, prisma-access)
+    #[arg(
+        long = "target-service",
+        value_name = "name",
+        allow_hyphen_values = true
+    )]
+    pub target_service: Option<String>,
+}
+
+/// `runtime dlp ocr update`.
+#[derive(Args, Clone)]
+pub struct DlpOcrUpdateArgs {
+    #[command(flatten)]
+    pub body: DlpJsonBodyArgs,
+    /// Target service name (for example: gpcs, prisma-access)
+    #[arg(
+        long = "target-service",
+        value_name = "name",
+        allow_hyphen_values = true
+    )]
+    pub target_service: Option<String>,
+    /// OCR enablement state: REQUESTED|ENABLED|DISABLED
+    #[arg(long, value_name = "state", allow_hyphen_values = true)]
+    pub enablement: Option<String>,
+}
+
+/// `runtime dlp peripherals` (`scm-sdk 0.3.0`).
+#[derive(Args)]
+pub struct DlpPeripheralsGroup {
+    #[command(subcommand)]
+    pub command: Option<DlpPeripheralsCommand>,
+}
+
+#[derive(Subcommand)]
+pub enum DlpPeripheralsCommand {
+    /// Create a peripheral device
+    Create(DlpV2CreateArgs),
+    /// Delete a peripheral device
+    #[command(visible_alias = "rm")]
+    Delete(DlpDeleteArgs),
+    /// Get a peripheral device by id
+    Get(DlpGetArgs),
+    /// List peripheral devices
+    #[command(visible_alias = "ls")]
+    List(DlpPeripheralListArgs),
+    /// Full-replace a peripheral device (PUT)
+    Replace(DlpV2ReplaceArgs),
+}
+
+/// `runtime dlp peripherals list|ls`.
+#[derive(Args, Clone)]
+pub struct DlpPeripheralListArgs {
+    #[command(flatten)]
+    pub paging: DlpListFlags,
+    /// Sort criteria (repeatable)
+    #[arg(long, value_name = "field,dir", action = clap::ArgAction::Append, allow_hyphen_values = true)]
+    pub sort: Vec<String>,
+    /// Comma-separated peripheral types: usb, printer, network_share
+    #[arg(
+        long = "peripheral-type",
+        value_name = "types",
+        allow_hyphen_values = true
+    )]
+    pub peripheral_type: Option<String>,
+    /// Include peripheral groups: true|false
+    #[arg(long = "with-groups", value_name = "bool", allow_hyphen_values = true)]
+    pub with_groups: Option<String>,
+}
+
+/// `runtime dlp reports` (`scm-sdk 0.3.0`).
+#[derive(Args)]
+pub struct DlpReportsGroup {
+    #[command(subcommand)]
+    pub command: Option<DlpReportsCommand>,
+}
+
+#[derive(Subcommand)]
+pub enum DlpReportsCommand {
+    /// Get a DLP scan report by report id
+    Get(DlpReportGetArgs),
+}
+
+/// `runtime dlp reports get <report-id>`.
+#[derive(Args, Clone)]
+pub struct DlpReportGetArgs {
+    /// Scan report identifier
+    #[arg(value_name = "report-id")]
+    pub report_id: String,
+    /// Include matched content snippets (sensitive data)
+    #[arg(long = "fetch-snippets")]
+    pub fetch_snippets: bool,
+}
+
+/// Spring-paged list flags shared by `document-types` and `edm-datasets`.
+#[derive(Args, Clone)]
+pub struct DlpV2ListArgs {
+    #[command(flatten)]
+    pub paging: DlpListFlags,
+    /// Sort criteria (repeatable)
+    #[arg(long, value_name = "field,dir", action = clap::ArgAction::Append, allow_hyphen_values = true)]
+    pub sort: Vec<String>,
+}
+
+/// JSON-body create args for `peripherals` and `endpoint-policies`.
+#[derive(Args, Clone)]
+pub struct DlpV2CreateArgs {
+    #[command(flatten)]
+    pub body: DlpJsonBodyArgs,
+}
+
+/// JSON-body full replace args for `document-types`, `endpoint-policies`, and `peripherals`.
+#[derive(Args, Clone)]
+pub struct DlpV2ReplaceArgs {
+    #[arg(value_name = "id")]
+    pub id: String,
+    #[command(flatten)]
+    pub body: DlpJsonBodyArgs,
+    /// Skip the confirmation prompt
+    #[arg(long)]
+    pub force: bool,
+}
+
+/// JSON Merge Patch args for `document-types` and `endpoint-policies`.
+#[derive(Args, Clone)]
+pub struct DlpV2PatchArgs {
+    #[arg(value_name = "id")]
+    pub id: String,
+    #[command(flatten)]
+    pub body: DlpJsonBodyArgs,
+    /// Clear field via merge-patch null (repeatable)
+    #[arg(long, value_name = "key", num_args = 1.., action = clap::ArgAction::Append)]
+    pub clear: Vec<String>,
+    /// Set scalar field (repeatable)
+    #[arg(long, value_name = "k=v", num_args = 1.., action = clap::ArgAction::Append)]
+    pub set: Vec<String>,
+}
+
+/// `runtime dlp incidents` (`/v4/api/incidents`, `scm-sdk 0.3.0`).
+#[derive(Args)]
+pub struct DlpIncidentsGroup {
+    #[command(subcommand)]
+    pub command: Option<DlpIncidentsCommand>,
+}
+
+#[derive(Subcommand)]
+pub enum DlpIncidentsCommand {
+    /// Request an incident export download URL (POST /v4/api/incidents/download)
+    Export(DlpIncidentExportArgs),
+    /// Get detailed information for one incident (GET /v4/api/incidents/{id})
+    Get(DlpIncidentGetArgs),
+    /// Submit an asynchronous incident inventory query (POST /v4/api/incidents)
+    Query(DlpIncidentQueryArgs),
+    /// Read one page of results for a submitted query token (GET /v4/api/incidents)
+    Results(DlpIncidentResultsArgs),
+    /// Bulk-update incidents (POST /v4/api/incidents/management)
+    Update(DlpIncidentUpdateArgs),
+}
+
+/// `runtime dlp incidents query`.
+#[derive(Args, Clone)]
+pub struct DlpIncidentQueryArgs {
+    #[command(flatten)]
+    pub body: DlpJsonBodyArgs,
+    /// Time range preset (for example: HOUR_1, HOUR_24, DAY_7, DAY_30)
+    #[arg(long = "time-range", value_name = "range", allow_hyphen_values = true)]
+    pub time_range: Option<String>,
+    /// Query filter expression
+    #[arg(long, value_name = "expr", allow_hyphen_values = true)]
+    pub filter: Option<String>,
+    /// Sort column
+    #[arg(long = "sort-by", value_name = "field", allow_hyphen_values = true)]
+    pub sort_by: Option<String>,
+    /// Sort direction
+    #[arg(long = "sort-order", value_name = "dir", allow_hyphen_values = true)]
+    pub sort_order: Option<String>,
+    /// Page size
+    #[arg(long = "page-size", value_name = "n", allow_hyphen_values = true)]
+    pub page_size: Option<String>,
+    /// Maximum rows
+    #[arg(long = "max-rows", value_name = "n", allow_hyphen_values = true)]
+    pub max_rows: Option<String>,
+    /// Ask for matched data profiles of each incident
+    #[arg(long = "include-data-profiles")]
+    pub include_data_profiles: bool,
+}
+
+/// `runtime dlp incidents results`.
+#[derive(Args, Clone)]
+pub struct DlpIncidentResultsArgs {
+    /// Query token returned by 'airs runtime dlp incidents query'
+    #[arg(
+        long,
+        value_name = "token",
+        required = true,
+        allow_hyphen_values = true
+    )]
+    pub token: String,
+    /// Starting row offset (default: 0)
+    #[arg(long, value_name = "n", allow_hyphen_values = true)]
+    pub offset: Option<String>,
+    /// Number of rows per page (default: 50)
+    #[arg(long = "page-size", value_name = "n", allow_hyphen_values = true)]
+    pub page_size: Option<String>,
+    /// Ask for matched data profiles of each incident
+    #[arg(long = "include-data-profiles")]
+    pub include_data_profiles: bool,
+}
+
+/// `runtime dlp incidents get <id>`.
+#[derive(Args, Clone)]
+pub struct DlpIncidentGetArgs {
+    /// Incident identifier
+    #[arg(value_name = "id")]
+    pub id: String,
+    /// Include matched content snippets (sensitive data)
+    #[arg(long = "include-snippets")]
+    pub include_snippets: bool,
+}
+
+/// `runtime dlp incidents export`.
+#[derive(Args, Clone)]
+pub struct DlpIncidentExportArgs {
+    #[command(flatten)]
+    pub body: DlpJsonBodyArgs,
+    /// Time range preset (for example: HOUR_1, DAY_7)
+    #[arg(long = "time-range", value_name = "range", allow_hyphen_values = true)]
+    pub time_range: Option<String>,
+    /// Existing query token to export
+    #[arg(long, value_name = "token", allow_hyphen_values = true)]
+    pub token: Option<String>,
+    /// Filter expression
+    #[arg(long, value_name = "expr", allow_hyphen_values = true)]
+    pub filter: Option<String>,
+    /// Maximum rows to export
+    #[arg(long = "max-rows", value_name = "n", allow_hyphen_values = true)]
+    pub max_rows: Option<String>,
+}
+
+/// `runtime dlp incidents update`.
+#[derive(Args, Clone)]
+pub struct DlpIncidentUpdateArgs {
+    #[command(flatten)]
+    pub body: DlpJsonBodyArgs,
+    /// Skip the confirmation prompt
+    #[arg(long)]
+    pub force: bool,
+}
+
+/// `runtime dlp legacy-incidents` (deprecated routes, `scm-sdk 0.3.0`).
+#[derive(Args)]
+pub struct DlpLegacyIncidentsGroup {
+    #[command(subcommand)]
+    pub command: Option<DlpLegacyIncidentsCommand>,
+}
+
+#[derive(Subcommand)]
+pub enum DlpLegacyIncidentsCommand {
+    /// [Deprecated] Delete an incident's notes (DELETE /v1/api/incidents/{id}/notes)
+    DeleteNotes(DlpLegacyIncidentDeleteNotesArgs),
+    /// [Deprecated] Get one legacy incident (GET /v2/api/incidents/{id})
+    Get(DlpLegacyIncidentGetArgs),
+    /// [Deprecated] Get one incident assignee (GET /v1/api/incidents/assignee/{assigneeId})
+    GetAssignee(DlpLegacyAssigneeGetArgs),
+    /// [Deprecated] List legacy incidents (GET /v2/api/incidents)
+    #[command(visible_alias = "ls")]
+    List(DlpLegacyIncidentListArgs),
+    /// [Deprecated] List incident assignees (GET /v1/api/incidents/assignee)
+    ListAssignees,
+    /// [Deprecated] Create or update an incident assignee (PUT /v1/api/incidents/assignee)
+    SaveAssignee(DlpV2CreateArgs),
+    /// [Deprecated] Assign an incident (PUT /v1/api/incidents/{id}/assignee)
+    SetAssignee(DlpLegacyIncidentSetAssigneeArgs),
+    /// [Deprecated] Replace an incident's notes (PUT /v1/api/incidents/{id}/notes)
+    SetNotes(DlpLegacyIncidentSetNotesArgs),
+    /// [Deprecated] Set an incident's resolution status (PUT /v1/api/incidents/{id}/resolution-status)
+    SetResolutionStatus(DlpLegacyIncidentSetResolutionStatusArgs),
+}
+
+/// `runtime dlp legacy-incidents list|ls`.
+#[derive(Args, Clone, Default)]
+pub struct DlpLegacyIncidentListArgs {
+    /// Sort ascending: true|false
+    #[arg(long, value_name = "bool", allow_hyphen_values = true)]
+    pub ascending: Option<String>,
+    /// Channel: ngfw or prisma-access
+    #[arg(long, value_name = "channel", allow_hyphen_values = true)]
+    pub channel: Option<String>,
+    /// Start timestamp (RFC 3339)
+    #[arg(long = "start-time", value_name = "iso", allow_hyphen_values = true)]
+    pub start_time: Option<String>,
+    /// End timestamp (RFC 3339)
+    #[arg(long = "end-time", value_name = "iso", allow_hyphen_values = true)]
+    pub end_time: Option<String>,
+    /// File SHA filter
+    #[arg(long = "file-shas", value_name = "sha", allow_hyphen_values = true)]
+    pub file_shas: Option<String>,
+    /// Zero-based page number
+    #[arg(long = "page-number", value_name = "n", allow_hyphen_values = true)]
+    pub page_number: Option<String>,
+    /// Page size
+    #[arg(long = "page-size", value_name = "n", allow_hyphen_values = true)]
+    pub page_size: Option<String>,
+    /// Region code (for example: us)
+    #[arg(long, value_name = "region", allow_hyphen_values = true)]
+    pub region: Option<String>,
+    /// Report ID filter (repeatable)
+    #[arg(long = "report-id", value_name = "id", action = clap::ArgAction::Append, allow_hyphen_values = true)]
+    pub report_id: Vec<String>,
+    /// Sort field
+    #[arg(long = "sort-by", value_name = "field", allow_hyphen_values = true)]
+    pub sort_by: Option<String>,
+    /// User ID filter (repeatable)
+    #[arg(long = "user-id", value_name = "id", action = clap::ArgAction::Append, allow_hyphen_values = true)]
+    pub user_id: Vec<String>,
+}
+
+/// `runtime dlp legacy-incidents get <id>`.
+#[derive(Args, Clone)]
+pub struct DlpLegacyIncidentGetArgs {
+    #[arg(value_name = "id")]
+    pub id: String,
+    /// Region code (for example: us)
+    #[arg(long, value_name = "region", allow_hyphen_values = true)]
+    pub region: Option<String>,
+}
+
+/// `runtime dlp legacy-incidents set-assignee <id>`.
+#[derive(Args, Clone)]
+pub struct DlpLegacyIncidentSetAssigneeArgs {
+    #[arg(value_name = "id")]
+    pub id: String,
+    /// Assignee identifier
+    #[arg(long, value_name = "id", required = true, allow_hyphen_values = true)]
+    pub assignee: String,
+    /// Region code (for example: us)
+    #[arg(long, value_name = "region", allow_hyphen_values = true)]
+    pub region: Option<String>,
+}
+
+/// `runtime dlp legacy-incidents set-notes <id>`.
+#[derive(Args, Clone)]
+pub struct DlpLegacyIncidentSetNotesArgs {
+    #[arg(value_name = "id")]
+    pub id: String,
+    /// Incident notes text
+    #[arg(long, value_name = "text", required = true, allow_hyphen_values = true)]
+    pub notes: String,
+    /// Region code (for example: us)
+    #[arg(long, value_name = "region", allow_hyphen_values = true)]
+    pub region: Option<String>,
+}
+
+/// `runtime dlp legacy-incidents delete-notes <id>`.
+#[derive(Args, Clone)]
+pub struct DlpLegacyIncidentDeleteNotesArgs {
+    #[arg(value_name = "id")]
+    pub id: String,
+    /// Region code (for example: us)
+    #[arg(long, value_name = "region", allow_hyphen_values = true)]
+    pub region: Option<String>,
+    /// Skip the confirmation prompt
+    #[arg(long)]
+    pub force: bool,
+}
+
+/// `runtime dlp legacy-incidents set-resolution-status <id>`.
+#[derive(Args, Clone)]
+pub struct DlpLegacyIncidentSetResolutionStatusArgs {
+    #[arg(value_name = "id")]
+    pub id: String,
+    /// Resolution status
+    #[arg(
+        long,
+        value_name = "status",
+        required = true,
+        allow_hyphen_values = true
+    )]
+    pub status: String,
+    /// Region code (for example: us)
+    #[arg(long, value_name = "region", allow_hyphen_values = true)]
+    pub region: Option<String>,
+}
+
+/// `runtime dlp legacy-incidents get-assignee <assignee-id>`.
+#[derive(Args, Clone)]
+pub struct DlpLegacyAssigneeGetArgs {
+    #[arg(value_name = "assignee-id")]
+    pub assignee_id: String,
 }
 
 /// `runtime bulk-scan` (DESIGN §14.1). Values are raw strings so the TypeScript
@@ -3006,8 +3879,14 @@ pub struct GwInferenceGroup {
 pub enum GwInferenceCommand {
     /// Generate a model response through your runtime gateway
     Chat(GwGenerateArgs),
+    /// Count input tokens for an Anthropic-format message
+    CountTokens(GwMessageTokensArgs),
+    /// Ask the model typed decision questions about a state
+    Decisions(GwDecisionsArgs),
     /// Create embeddings through your runtime gateway
     Embeddings(GwEmbeddingArgs),
+    /// Create a non-streaming Anthropic-format message through your runtime gateway
+    Messages(GwMessagesArgs),
     /// Generate a model response through your runtime gateway
     Responses(GwGenerateArgs),
 }
@@ -3057,6 +3936,52 @@ pub struct GwEmbeddingArgs {
     pub encoding: Option<String>,
 }
 
+/// `inference messages` (Anthropic Messages API, non-streaming JSON).
+#[derive(Args, Clone)]
+pub struct GwMessagesArgs {
+    #[command(flatten)]
+    pub common: GwInferenceCommon,
+    /// Maximum output tokens (default: 1024 when passing a positional prompt)
+    #[arg(long = "max-tokens", value_name = "n", allow_hyphen_values = true)]
+    pub max_tokens: Option<String>,
+    /// Optional system prompt
+    #[arg(long, value_name = "text", allow_hyphen_values = true)]
+    pub system: Option<String>,
+}
+
+/// `inference count-tokens` (Anthropic message token counting).
+#[derive(Args, Clone)]
+pub struct GwMessageTokensArgs {
+    #[command(flatten)]
+    pub common: GwInferenceCommon,
+    /// Optional system prompt
+    #[arg(long, value_name = "text", allow_hyphen_values = true)]
+    pub system: Option<String>,
+}
+
+/// `inference decisions` (Gateway runtime structured decisions).
+#[derive(Args, Clone)]
+pub struct GwDecisionsArgs {
+    /// Runtime base URL including /v1; overrides config
+    #[arg(long, value_name = "url", allow_hyphen_values = true)]
+    pub endpoint: Option<String>,
+    /// JSON request file containing state, questions, and optional model
+    #[arg(long, value_name = "path", allow_hyphen_values = true, value_parser = clap::value_parser!(OsString))]
+    pub file: Option<OsString>,
+    /// Provider-prefixed model ID; overrides request file and config
+    #[arg(long, value_name = "id", allow_hyphen_values = true)]
+    pub model: Option<String>,
+    /// JSON object of typed decision questions (required with --state)
+    #[arg(long, value_name = "json", allow_hyphen_values = true)]
+    pub questions: Option<String>,
+    /// State text to evaluate (mutually exclusive with --file)
+    #[arg(long, value_name = "text", allow_hyphen_values = true)]
+    pub state: Option<String>,
+    /// Total deadline in milliseconds (default: "60000")
+    #[arg(long, value_name = "ms", allow_hyphen_values = true)]
+    pub timeout: Option<String>,
+}
+
 /// `gateway` (DESIGN §19.2).
 #[derive(Args)]
 pub struct GatewayGroup {
@@ -3076,6 +4001,8 @@ pub enum GatewayCommand {
     Configs(GwConfigsGroup),
     /// Manage self-hosted gateway registrations
     Deployments(GwDeploymentsGroup),
+    /// Manage organisation egress allowlist domains (admin plane)
+    EgressAllowlist(GwEgressAllowlistGroup),
     /// Manage workspace guardrails
     Guardrails(GwGuardrailsGroup),
     /// Call the gateway runtime (separate API key; no SCM OAuth required)
@@ -3093,11 +4020,11 @@ pub enum GatewayCommand {
     /// Generate an AI Gateway environment report (read-only)
     #[command(visible_alias = "dashboard", after_help = GW_REPORT_EXAMPLES)]
     Report(GwReportArgs),
-    /// Manage SCM IAM scopes — the objects a workspace scope_name points at (/iam/v1)
+    /// Manage SCM IAM scopes (deprecated — use 'airs scopes')
     Scopes(GwScopesGroup),
     /// AI Gateway runtime telemetry (data plane)
     Telemetry(GwTelemetryGroup),
-    /// Manage gateway workspaces
+    /// Manage gateway workspaces (deprecated — use 'airs workspaces')
     #[command(visible_alias = "workspace")]
     Workspaces(GwWorkspacesGroup),
 }
@@ -3520,6 +4447,19 @@ pub struct GwIdForceArgs {
     pub force: bool,
 }
 
+/// `<id> [--workspace <uuid>] [--force]`: a confirmed control-plane delete with optional workspace scoping.
+#[derive(Args, Clone)]
+pub struct GwIdForceWorkspaceArgs {
+    #[arg(value_name = "id")]
+    pub id: String,
+    /// Workspace UUID for control-plane scoping (?workspace_id=<uuid>)
+    #[arg(long, value_name = "uuid", allow_hyphen_values = true)]
+    pub workspace: Option<String>,
+    /// Skip confirmation prompt
+    #[arg(long)]
+    pub force: bool,
+}
+
 /// The one-time credential destination (§19.11, D237); `--show-secret` is refused.
 #[derive(Args, Clone)]
 pub struct GwSecretArgs {
@@ -3606,6 +4546,9 @@ pub struct GwGuardrailUpdateArgs {
     /// Guardrail name
     #[arg(long, value_name = "name", allow_hyphen_values = true)]
     pub name: Option<String>,
+    /// Workspace UUID for control-plane scoping (?workspace_id=<uuid>)
+    #[arg(long, value_name = "uuid", allow_hyphen_values = true)]
+    pub workspace: Option<String>,
     #[command(flatten)]
     pub input: GwStructuredArgs,
 }
@@ -3682,6 +4625,9 @@ pub struct GwProviderUpdateArgs {
     /// Usage-limit object
     #[arg(long = "usage-limit", value_name = "json", allow_hyphen_values = true)]
     pub usage_limit: Option<String>,
+    /// Workspace UUID for control-plane scoping (?workspace_id=<uuid>)
+    #[arg(long, value_name = "uuid", allow_hyphen_values = true)]
+    pub workspace: Option<String>,
     #[command(flatten)]
     pub input: GwStructuredArgs,
 }
@@ -3943,6 +4889,9 @@ pub struct GwIntegrationSharedArgs {
         allow_hyphen_values = true
     )]
     pub secret_mappings: Option<String>,
+    /// Tag pair key=value (repeatable; keys match [a-zA-Z0-9_-]+)
+    #[arg(long, value_name = "key=value", allow_hyphen_values = true)]
+    pub tag: Vec<String>,
 }
 
 /// `integrations create` (§19.12).
@@ -3978,6 +4927,9 @@ pub struct GwIntegrationCreateArgs {
 pub struct GwIntegrationUpdateArgs {
     #[arg(value_name = "id")]
     pub id: String,
+    /// Clear all integration tags (sets tags to null)
+    #[arg(long = "clear-tags")]
+    pub clear_tags: bool,
     /// Skip the confirmation prompt
     #[arg(long)]
     pub force: bool,
@@ -4091,6 +5043,9 @@ pub struct GwMcpCreateArgs {
     /// Stable integration slug
     #[arg(long, value_name = "slug", allow_hyphen_values = true)]
     pub slug: Option<String>,
+    /// Tag pair key=value (repeatable; keys match [a-zA-Z0-9_-]+)
+    #[arg(long, value_name = "key=value", allow_hyphen_values = true)]
+    pub tag: Vec<String>,
     /// Transport (known: http, interactive, sse)
     #[arg(long, value_name = "transport", allow_hyphen_values = true)]
     pub transport: Option<String>,
@@ -4109,6 +5064,9 @@ pub struct GwMcpUpdateArgs {
     /// Authentication type (known: headers, none, oauth_auto, oauth_client_credentials)
     #[arg(long = "auth-type", value_name = "type", allow_hyphen_values = true)]
     pub auth_type: Option<String>,
+    /// Clear all MCP integration tags (sets tags to null)
+    #[arg(long = "clear-tags")]
+    pub clear_tags: bool,
     /// MCP authentication/configuration object
     #[arg(long, value_name = "json", allow_hyphen_values = true)]
     pub configurations: Option<String>,
@@ -4128,6 +5086,9 @@ pub struct GwMcpUpdateArgs {
         allow_hyphen_values = true
     )]
     pub secret_mappings: Option<String>,
+    /// Tag pair key=value (repeatable; keys match [a-zA-Z0-9_-]+)
+    #[arg(long, value_name = "key=value", allow_hyphen_values = true)]
+    pub tag: Vec<String>,
     /// Transport (known: http, interactive, sse)
     #[arg(long, value_name = "transport", allow_hyphen_values = true)]
     pub transport: Option<String>,
@@ -4278,6 +5239,9 @@ pub struct GwAdminGuardrailUpdateArgs {
     /// Guardrail name
     #[arg(long, value_name = "name", allow_hyphen_values = true)]
     pub name: Option<String>,
+    /// Workspace UUID for control-plane scoping (?workspace_id=<uuid>)
+    #[arg(long, value_name = "uuid", allow_hyphen_values = true)]
+    pub workspace: Option<String>,
     #[command(flatten)]
     pub input: GwStructuredArgs,
 }
@@ -4310,6 +5274,16 @@ pub struct GwMcpUpsertArgs {
 pub struct GwIdArgs {
     #[arg(value_name = "id")]
     pub id: String,
+}
+
+/// One positional `<id>` with an optional control-plane `--workspace <uuid>` scope.
+#[derive(Args, Clone)]
+pub struct GwIdWorkspaceArgs {
+    #[arg(value_name = "id")]
+    pub id: String,
+    /// Workspace UUID for control-plane scoping (?workspace_id=<uuid>)
+    #[arg(long, value_name = "uuid", allow_hyphen_values = true)]
+    pub workspace: Option<String>,
 }
 
 /// A required `--workspace <uuid>` (the workspace-scoped lists).
@@ -4454,16 +5428,16 @@ pub enum GwConfigsCommand {
     Create(Box<GwConfigCreateArgs>),
     /// Permanently delete this resource
     #[command(visible_alias = "rm")]
-    Delete(GwIdForceArgs),
+    Delete(GwIdForceWorkspaceArgs),
     /// Get one config by UUID (data plane)
-    Get(GwIdArgs),
+    Get(GwIdWorkspaceArgs),
     /// List configs in a workspace (data plane)
     #[command(visible_alias = "ls")]
     List(GwWorkspaceUuidArgs),
     /// Update a config with structured flags
     Update(Box<GwConfigUpdateArgs>),
     /// List immutable config versions
-    Versions(GwIdArgs),
+    Versions(GwIdWorkspaceArgs),
 }
 
 #[derive(Args)]
@@ -4490,6 +5464,74 @@ pub enum GwDeploymentsCommand {
 }
 
 #[derive(Args)]
+pub struct GwEgressAllowlistGroup {
+    #[command(subcommand)]
+    pub command: Option<GwEgressAllowlistCommand>,
+}
+
+#[derive(Subcommand)]
+pub enum GwEgressAllowlistCommand {
+    /// Add a domain to the organisation egress allowlist
+    Create(Box<GwEgressAllowlistCreateArgs>),
+    /// Permanently delete an egress allowlist entry
+    #[command(visible_alias = "rm")]
+    Delete(GwIdForceArgs),
+    /// Read one egress allowlist entry by UUID
+    Get(GwIdArgs),
+    /// List organisation egress allowlist entries (admin plane)
+    #[command(visible_alias = "ls")]
+    List(GwEgressAllowlistListArgs),
+    /// Update an egress allowlist entry's domain or description
+    Update(Box<GwEgressAllowlistUpdateArgs>),
+}
+
+#[derive(Args, Clone)]
+pub struct GwEgressAllowlistListArgs {
+    /// Zero-based page number
+    #[arg(
+        long = "current-page",
+        value_name = "number",
+        allow_hyphen_values = true
+    )]
+    pub current_page: Option<String>,
+    /// Page size, 1–1000
+    #[arg(long = "page-size", value_name = "number", allow_hyphen_values = true)]
+    pub page_size: Option<String>,
+    /// Search query substring
+    #[arg(long, value_name = "text", allow_hyphen_values = true)]
+    pub search: Option<String>,
+}
+
+#[derive(Args, Clone)]
+pub struct GwEgressAllowlistCreateArgs {
+    /// Entry description
+    #[arg(long, value_name = "text", allow_hyphen_values = true)]
+    pub description: Option<String>,
+    /// Domain to allow
+    #[arg(long, value_name = "domain", allow_hyphen_values = true)]
+    pub domain: Option<String>,
+    #[command(flatten)]
+    pub input: GwStructuredArgs,
+}
+
+#[derive(Args, Clone)]
+pub struct GwEgressAllowlistUpdateArgs {
+    #[arg(value_name = "id")]
+    pub id: String,
+    /// Clear the description to null
+    #[arg(long = "clear-description")]
+    pub clear_description: bool,
+    /// New entry description
+    #[arg(long, value_name = "text", allow_hyphen_values = true)]
+    pub description: Option<String>,
+    /// New domain
+    #[arg(long, value_name = "domain", allow_hyphen_values = true)]
+    pub domain: Option<String>,
+    #[command(flatten)]
+    pub input: GwStructuredArgs,
+}
+
+#[derive(Args)]
 pub struct GwGuardrailsGroup {
     #[command(subcommand)]
     pub command: Option<GwGuardrailsCommand>,
@@ -4503,9 +5545,9 @@ pub enum GwGuardrailsCommand {
     Create(Box<GwGuardrailCreateArgs>),
     /// Permanently delete this resource
     #[command(visible_alias = "rm")]
-    Delete(GwIdForceArgs),
+    Delete(GwIdForceWorkspaceArgs),
     /// Get one guardrail by UUID (data plane)
-    Get(GwIdArgs),
+    Get(GwIdWorkspaceArgs),
     /// List guardrails in a workspace (data plane)
     #[command(visible_alias = "ls")]
     List(GwWorkspaceUuidArgs),
@@ -4530,7 +5572,7 @@ pub enum GwIntegrationsCommand {
     Get(GwIdArgs),
     /// List provider integrations (admin plane)
     #[command(visible_alias = "ls")]
-    List,
+    List(GwIntegrationsListArgs),
     /// Inspect or replace model bindings
     Models(GwIntegrationModelsGroup),
     /// List the provider catalog: the slug or UUID that --ai-provider accepts
@@ -4539,6 +5581,29 @@ pub enum GwIntegrationsCommand {
     Update(Box<GwIntegrationUpdateArgs>),
     /// Inspect or replace workspace bindings
     Workspaces(GwIntegrationWorkspacesGroup),
+}
+
+#[derive(Args, Clone)]
+pub struct GwIntegrationsListArgs {
+    /// Zero-based page number
+    #[arg(
+        long = "current-page",
+        value_name = "number",
+        allow_hyphen_values = true
+    )]
+    pub current_page: Option<String>,
+    /// Page size, 1–1000
+    #[arg(long = "page-size", value_name = "number", allow_hyphen_values = true)]
+    pub page_size: Option<String>,
+    /// Tag filter pair key=value (repeatable; matches integrations carrying every pair)
+    #[arg(long, value_name = "key=value", allow_hyphen_values = true)]
+    pub tag: Vec<String>,
+    /// Integration scope type: workspace, organisation, or all
+    #[arg(long = "type", value_name = "type", allow_hyphen_values = true)]
+    pub scope_type: Option<String>,
+    /// Workspace UUID filter
+    #[arg(long, value_name = "uuid", allow_hyphen_values = true)]
+    pub workspace: Option<String>,
 }
 
 #[derive(Args)]
@@ -4602,13 +5667,46 @@ pub enum GwMcpIntegrationsCommand {
     Get(GwIdArgs),
     /// List MCP integrations (admin plane)
     #[command(visible_alias = "ls")]
-    List,
+    List(GwMcpIntegrationsListArgs),
     /// Get discovered MCP metadata
     Metadata(GwIdArgs),
     /// Update a MCP integration with structured flags
     Update(Box<GwMcpUpdateArgs>),
     /// Inspect or replace MCP workspace access
     Workspaces(GwMcpWorkspacesGroup),
+}
+
+#[derive(Args, Clone)]
+pub struct GwMcpIntegrationsListArgs {
+    /// Zero-based page number
+    #[arg(
+        long = "current-page",
+        value_name = "number",
+        allow_hyphen_values = true
+    )]
+    pub current_page: Option<String>,
+    /// Organisation UUID filter
+    #[arg(
+        long = "organisation-id",
+        value_name = "uuid",
+        allow_hyphen_values = true
+    )]
+    pub organisation_id: Option<String>,
+    /// Page size, 1–1000
+    #[arg(long = "page-size", value_name = "number", allow_hyphen_values = true)]
+    pub page_size: Option<String>,
+    /// Search query substring
+    #[arg(long, value_name = "text", allow_hyphen_values = true)]
+    pub search: Option<String>,
+    /// Tag filter pair key=value (repeatable; matches integrations carrying every pair)
+    #[arg(long, value_name = "key=value", allow_hyphen_values = true)]
+    pub tag: Vec<String>,
+    /// Integration scope type: workspace, organisation, or all
+    #[arg(long = "type", value_name = "type", allow_hyphen_values = true)]
+    pub scope_type: Option<String>,
+    /// Workspace UUID filter
+    #[arg(long, value_name = "uuid", allow_hyphen_values = true)]
+    pub workspace: Option<String>,
 }
 
 #[derive(Args)]
@@ -4721,7 +5819,7 @@ pub enum GwProvidersCommand {
     Create(Box<GwProviderCreateArgs>),
     /// Permanently delete this resource
     #[command(visible_alias = "rm")]
-    Delete(GwIdForceArgs),
+    Delete(GwIdForceWorkspaceArgs),
     /// Get one provider by UUID (data plane)
     Get(GwProviderGetArgs),
     /// List providers in a workspace (data plane)
@@ -4735,6 +5833,9 @@ pub enum GwProvidersCommand {
 pub struct GwProviderGetArgs {
     #[arg(value_name = "id")]
     pub id: String,
+    /// Workspace UUID for control-plane scoping (?workspace_id=<uuid>)
+    #[arg(long, value_name = "uuid", allow_hyphen_values = true)]
+    pub workspace: Option<String>,
     #[command(flatten)]
     pub reveal: GwRefusedRevealArgs,
 }
@@ -4812,6 +5913,12 @@ pub struct ModelSecGroup {
 
 #[derive(Subcommand)]
 pub enum ModelSecCommand {
+    /// Manage supply chain artifact trust overrides
+    ArtifactOverrides(MsArtifactOverridesGroup),
+    /// Manage supply chain artifact scans
+    ArtifactScans(MsArtifactScansGroup),
+    /// Browse scanned supply chain artifacts (read-only)
+    Artifacts(MsArtifactsGroup),
     /// Manage security groups
     Groups(MsGroupsGroup),
     /// Install the model-security-client Python package from AIRS PyPI
@@ -4828,6 +5935,9 @@ pub enum ModelSecCommand {
     Rules(MsRulesGroup),
     /// Model security scan operations
     Scans(MsScansGroup),
+    /// Manage supply chain security groups and their rule instances
+    #[command(visible_alias = "scsg")]
+    SupplyChainGroups(MsSupplyChainGroupsGroup),
 }
 
 #[derive(Args)]
@@ -5170,6 +6280,13 @@ pub struct MsGroupListArgs {
 /// `model-security rules list|ls`.
 #[derive(Args, Clone)]
 pub struct MsRuleListArgs {
+    /// Filter by artifact type (e.g. MODEL, SKILL)
+    #[arg(
+        long = "artifact-type",
+        value_name = "type",
+        allow_hyphen_values = true
+    )]
+    pub artifact_type: Option<String>,
     /// Filter by source type
     #[arg(long = "source-type", value_name = "type", allow_hyphen_values = true)]
     pub source_type: Option<String>,
@@ -5211,6 +6328,9 @@ pub struct MsRuleInstanceListArgs {
 /// `model-security scans list|ls`.
 #[derive(Args, Clone)]
 pub struct MsScanListArgs {
+    /// Filter scans by model UUID
+    #[arg(long = "model-uuid", value_name = "uuid", allow_hyphen_values = true)]
+    pub model_uuid: Option<String>,
     /// Filter scans by model version UUID
     #[arg(
         long = "model-version",
@@ -5218,6 +6338,13 @@ pub struct MsScanListArgs {
         allow_hyphen_values = true
     )]
     pub model_version: Option<String>,
+    /// Filter scans by supply chain security group UUID
+    #[arg(
+        long = "supply-chain-group",
+        value_name = "uuid",
+        allow_hyphen_values = true
+    )]
+    pub supply_chain_group: Option<String>,
     /// Creation time start (ISO timestamp)
     #[arg(long, value_name = "iso", allow_hyphen_values = true)]
     pub start: Option<String>,
@@ -5334,10 +6461,402 @@ pub struct MsLabelValuesArgs {
     pub paging: MsSubListFlags,
 }
 
+// ---------------------------------------------------------------------------
+// Model Security supply chain groups (`scm-sdk 0.3.0`)
+// ---------------------------------------------------------------------------
+
+#[derive(Args)]
+pub struct MsArtifactScansGroup {
+    #[command(subcommand)]
+    pub command: Option<MsArtifactScansCommand>,
+}
+
+#[derive(Subcommand)]
+pub enum MsArtifactScansCommand {
+    /// Start an artifact scan from a JSON config file
+    Create(ConfigArgs),
+    /// List rule evaluations for an artifact scan
+    Evaluations(MsArtifactScanEvaluationsArgs),
+    /// Get an artifact scan by UUID
+    Get(MsUuidArgs),
+    /// List artifact scans
+    #[command(visible_alias = "ls")]
+    List(MsArtifactScanListArgs),
+    /// Look up or register an artifact scan by content fingerprint
+    Lookup(MsArtifactScanLookupArgs),
+    /// Request an artifact upload URL
+    UploadUrl,
+    /// List rule violations for an artifact scan
+    Violations(MsArtifactScanViolationsArgs),
+}
+
+#[derive(Args, Clone)]
+pub struct MsArtifactScanListArgs {
+    /// Filter by artifact types (repeatable, e.g. SKILL)
+    #[arg(
+        long = "artifact-type",
+        value_name = "type",
+        allow_hyphen_values = true
+    )]
+    pub artifact_type: Vec<String>,
+    /// Creation time end (ISO timestamp)
+    #[arg(long, value_name = "iso", allow_hyphen_values = true)]
+    pub end: Option<String>,
+    /// Filter by SHA-256 content fingerprint
+    #[arg(long, value_name = "sha256", allow_hyphen_values = true)]
+    pub fingerprint: Option<String>,
+    /// Filter by parent scan UUID
+    #[arg(long = "parent-uuid", value_name = "uuid", allow_hyphen_values = true)]
+    pub parent_uuid: Option<String>,
+    /// Search query
+    #[arg(long, value_name = "query", allow_hyphen_values = true)]
+    pub search: Option<String>,
+    /// Sort field
+    #[arg(long = "sort-field", value_name = "field", allow_hyphen_values = true)]
+    pub sort_field: Option<String>,
+    /// Sort order (asc, desc)
+    #[arg(long = "sort-order", value_name = "order", allow_hyphen_values = true)]
+    pub sort_order: Option<String>,
+    /// Creation time start (ISO timestamp)
+    #[arg(long, value_name = "iso", allow_hyphen_values = true)]
+    pub start: Option<String>,
+    /// Filter by scan statuses (repeatable)
+    #[arg(long, value_name = "status", allow_hyphen_values = true)]
+    pub status: Vec<String>,
+    #[command(flatten)]
+    pub paging: MsListFlags,
+}
+
+#[derive(Args, Clone)]
+pub struct MsArtifactScanLookupArgs {
+    /// Channel (e.g. UI, API, CLI)
+    #[arg(long, value_name = "channel", allow_hyphen_values = true)]
+    pub channel: Option<String>,
+    /// JSON request file (mutually exclusive with lookup flags)
+    #[arg(long, value_name = "file", allow_hyphen_values = true, value_parser = clap::value_parser!(OsString))]
+    pub config: Option<OsString>,
+    /// SHA-256 artifact content fingerprint
+    #[arg(long, value_name = "sha256", allow_hyphen_values = true)]
+    pub fingerprint: Option<String>,
+    /// Supply chain security group UUID
+    #[arg(long = "scsg-uuid", value_name = "uuid", allow_hyphen_values = true)]
+    pub scsg_uuid: Option<String>,
+}
+
+#[derive(Args, Clone)]
+pub struct MsArtifactScanEvaluationsArgs {
+    #[arg(value_name = "scanUuid")]
+    pub scan_uuid: String,
+    /// Filter by evaluation result (e.g. PASSED, FAILED)
+    #[arg(long, value_name = "result", allow_hyphen_values = true)]
+    pub result: Option<String>,
+    /// Filter by rule instance UUID
+    #[arg(
+        long = "rule-instance-uuid",
+        value_name = "uuid",
+        allow_hyphen_values = true
+    )]
+    pub rule_instance_uuid: Option<String>,
+    /// Sort field
+    #[arg(long = "sort-field", value_name = "field", allow_hyphen_values = true)]
+    pub sort_field: Option<String>,
+    /// Sort order (asc, desc)
+    #[arg(long = "sort-order", value_name = "order", allow_hyphen_values = true)]
+    pub sort_order: Option<String>,
+    #[command(flatten)]
+    pub paging: MsListFlags,
+}
+
+#[derive(Args, Clone)]
+pub struct MsArtifactScanViolationsArgs {
+    #[arg(value_name = "scanUuid")]
+    pub scan_uuid: String,
+    #[command(flatten)]
+    pub paging: MsListFlags,
+}
+
+#[derive(Args)]
+pub struct MsArtifactsGroup {
+    #[command(subcommand)]
+    pub command: Option<MsArtifactsCommand>,
+}
+
+#[derive(Subcommand)]
+pub enum MsArtifactsCommand {
+    /// Get a scanned artifact by UUID
+    Get(MsUuidArgs),
+    /// List scanned artifacts of one artifact type
+    #[command(visible_alias = "ls")]
+    List(Box<MsArtifactListArgs>),
+}
+
+#[derive(Args, Clone)]
+pub struct MsArtifactListArgs {
+    /// Artifact type to list (required, e.g. SKILL)
+    #[arg(
+        long = "artifact-type",
+        value_name = "type",
+        required = true,
+        allow_hyphen_values = true
+    )]
+    pub artifact_type: String,
+    /// Filter by latest version channels (repeatable)
+    #[arg(long, value_name = "channel", allow_hyphen_values = true)]
+    pub channel: Vec<String>,
+    /// Creation time end (ISO timestamp)
+    #[arg(long, value_name = "iso", allow_hyphen_values = true)]
+    pub end: Option<String>,
+    /// Filter by content fingerprint
+    #[arg(long, value_name = "sha256", allow_hyphen_values = true)]
+    pub fingerprint: Option<String>,
+    /// Filter by latest version outcomes (repeatable)
+    #[arg(long, value_name = "outcome", allow_hyphen_values = true)]
+    pub outcome: Vec<String>,
+    /// Search query
+    #[arg(long, value_name = "query", allow_hyphen_values = true)]
+    pub search: Option<String>,
+    /// Sort field
+    #[arg(long = "sort-field", value_name = "field", allow_hyphen_values = true)]
+    pub sort_field: Option<String>,
+    /// Sort order (asc, desc)
+    #[arg(long = "sort-order", value_name = "order", allow_hyphen_values = true)]
+    pub sort_order: Option<String>,
+    /// Filter by latest version source types (repeatable)
+    #[arg(long = "source-type", value_name = "type", allow_hyphen_values = true)]
+    pub source_type: Vec<String>,
+    /// Creation time start (ISO timestamp)
+    #[arg(long, value_name = "iso", allow_hyphen_values = true)]
+    pub start: Option<String>,
+    #[command(flatten)]
+    pub paging: MsListFlags,
+}
+
+#[derive(Args)]
+pub struct MsSupplyChainGroupsGroup {
+    #[command(subcommand)]
+    pub command: Option<MsSupplyChainGroupsCommand>,
+}
+
+#[derive(Subcommand)]
+pub enum MsSupplyChainGroupsCommand {
+    /// Create a supply chain security group
+    Create(MsScsgCreateArgs),
+    /// Delete a supply chain security group
+    #[command(visible_alias = "rm")]
+    Delete(MsForceUuidArgs),
+    /// Get a supply chain security group by UUID
+    Get(MsUuidArgs),
+    /// List supply chain security groups
+    #[command(visible_alias = "ls")]
+    List(MsScsgListArgs),
+    /// Manage rule instances inside a supply chain security group
+    RuleInstances(MsScsgRuleInstancesGroup),
+    /// Update a supply chain security group
+    Update(MsScsgUpdateArgs),
+}
+
+#[derive(Args, Clone)]
+pub struct MsScsgListArgs {
+    /// Search query
+    #[arg(long, value_name = "query", allow_hyphen_values = true)]
+    pub search: Option<String>,
+    /// Sort direction (asc, desc)
+    #[arg(long = "sort-dir", value_name = "dir", allow_hyphen_values = true)]
+    pub sort_dir: Option<String>,
+    /// Sort field (created_at, updated_at)
+    #[arg(long = "sort-field", value_name = "field", allow_hyphen_values = true)]
+    pub sort_field: Option<String>,
+    /// Filter by source types (repeatable)
+    #[arg(long = "source-type", value_name = "type", allow_hyphen_values = true)]
+    pub source_type: Vec<String>,
+    #[command(flatten)]
+    pub paging: MsListFlags,
+}
+
+#[derive(Args, Clone)]
+pub struct MsScsgCreateArgs {
+    /// JSON config file for the group (mutually exclusive with --name/--description)
+    #[arg(long, value_name = "file", allow_hyphen_values = true, value_parser = clap::value_parser!(OsString))]
+    pub config: Option<OsString>,
+    /// Group description
+    #[arg(long, value_name = "text", allow_hyphen_values = true)]
+    pub description: Option<String>,
+    /// Group name
+    #[arg(long, value_name = "name", allow_hyphen_values = true)]
+    pub name: Option<String>,
+}
+
+#[derive(Args, Clone)]
+pub struct MsScsgUpdateArgs {
+    #[arg(value_name = "uuid")]
+    pub uuid: String,
+    /// JSON patch file for the group (mutually exclusive with --name/--description)
+    #[arg(long, value_name = "file", allow_hyphen_values = true, value_parser = clap::value_parser!(OsString))]
+    pub config: Option<OsString>,
+    /// New group description
+    #[arg(long, value_name = "text", allow_hyphen_values = true)]
+    pub description: Option<String>,
+    /// New group name
+    #[arg(long, value_name = "name", allow_hyphen_values = true)]
+    pub name: Option<String>,
+}
+
+#[derive(Args)]
+pub struct MsScsgRuleInstancesGroup {
+    #[command(subcommand)]
+    pub command: Option<MsScsgRuleInstancesCommand>,
+}
+
+#[derive(Subcommand)]
+pub enum MsScsgRuleInstancesCommand {
+    /// Get one rule instance in a supply chain security group
+    Get(MsRuleInstanceArgs),
+    /// List rule instances in a supply chain security group
+    #[command(visible_alias = "ls")]
+    List(MsScsgRuleInstanceListArgs),
+    /// Bulk update rule instances in a supply chain security group from a JSON file
+    Update(MsScsgRuleInstanceUpdateArgs),
+}
+
+#[derive(Args, Clone)]
+pub struct MsScsgRuleInstanceListArgs {
+    #[arg(value_name = "groupUuid")]
+    pub group_uuid: String,
+    /// Filter by artifact type (e.g. MODEL, SKILL)
+    #[arg(
+        long = "artifact-type",
+        value_name = "type",
+        allow_hyphen_values = true
+    )]
+    pub artifact_type: Option<String>,
+    /// Filter by custom rule flag (true or false)
+    #[arg(long = "is-custom", value_name = "bool", allow_hyphen_values = true)]
+    pub is_custom: Option<String>,
+    /// Filter by security rule UUID
+    #[arg(
+        long = "security-rule-uuid",
+        value_name = "uuid",
+        allow_hyphen_values = true
+    )]
+    pub security_rule_uuid: Option<String>,
+    /// Filter by state (DISABLED, ALLOWING, BLOCKING)
+    #[arg(long, value_name = "state", allow_hyphen_values = true)]
+    pub state: Option<String>,
+    #[command(flatten)]
+    pub paging: MsListFlags,
+}
+
+#[derive(Args, Clone)]
+pub struct MsScsgRuleInstanceUpdateArgs {
+    #[arg(value_name = "groupUuid")]
+    pub group_uuid: String,
+    /// JSON file containing bulk rule instance updates (`{"rule_instances": {...}}`)
+    #[arg(long, value_name = "file", required = true, allow_hyphen_values = true, value_parser = clap::value_parser!(OsString))]
+    pub config: OsString,
+}
+
+#[derive(Args)]
+pub struct MsArtifactOverridesGroup {
+    #[command(subcommand)]
+    pub command: Option<MsArtifactOverridesCommand>,
+}
+
+#[derive(Subcommand)]
+pub enum MsArtifactOverridesCommand {
+    /// Record an artifact trust override
+    Create(MsArtifactOverrideCreateArgs),
+    /// Delete an artifact trust override
+    #[command(visible_alias = "rm")]
+    Delete(MsForceUuidArgs),
+    /// Get an artifact trust override by UUID
+    Get(MsUuidArgs),
+    /// List artifact trust overrides
+    #[command(visible_alias = "ls")]
+    List(MsArtifactOverrideListArgs),
+}
+
+#[derive(Args, Clone)]
+pub struct MsArtifactOverrideListArgs {
+    /// Filter by artifact name
+    #[arg(
+        long = "artifact-name",
+        value_name = "name",
+        allow_hyphen_values = true
+    )]
+    pub artifact_name: Option<String>,
+    /// Filter by artifact type (e.g. MODEL, SKILL)
+    #[arg(
+        long = "artifact-type",
+        value_name = "type",
+        allow_hyphen_values = true
+    )]
+    pub artifact_type: Option<String>,
+    /// Filter by content fingerprint
+    #[arg(long, value_name = "sha256", allow_hyphen_values = true)]
+    pub fingerprint: Option<String>,
+    /// Free-text search query
+    #[arg(long, value_name = "text", allow_hyphen_values = true)]
+    pub query: Option<String>,
+    /// Sort direction (asc, desc)
+    #[arg(long = "sort-dir", value_name = "dir", allow_hyphen_values = true)]
+    pub sort_dir: Option<String>,
+    /// Sort field
+    #[arg(long = "sort-field", value_name = "field", allow_hyphen_values = true)]
+    pub sort_field: Option<String>,
+    /// Filter by approver
+    #[arg(long = "trusted-by", value_name = "user", allow_hyphen_values = true)]
+    pub trusted_by: Option<String>,
+    #[command(flatten)]
+    pub paging: MsListFlags,
+}
+
+#[derive(Args, Clone)]
+pub struct MsArtifactOverrideCreateArgs {
+    /// Artifact name
+    #[arg(
+        long = "artifact-name",
+        value_name = "name",
+        allow_hyphen_values = true
+    )]
+    pub artifact_name: Option<String>,
+    /// Artifact type (e.g. SKILL, MODEL)
+    #[arg(
+        long = "artifact-type",
+        value_name = "type",
+        allow_hyphen_values = true
+    )]
+    pub artifact_type: Option<String>,
+    /// JSON request file (mutually exclusive with override flags)
+    #[arg(long, value_name = "file", allow_hyphen_values = true, value_parser = clap::value_parser!(OsString))]
+    pub config: Option<OsString>,
+    /// Override decision (e.g. ALLOW, BLOCK)
+    #[arg(long, value_name = "decision", allow_hyphen_values = true)]
+    pub decision: Option<String>,
+    /// SHA-256 artifact content fingerprint
+    #[arg(long, value_name = "sha256", allow_hyphen_values = true)]
+    pub fingerprint: Option<String>,
+    /// Optional original scan UUID
+    #[arg(
+        long = "original-scan-uuid",
+        value_name = "uuid",
+        allow_hyphen_values = true
+    )]
+    pub original_scan_uuid: Option<String>,
+    /// Optional override reason
+    #[arg(long, value_name = "text", allow_hyphen_values = true)]
+    pub reason: Option<String>,
+    /// Approver identifier
+    #[arg(long = "trusted-by", value_name = "user", allow_hyphen_values = true)]
+    pub trusted_by: Option<String>,
+}
+
 /// `redteam` (DESIGN §15.2). Subcommands are in TypeScript's sorted order; the commands
 /// of the later build steps (§15.1) join as they are implemented.
 #[derive(Args)]
 pub struct RedteamGroup {
+    /// Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
+    #[arg(long, global = true, value_name = "id", allow_hyphen_values = true)]
+    pub workspace: Option<String>,
     #[command(subcommand)]
     pub command: Option<RedteamCommand>,
 }
@@ -6301,7 +7820,7 @@ pub fn command() -> clap::Command {
         with_help(command, help.to_owned()).mut_subcommands(|sub| everywhere(sub, help, with_help))
     }
     let mut command = everywhere(command, &root_help, &with_help);
-    for (path, policy) in LEAF_OUTPUT {
+    for &(path, policy) in LEAF_OUTPUT {
         let mut leaf = Some(&mut command);
         for name in path {
             leaf = leaf.and_then(|parent| parent.find_subcommand_mut(name));
@@ -6929,7 +8448,7 @@ mod tests {
 
     #[test]
     fn output_help_names_exactly_the_formats_each_command_accepts() {
-        for (path, policy) in LEAF_OUTPUT {
+        for &(path, policy) in LEAF_OUTPUT {
             let help = leaf_help(path);
             let expected = leaf_output_help(policy);
             assert!(help.contains(&expected), "{path:?}: {help}");
@@ -7018,6 +8537,37 @@ mod tests {
                     ["model-security", "rule-instances", "get"] => &["x", "y"][..],
                     ["model-security", "rule-instances", "list"] => &["x"][..],
                     ["model-security", "labels", "keys"] => &[][..],
+                    ["model-security", "artifact-scans", "create"] => &["--config", "c.json"][..],
+                    ["model-security", "artifact-scans", "lookup"] => &["--config", "c.json"][..],
+                    ["model-security", "artifact-scans", "upload-url"] => &[][..],
+                    ["model-security", "artifacts", "list"] => &["--artifact-type", "SKILL"][..],
+                    ["model-security", "supply-chain-groups", "create"] => &["--name", "n"][..],
+                    ["model-security", "supply-chain-groups", "update"] => {
+                        &["x", "--name", "n"][..]
+                    }
+                    ["model-security", "supply-chain-groups", "delete"] => &["x", "--force"][..],
+                    [
+                        "model-security",
+                        "supply-chain-groups",
+                        "rule-instances",
+                        "list",
+                    ] => &["x"][..],
+                    [
+                        "model-security",
+                        "supply-chain-groups",
+                        "rule-instances",
+                        "get",
+                    ] => &["x", "y"][..],
+                    [
+                        "model-security",
+                        "supply-chain-groups",
+                        "rule-instances",
+                        "update",
+                    ] => &["x", "--config", "c.json"][..],
+                    ["model-security", "artifact-overrides", "create"] => {
+                        &["--config", "c.json"][..]
+                    }
+                    ["model-security", "artifact-overrides", "delete"] => &["x", "--force"][..],
                     ["redteam", "report"] | ["redteam", "targets", "backup" | "restore"] => &[][..],
                     ["tenant", "get"] => &["dev", "mgmtTsgId"][..],
                     ["tenant", "set"] => &["dev", "defaultOutput", "json"],
@@ -7079,7 +8629,15 @@ mod tests {
                         }
                         _ => &[][..],
                     },
+                    ["workspaces" | "scopes", "list"] => &[][..],
+                    ["workspaces", "create"] => &["--name", "n"][..],
+                    ["workspaces", "update"] => &["w", "--name", "n"][..],
+                    ["workspaces", "archive" | "delete"] => &["w", "--force"][..],
+                    ["scopes", "create"] => &["--name", "s_x"][..],
+                    ["scopes", "bind"] => &["s_x", "--workspace", "w"][..],
+                    ["scopes", "delete"] => &["s_x", "--force"][..],
                     ["gateway", "report"] => &["--workspace", "w"][..],
+                    ["gateway", "inference", "decisions"] => &["--file", "d.json"][..],
                     ["gateway", "inference", _] => &["hello"][..],
                     ["gateway", "workspaces", "create"] => &["--name", "n"][..],
                     ["gateway", "workspaces", "update"] => &["w", "--name", "n"][..],
@@ -7111,7 +8669,7 @@ mod tests {
                     }
                     [
                         "gateway",
-                        "admin-guardrails" | "deployments" | "integrations",
+                        "admin-guardrails" | "deployments" | "egress-allowlist" | "integrations",
                         "list",
                     ]
                     | ["gateway", "audit-logs" | "plugins", "list"]
@@ -7203,6 +8761,60 @@ mod tests {
                     ["runtime", "dlp", "filtering-profiles", "replace"] => {
                         &["x", "--file-based", "--non-file-based", "--force"][..]
                     }
+                    ["runtime", "dlp", "document-types", "create"] => {
+                        &["--body-file", "doc.json"][..]
+                    }
+                    [
+                        "runtime",
+                        "dlp",
+                        "document-types" | "endpoint-policies" | "peripherals",
+                        "replace",
+                    ] => &["x", "--body-file", "body.json", "--force"][..],
+                    [
+                        "runtime",
+                        "dlp",
+                        "document-types" | "endpoint-policies",
+                        "patch",
+                    ] => &["x", "--body-file", "patch.json"][..],
+                    [
+                        "runtime",
+                        "dlp",
+                        "document-types" | "edm-datasets" | "endpoint-policies" | "peripherals",
+                        "delete",
+                    ] => &["x", "--force"][..],
+                    [
+                        "runtime",
+                        "dlp",
+                        "endpoint-policies" | "peripherals",
+                        "create",
+                    ] => &["--body-file", "body.json"][..],
+                    ["runtime", "dlp", "ocr", "get"] => &[][..],
+                    ["runtime", "dlp", "ocr", "update"] => {
+                        &["--target-service", "gpcs", "--enablement", "ENABLED"][..]
+                    }
+                    ["runtime", "dlp", "incidents", "query"] => &["--time-range", "HOUR_1"][..],
+                    ["runtime", "dlp", "incidents", "results"] => &["--token", "t-1"][..],
+                    ["runtime", "dlp", "incidents", "export"] => &["--time-range", "HOUR_1"][..],
+                    ["runtime", "dlp", "incidents", "update"] => {
+                        &["--body-file", "upd.json", "--force"][..]
+                    }
+                    ["runtime", "dlp", "legacy-incidents", "list-assignees"] => &[][..],
+                    ["runtime", "dlp", "legacy-incidents", "save-assignee"] => {
+                        &["--body-file", "assignee.json"][..]
+                    }
+                    ["runtime", "dlp", "legacy-incidents", "set-assignee"] => {
+                        &["x", "--assignee", "a-1"][..]
+                    }
+                    ["runtime", "dlp", "legacy-incidents", "set-notes"] => {
+                        &["x", "--notes", "note"][..]
+                    }
+                    ["runtime", "dlp", "legacy-incidents", "delete-notes"] => &["x", "--force"][..],
+                    [
+                        "runtime",
+                        "dlp",
+                        "legacy-incidents",
+                        "set-resolution-status",
+                    ] => &["x", "--status", "RESOLVED"][..],
                     ["runtime", "dlp", "backup"] => &[][..],
                     ["runtime", "dlp", "restore"] => &["x.json", "--dry-run"][..],
                     ["runtime", "profiles", "backup"] => &[][..],

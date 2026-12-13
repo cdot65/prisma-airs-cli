@@ -19,6 +19,7 @@ Commands:
   audit-logs        Inspect organisation audit activity
   configs           Manage routing configurations
   deployments       Manage self-hosted gateway registrations
+  egress-allowlist  Manage organisation egress allowlist domains (admin plane)
   guardrails        Manage workspace guardrails
   inference         Call the gateway runtime (separate API key; no SCM OAuth required)
   integrations      Manage organisation provider integrations
@@ -27,9 +28,9 @@ Commands:
   plugins           Manage gateway plugins
   providers         Manage workspace provider bindings
   report            Generate an AI Gateway environment report (read-only) [aliases: dashboard]
-  scopes            Manage SCM IAM scopes — the objects a workspace scope_name points at (/iam/v1)
+  scopes            Manage SCM IAM scopes (deprecated — use 'airs scopes')
   telemetry         AI Gateway runtime telemetry (data plane)
-  workspaces        Manage gateway workspaces [aliases: workspace]
+  workspaces        Manage gateway workspaces (deprecated — use 'airs workspaces') [aliases: workspace]
   help              Print this message or the help of the given subcommand(s)
 
 Options:
@@ -243,8 +244,9 @@ Options:
       --quiet                    Suppress status and decorative output (data and errors still print)
       --debug                    Write redacted API diagnostics to a private JSONL file
       --name <name>              Guardrail name
-      --file <path>              Advanced JSON request base; named flags override it
       --tenant <name>            Use this registered tenant for one invocation without changing the selection
+      --workspace <uuid>         Workspace UUID for control-plane scoping (?workspace_id=<uuid>)
+      --file <path>              Advanced JSON request base; named flags override it
       --set <path=value>         Set a typed JSON value at a request path (repeatable)
       --set-string <path=value>  Set a literal string at a request path (repeatable)
   -h, --help                     Print help
@@ -671,12 +673,13 @@ Arguments:
   <id>  
 
 Options:
-      --force            Skip confirmation prompt
-      --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
-      --quiet            Suppress status and decorative output (data and errors still print)
-      --debug            Write redacted API diagnostics to a private JSONL file
-      --tenant <name>    Use this registered tenant for one invocation without changing the selection
-  -h, --help             Print help
+      --output <format>   Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --workspace <uuid>  Workspace UUID for control-plane scoping (?workspace_id=<uuid>)
+      --force             Skip confirmation prompt
+      --quiet             Suppress status and decorative output (data and errors still print)
+      --debug             Write redacted API diagnostics to a private JSONL file
+      --tenant <name>     Use this registered tenant for one invocation without changing the selection
+  -h, --help              Print help
 ```
 
 ### airs gateway configs get
@@ -690,11 +693,12 @@ Arguments:
   <id>  
 
 Options:
-      --output <format>  Output format: pretty, table, json
-      --quiet            Suppress status and decorative output (data and errors still print)
-      --debug            Write redacted API diagnostics to a private JSONL file
-      --tenant <name>    Use this registered tenant for one invocation without changing the selection
-  -h, --help             Print help
+      --output <format>   Output format: pretty, table, json
+      --workspace <uuid>  Workspace UUID for control-plane scoping (?workspace_id=<uuid>)
+      --quiet             Suppress status and decorative output (data and errors still print)
+      --debug             Write redacted API diagnostics to a private JSONL file
+      --tenant <name>     Use this registered tenant for one invocation without changing the selection
+  -h, --help              Print help
 ```
 
 ### airs gateway configs list
@@ -748,11 +752,12 @@ Arguments:
   <id>  
 
 Options:
-      --output <format>  Output format: pretty, table, json
-      --quiet            Suppress status and decorative output (data and errors still print)
-      --debug            Write redacted API diagnostics to a private JSONL file
-      --tenant <name>    Use this registered tenant for one invocation without changing the selection
-  -h, --help             Print help
+      --output <format>   Output format: pretty, table, json
+      --workspace <uuid>  Workspace UUID for control-plane scoping (?workspace_id=<uuid>)
+      --quiet             Suppress status and decorative output (data and errors still print)
+      --debug             Write redacted API diagnostics to a private JSONL file
+      --tenant <name>     Use this registered tenant for one invocation without changing the selection
+  -h, --help              Print help
 ```
 
 ## airs gateway deployments
@@ -908,6 +913,128 @@ Options:
   -h, --help                         Print help
 ```
 
+## airs gateway egress-allowlist
+
+```text
+Manage organisation egress allowlist domains (admin plane)
+
+Usage: airs gateway egress-allowlist [OPTIONS] [COMMAND]
+
+Commands:
+  create  Add a domain to the organisation egress allowlist
+  delete  Permanently delete an egress allowlist entry [aliases: rm]
+  get     Read one egress allowlist entry by UUID
+  list    List organisation egress allowlist entries (admin plane) [aliases: ls]
+  update  Update an egress allowlist entry's domain or description
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+### airs gateway egress-allowlist create
+
+```text
+Add a domain to the organisation egress allowlist
+
+Usage: airs gateway egress-allowlist create [OPTIONS]
+
+Options:
+      --description <text>       Entry description
+      --output <format>          Output format: pretty, table, json
+      --domain <domain>          Domain to allow
+      --quiet                    Suppress status and decorative output (data and errors still print)
+      --debug                    Write redacted API diagnostics to a private JSONL file
+      --file <path>              Advanced JSON request base; named flags override it
+      --set <path=value>         Set a typed JSON value at a request path (repeatable)
+      --tenant <name>            Use this registered tenant for one invocation without changing the selection
+      --set-string <path=value>  Set a literal string at a request path (repeatable)
+  -h, --help                     Print help
+```
+
+### airs gateway egress-allowlist delete
+
+```text
+Permanently delete an egress allowlist entry
+
+Usage: airs gateway egress-allowlist delete [OPTIONS] <id>
+
+Arguments:
+  <id>  
+
+Options:
+      --force            Skip confirmation prompt
+      --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+### airs gateway egress-allowlist get
+
+```text
+Read one egress allowlist entry by UUID
+
+Usage: airs gateway egress-allowlist get [OPTIONS] <id>
+
+Arguments:
+  <id>  
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+### airs gateway egress-allowlist list
+
+```text
+List organisation egress allowlist entries (admin plane)
+
+Usage: airs gateway egress-allowlist list [OPTIONS]
+
+Options:
+      --current-page <number>  Zero-based page number
+      --output <format>        Output format: pretty, table, json
+      --page-size <number>     Page size, 1–1000
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --search <text>          Search query substring
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
+```
+
+### airs gateway egress-allowlist update
+
+```text
+Update an egress allowlist entry's domain or description
+
+Usage: airs gateway egress-allowlist update [OPTIONS] <id>
+
+Arguments:
+  <id>  
+
+Options:
+      --clear-description        Clear the description to null
+      --output <format>          Output format: pretty, table, json
+      --description <text>       New entry description
+      --quiet                    Suppress status and decorative output (data and errors still print)
+      --debug                    Write redacted API diagnostics to a private JSONL file
+      --domain <domain>          New domain
+      --file <path>              Advanced JSON request base; named flags override it
+      --tenant <name>            Use this registered tenant for one invocation without changing the selection
+      --set <path=value>         Set a typed JSON value at a request path (repeatable)
+      --set-string <path=value>  Set a literal string at a request path (repeatable)
+  -h, --help                     Print help
+```
+
 ## airs gateway guardrails
 
 ```text
@@ -980,12 +1107,13 @@ Arguments:
   <id>  
 
 Options:
-      --force            Skip confirmation prompt
-      --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
-      --quiet            Suppress status and decorative output (data and errors still print)
-      --debug            Write redacted API diagnostics to a private JSONL file
-      --tenant <name>    Use this registered tenant for one invocation without changing the selection
-  -h, --help             Print help
+      --output <format>   Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --workspace <uuid>  Workspace UUID for control-plane scoping (?workspace_id=<uuid>)
+      --force             Skip confirmation prompt
+      --quiet             Suppress status and decorative output (data and errors still print)
+      --debug             Write redacted API diagnostics to a private JSONL file
+      --tenant <name>     Use this registered tenant for one invocation without changing the selection
+  -h, --help              Print help
 ```
 
 ### airs gateway guardrails get
@@ -999,11 +1127,12 @@ Arguments:
   <id>  
 
 Options:
-      --output <format>  Output format: pretty, table, json
-      --quiet            Suppress status and decorative output (data and errors still print)
-      --debug            Write redacted API diagnostics to a private JSONL file
-      --tenant <name>    Use this registered tenant for one invocation without changing the selection
-  -h, --help             Print help
+      --output <format>   Output format: pretty, table, json
+      --workspace <uuid>  Workspace UUID for control-plane scoping (?workspace_id=<uuid>)
+      --quiet             Suppress status and decorative output (data and errors still print)
+      --debug             Write redacted API diagnostics to a private JSONL file
+      --tenant <name>     Use this registered tenant for one invocation without changing the selection
+  -h, --help              Print help
 ```
 
 ### airs gateway guardrails list
@@ -1039,8 +1168,9 @@ Options:
       --quiet                    Suppress status and decorative output (data and errors still print)
       --debug                    Write redacted API diagnostics to a private JSONL file
       --name <name>              Guardrail name
-      --file <path>              Advanced JSON request base; named flags override it
       --tenant <name>            Use this registered tenant for one invocation without changing the selection
+      --workspace <uuid>         Workspace UUID for control-plane scoping (?workspace_id=<uuid>)
+      --file <path>              Advanced JSON request base; named flags override it
       --set <path=value>         Set a typed JSON value at a request path (repeatable)
       --set-string <path=value>  Set a literal string at a request path (repeatable)
   -h, --help                     Print help
@@ -1054,10 +1184,13 @@ Call the gateway runtime (separate API key; no SCM OAuth required)
 Usage: airs gateway inference [OPTIONS] [COMMAND]
 
 Commands:
-  chat        Generate a model response through your runtime gateway
-  embeddings  Create embeddings through your runtime gateway
-  responses   Generate a model response through your runtime gateway
-  help        Print this message or the help of the given subcommand(s)
+  chat          Generate a model response through your runtime gateway
+  count-tokens  Count input tokens for an Anthropic-format message
+  decisions     Ask the model typed decision questions about a state
+  embeddings    Create embeddings through your runtime gateway
+  messages      Create a non-streaming Anthropic-format message through your runtime gateway
+  responses     Generate a model response through your runtime gateway
+  help          Print this message or the help of the given subcommand(s)
 
 Options:
       --output <format>  Output format: pretty, table, json
@@ -1091,6 +1224,50 @@ Options:
   -h, --help             Print help
 ```
 
+### airs gateway inference count-tokens
+
+```text
+Count input tokens for an Anthropic-format message
+
+Usage: airs gateway inference count-tokens [OPTIONS] [prompt]
+
+Arguments:
+  [prompt]  
+
+Options:
+      --endpoint <url>   Runtime base URL including /v1; overrides config
+      --output <format>  Output format: pretty, table, json
+      --file <path>      JSON request file (mutually exclusive with prompt)
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --model <id>       Provider-prefixed model ID; overrides request file and config
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+      --timeout <ms>     Total deadline including streaming, in milliseconds (default: "60000")
+      --system <text>    Optional system prompt
+  -h, --help             Print help
+```
+
+### airs gateway inference decisions
+
+```text
+Ask the model typed decision questions about a state
+
+Usage: airs gateway inference decisions [OPTIONS]
+
+Options:
+      --endpoint <url>    Runtime base URL including /v1; overrides config
+      --output <format>   Output format: pretty, table, json
+      --file <path>       JSON request file containing state, questions, and optional model
+      --quiet             Suppress status and decorative output (data and errors still print)
+      --debug             Write redacted API diagnostics to a private JSONL file
+      --model <id>        Provider-prefixed model ID; overrides request file and config
+      --questions <json>  JSON object of typed decision questions (required with --state)
+      --tenant <name>     Use this registered tenant for one invocation without changing the selection
+      --state <text>      State text to evaluate (mutually exclusive with --file)
+      --timeout <ms>      Total deadline in milliseconds (default: "60000")
+  -h, --help              Print help
+```
+
 ### airs gateway inference embeddings
 
 ```text
@@ -1113,6 +1290,30 @@ Options:
       --dimensions <n>     Embedding dimensions
       --encoding <format>  float or base64
   -h, --help               Print help
+```
+
+### airs gateway inference messages
+
+```text
+Create a non-streaming Anthropic-format message through your runtime gateway
+
+Usage: airs gateway inference messages [OPTIONS] [prompt]
+
+Arguments:
+  [prompt]  
+
+Options:
+      --endpoint <url>   Runtime base URL including /v1; overrides config
+      --output <format>  Output format: pretty, table, json
+      --file <path>      JSON request file (mutually exclusive with prompt)
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --model <id>       Provider-prefixed model ID; overrides request file and config
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+      --timeout <ms>     Total deadline including streaming, in milliseconds (default: "60000")
+      --max-tokens <n>   Maximum output tokens (default: 1024 when passing a positional prompt)
+      --system <text>    Optional system prompt
+  -h, --help             Print help
 ```
 
 ### airs gateway inference responses
@@ -1188,6 +1389,7 @@ Options:
       --key-stdin                   Read the provider credential from piped stdin
       --name <name>                 Integration name
       --secret-mappings <json>      Secret reference mapping array
+      --tag <key=value>             Tag pair key=value (repeatable; keys match [a-zA-Z0-9_-]+)
       --organisation-id <tsg>       Numeric TSG id (default: the selected tenant's mgmtTsgId; another value is refused)
       --slug <slug>                 Stable integration slug
       --file <path>                 Advanced JSON request base; named flags override it
@@ -1242,11 +1444,16 @@ List provider integrations (admin plane)
 Usage: airs gateway integrations list [OPTIONS]
 
 Options:
-      --output <format>  Output format: pretty, table, json
-      --quiet            Suppress status and decorative output (data and errors still print)
-      --debug            Write redacted API diagnostics to a private JSONL file
-      --tenant <name>    Use this registered tenant for one invocation without changing the selection
-  -h, --help             Print help
+      --current-page <number>  Zero-based page number
+      --output <format>        Output format: pretty, table, json
+      --page-size <number>     Page size, 1–1000
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --tag <key=value>        Tag filter pair key=value (repeatable; matches integrations carrying every pair)
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+      --type <type>            Integration scope type: workspace, organisation, or all
+      --workspace <uuid>       Workspace UUID filter
+  -h, --help                   Print help
 ```
 
 ### airs gateway integrations models
@@ -1337,20 +1544,22 @@ Arguments:
   <id>  
 
 Options:
-      --force                    Skip the confirmation prompt
+      --clear-tags               Clear all integration tags (sets tags to null)
       --output <format>          Output format: pretty, table, json
-      --base-url <url>           Self-hosted or OpenAI-compatible endpoint (configurations.custom_host)
+      --force                    Skip the confirmation prompt
       --quiet                    Suppress status and decorative output (data and errors still print)
-      --configurations <json>    Provider configuration object
+      --base-url <url>           Self-hosted or OpenAI-compatible endpoint (configurations.custom_host)
       --debug                    Write redacted API diagnostics to a private JSONL file
-      --description <text>       Integration description
+      --configurations <json>    Provider configuration object
       --tenant <name>            Use this registered tenant for one invocation without changing the selection
+      --description <text>       Integration description
       --header <name=value>      Extra header sent to the custom host (repeatable)
       --key <credential>         Inline provider credential (visible in shell history)
       --key-file <path>          Read the provider credential from a file
       --key-stdin                Read the provider credential from piped stdin
       --name <name>              Integration name
       --secret-mappings <json>   Secret reference mapping array
+      --tag <key=value>          Tag pair key=value (repeatable; keys match [a-zA-Z0-9_-]+)
       --file <path>              Advanced JSON request base; named flags override it
       --set <path=value>         Set a typed JSON value at a request path (repeatable)
       --set-string <path=value>  Set a literal string at a request path (repeatable)
@@ -1561,6 +1770,7 @@ Options:
       --organisation-id <tsg>    Numeric TSG id (default: the selected tenant's mgmtTsgId; another value is refused)
       --secret-mappings <json>   Secret reference mapping array
       --slug <slug>              Stable integration slug
+      --tag <key=value>          Tag pair key=value (repeatable; keys match [a-zA-Z0-9_-]+)
       --transport <transport>    Transport (known: http, interactive, sse)
       --url <url>                MCP server URL
       --file <path>              Advanced JSON request base; named flags override it
@@ -1614,11 +1824,18 @@ List MCP integrations (admin plane)
 Usage: airs gateway mcp integrations list [OPTIONS]
 
 Options:
-      --output <format>  Output format: pretty, table, json
-      --quiet            Suppress status and decorative output (data and errors still print)
-      --debug            Write redacted API diagnostics to a private JSONL file
-      --tenant <name>    Use this registered tenant for one invocation without changing the selection
-  -h, --help             Print help
+      --current-page <number>   Zero-based page number
+      --output <format>         Output format: pretty, table, json
+      --organisation-id <uuid>  Organisation UUID filter
+      --quiet                   Suppress status and decorative output (data and errors still print)
+      --debug                   Write redacted API diagnostics to a private JSONL file
+      --page-size <number>      Page size, 1–1000
+      --search <text>           Search query substring
+      --tenant <name>           Use this registered tenant for one invocation without changing the selection
+      --tag <key=value>         Tag filter pair key=value (repeatable; matches integrations carrying every pair)
+      --type <type>             Integration scope type: workspace, organisation, or all
+      --workspace <uuid>        Workspace UUID filter
+  -h, --help                    Print help
 ```
 
 #### airs gateway mcp integrations metadata
@@ -1652,14 +1869,16 @@ Arguments:
 Options:
       --auth-type <type>         Authentication type (known: headers, none, oauth_auto, oauth_client_credentials)
       --output <format>          Output format: pretty, table, json
-      --configurations <json>    MCP authentication/configuration object
+      --clear-tags               Clear all MCP integration tags (sets tags to null)
       --quiet                    Suppress status and decorative output (data and errors still print)
+      --configurations <json>    MCP authentication/configuration object
       --debug                    Write redacted API diagnostics to a private JSONL file
       --description <text>       Integration description
-      --force                    Skip the confirmation prompt
       --tenant <name>            Use this registered tenant for one invocation without changing the selection
+      --force                    Skip the confirmation prompt
       --name <name>              Integration name
       --secret-mappings <json>   Secret reference mapping array
+      --tag <key=value>          Tag pair key=value (repeatable; keys match [a-zA-Z0-9_-]+)
       --transport <transport>    Transport (known: http, interactive, sse)
       --url <url>                MCP server URL
       --file <path>              Advanced JSON request base; named flags override it
@@ -1999,12 +2218,13 @@ Arguments:
   <id>  
 
 Options:
-      --force            Skip confirmation prompt
-      --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
-      --quiet            Suppress status and decorative output (data and errors still print)
-      --debug            Write redacted API diagnostics to a private JSONL file
-      --tenant <name>    Use this registered tenant for one invocation without changing the selection
-  -h, --help             Print help
+      --output <format>   Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --workspace <uuid>  Workspace UUID for control-plane scoping (?workspace_id=<uuid>)
+      --force             Skip confirmation prompt
+      --quiet             Suppress status and decorative output (data and errors still print)
+      --debug             Write redacted API diagnostics to a private JSONL file
+      --tenant <name>     Use this registered tenant for one invocation without changing the selection
+  -h, --help              Print help
 ```
 
 ### airs gateway providers get
@@ -2018,11 +2238,12 @@ Arguments:
   <id>  
 
 Options:
-      --output <format>  Output format: pretty, table, json
-      --quiet            Suppress status and decorative output (data and errors still print)
-      --debug            Write redacted API diagnostics to a private JSONL file
-      --tenant <name>    Use this registered tenant for one invocation without changing the selection
-  -h, --help             Print help
+      --output <format>   Output format: pretty, table, json
+      --workspace <uuid>  Workspace UUID for control-plane scoping (?workspace_id=<uuid>)
+      --quiet             Suppress status and decorative output (data and errors still print)
+      --debug             Write redacted API diagnostics to a private JSONL file
+      --tenant <name>     Use this registered tenant for one invocation without changing the selection
+  -h, --help              Print help
 ```
 
 ### airs gateway providers list
@@ -2063,6 +2284,7 @@ Options:
       --rate-limit <json>        Rate-limit object
       --reset-usage <boolean>    Reset accumulated usage: true or false
       --usage-limit <json>       Usage-limit object
+      --workspace <uuid>         Workspace UUID for control-plane scoping (?workspace_id=<uuid>)
       --file <path>              Advanced JSON request base; named flags override it
       --set <path=value>         Set a typed JSON value at a request path (repeatable)
       --set-string <path=value>  Set a literal string at a request path (repeatable)
@@ -2100,7 +2322,7 @@ Examples:
 ## airs gateway scopes
 
 ```text
-Manage SCM IAM scopes — the objects a workspace scope_name points at (/iam/v1)
+Manage SCM IAM scopes (deprecated — use 'airs scopes')
 
 Usage: airs gateway scopes [OPTIONS] [COMMAND]
 
@@ -2757,7 +2979,7 @@ Options:
 ## airs gateway workspaces
 
 ```text
-Manage gateway workspaces
+Manage gateway workspaces (deprecated — use 'airs workspaces')
 
 Usage: airs gateway workspaces [OPTIONS] [COMMAND]
 

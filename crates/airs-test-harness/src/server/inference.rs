@@ -25,6 +25,9 @@ pub fn classify(method: &str, path: &str) -> Option<Gw> {
         "/chat/completions" => Some(Gw::InferenceChat),
         "/responses" => Some(Gw::InferenceResponses),
         "/embeddings" => Some(Gw::InferenceEmbeddings),
+        "/messages" => Some(Gw::InferenceMessages),
+        "/messages/count_tokens" => Some(Gw::InferenceCountTokens),
+        "/decisions" => Some(Gw::InferenceDecisions),
         _ => None,
     }
 }
@@ -41,6 +44,28 @@ pub fn seeded(data: &mut GatewayData) {
             fx::response("completed", "Hi there"),
         ),
         (Gw::InferenceEmbeddings, fx::embedding()),
+        (
+            Gw::InferenceMessages,
+            json!({
+                "id": "msg_fixture_1",
+                "type": "message",
+                "role": "assistant",
+                "model": fx::INFERENCE_MODEL,
+                "content": [{"type": "text", "text": "Hello from Anthropic Messages"}],
+                "stop_reason": "end_turn",
+                "usage": {"input_tokens": 12, "output_tokens": 6}
+            }),
+        ),
+        (Gw::InferenceCountTokens, json!({"input_tokens": 17})),
+        (
+            Gw::InferenceDecisions,
+            json!({
+                "model": fx::INFERENCE_MODEL,
+                "answers": {"safe": {"type": "noul", "noul": 1}},
+                "usage": {"input_tokens": 10, "output_tokens": 3},
+                "provider": "openai"
+            }),
+        ),
     ]
     .into_iter()
     .collect();

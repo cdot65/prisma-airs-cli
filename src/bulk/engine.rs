@@ -1479,6 +1479,7 @@ mod tests {
                 service_code: None,
                 request_id: None,
                 remote_outcome: outcome,
+                diagnostic: None,
             }),
             retry_after: None,
         };

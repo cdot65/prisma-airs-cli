@@ -7,7 +7,7 @@ sidebar_position: 1
 
 `airs` is a native command line for Palo Alto Networks Prisma AIRS. It is a single
 self-contained executable, written in Rust on the published
-[`scm-sdk`](https://cdot65.github.io/scm-sdk-rs/) crate, and it replaces the TypeScript
+[`scm-sdk` 0.4.0](https://cdot65.github.io/scm-sdk-rs/) crate, and it replaces the TypeScript
 Prisma AIRS CLI (7.x). From 8.0.0 it is published from this repository on every channel:
 Homebrew, npm, crates.io and prebuilt release tarballs.
 
@@ -21,10 +21,11 @@ It covers:
 |---|---|
 | Tenants and diagnostics | [`airs tenant`](./commands/tenant.md), [`airs doctor`](./commands/doctor.md) |
 | Runtime security | [`airs runtime`](./commands/runtime.md): security profiles, custom topics, prompt scans, bulk scans, API keys, customer applications, dashboards, sessions, the environment report, profile backup and restore |
-| Data loss prevention | [`airs runtime dlp`](./commands/runtime-dlp.md): patterns, data profiles, dictionaries, filtering profiles, backup and restore |
-| AI Red Teaming | [`airs redteam`](./commands/redteam.md): scans, targets, prompt sets, adapters, the network broker, reports, target backup and restore |
-| AI Model Security | [`airs model-security`](./commands/model-security.md): security groups, rules, scans, models, labels, the PyPI index and `install` |
-| AI Gateway | [`airs gateway`](./commands/gateway.md): workspaces, scopes, telemetry, inventory, writes, inference and the report |
+| Data loss prevention | [`airs runtime dlp`](./commands/runtime-dlp.md): patterns, data profiles, dictionaries, filtering profiles, peripherals, OCR, endpoint policies, document types, EDM datasets, reports, incidents, backup and restore |
+| AI Red Teaming | [`airs redteam`](./commands/redteam.md): workspace-scoped scans, targets, prompt sets, adapters, the network broker, reports, target backup and restore |
+| AI Model Security | [`airs model-security`](./commands/model-security.md): security groups, rules, scans, models, labels, supply chain artifact scanning (`artifact-scans`, `artifacts`, `supply-chain-groups`, `artifact-overrides`), the PyPI index and `install` |
+| AI Gateway | [`airs gateway`](./commands/gateway.md): telemetry, inventory, egress allowlists, integration/MCP tags, writes, inference (`chat`, `responses`, `embeddings`, `messages`, `count-tokens`, `decisions`) and the report |
+| Workspaces and scopes | [`airs workspaces` and `airs scopes`](./commands/workspaces.md): Workspace Service (`/airs/workspace/v1`) lifecycle, 3-step IAM scope provisioning, users, defaults and legacy Gateway plane fallback |
 | AI Supply Chain | [`airs supplychain`](./commands/supplychain.md): scans, findings, statistics, rules and the report |
 
 ## Want history, schedules and reports?

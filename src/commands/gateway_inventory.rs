@@ -12,22 +12,28 @@ use super::{Invocation, Plan};
 use crate::cli::{
     GatewayCommand, GwAdminGuardrailsCommand, GwAdminMcpServersCommand, GwApiKeyGetArgs,
     GwApiKeyListArgs, GwApiKeysCommand, GwAuditLogsCommand, GwAuthSettingsCommand,
-    GwConfigsCommand, GwDeploymentsCommand, GwGuardrailsCommand, GwIntegrationModelsCommand,
-    GwIntegrationWorkspacesCommand, GwIntegrationsCommand, GwMcpCapabilitiesCommand, GwMcpCommand,
-    GwMcpIntegrationsCommand, GwMcpWorkspacesCommand, GwOrganisationSelfCommand,
-    GwOrganisationsCommand, GwPluginsCommand, GwProvidersCommand, GwRefusedRevealArgs,
-    GwServiceKeysCommand, GwUserKeysCommand,
+    GwConfigsCommand, GwDeploymentsCommand, GwEgressAllowlistCommand, GwGuardrailsCommand,
+    GwIntegrationModelsCommand, GwIntegrationWorkspacesCommand, GwIntegrationsCommand,
+    GwMcpCapabilitiesCommand, GwMcpCommand, GwMcpIntegrationsCommand, GwMcpWorkspacesCommand,
+    GwOrganisationSelfCommand, GwOrganisationsCommand, GwPluginsCommand, GwProvidersCommand,
+    GwRefusedRevealArgs, GwServiceKeysCommand, GwUserKeysCommand,
 };
 use crate::clients::SINGLE_REQUEST_BUDGET;
 use crate::error::CliError;
-use crate::gateway::inventory::{self, AdminPaging, InventoryRead, KeyKind, Shape};
+use crate::gateway::inventory::{
+    self, AdminPaging, EgressListPaging, IntegrationsListFilter, InventoryRead, KeyKind,
+    McpListFilter, Shape,
+};
 use crate::gateway::window;
-use crate::gateway::{self, MAX_SAFE_INTEGER, views, withhold};
+use crate::gateway::{self, MAX_SAFE_INTEGER, body, views, withhold};
 use crate::json::{OValue, page_value};
 use crate::output::Format;
-use scm::airs::gateway::models::GatewayAdminGuardrailListOptions;
+use scm::airs::gateway::models::{
+    GatewayAdminGuardrailListOptions, GatewayMcpIntegrationsClientListOptions,
+};
 use scm::airs::gateway::{
     AIGatewayAuditLogListOptions, AIGatewayClient, AIGatewayWorkspaceScopedListOptions,
+    EgressAllowlistListOptions, GatewayIntegrationsListOptions,
 };
 use scm::validation::NativeDate;
 
@@ -46,6 +52,10 @@ fn refuse_reveal(args: &GwRefusedRevealArgs) -> Result<(), CliError> {
 fn id(field: &str, value: &str) -> Result<String, CliError> {
     gateway::check_uuid(field, value)?;
     Ok(value.to_owned())
+}
+
+fn opt_id(field: &str, value: Option<&String>) -> Result<Option<String>, CliError> {
+    value.map(|value| id(field, value)).transpose()
 }
 
 fn tsg(value: Option<&String>) -> Result<Option<String>, CliError> {
@@ -124,12 +134,16 @@ fn plan_read(command: &GatewayCommand) -> Option<Planned> {
             None => help(&["gateway", "configs"]),
             Some(GwConfigsCommand::List(args)) => id("workspaceId", &args.workspace)
                 .map(|workspace| Ok(InventoryRead::ConfigsList { workspace })),
-            Some(GwConfigsCommand::Get(args)) => {
-                id("configId", &args.id).map(|id| Ok(InventoryRead::ConfigsGet { id }))
-            }
-            Some(GwConfigsCommand::Versions(args)) => {
-                id("configId", &args.id).map(|id| Ok(InventoryRead::ConfigsVersions { id }))
-            }
+            Some(GwConfigsCommand::Get(args)) => (|| {
+                let id = id("configId", &args.id)?;
+                let workspace = opt_id("workspaceId", args.workspace.as_ref())?;
+                Ok(Ok(InventoryRead::ConfigsGet { id, workspace }))
+            })(),
+            Some(GwConfigsCommand::Versions(args)) => (|| {
+                let id = id("configId", &args.id)?;
+                let workspace = opt_id("workspaceId", args.workspace.as_ref())?;
+                Ok(Ok(InventoryRead::ConfigsVersions { id, workspace }))
+            })(),
             Some(_) => return None,
         },
         G::Deployments(group) => match &group.command {
@@ -143,19 +157,85 @@ fn plan_read(command: &GatewayCommand) -> Option<Planned> {
             }
             Some(_) => return None,
         },
+        G::EgressAllowlist(group) => match &group.command {
+            None => help(&["gateway", "egress-allowlist"]),
+            Some(GwEgressAllowlistCommand::List(args)) => (|| {
+                let page_size = args
+                    .page_size
+                    .as_deref()
+                    .map(|value| gateway::paging_integer("--page-size", value, 1, 1000))
+                    .transpose()?
+                    .map(|v| v as u32);
+                let current_page = args
+                    .current_page
+                    .as_deref()
+                    .map(|value| {
+                        gateway::paging_integer("--current-page", value, 0, MAX_SAFE_INTEGER)
+                    })
+                    .transpose()?;
+                Ok(Ok(InventoryRead::EgressAllowlistList(EgressListPaging {
+                    search: args.search.clone(),
+                    current_page,
+                    page_size,
+                })))
+            })(),
+            Some(GwEgressAllowlistCommand::Get(args)) => id("egressAllowlistId", &args.id)
+                .map(|id| Ok(InventoryRead::EgressAllowlistGet { id })),
+            Some(_) => return None,
+        },
         G::Guardrails(group) => match &group.command {
             None => help(&["gateway", "guardrails"]),
             Some(GwGuardrailsCommand::List(args)) => id("workspaceId", &args.workspace)
                 .map(|workspace| Ok(InventoryRead::GuardrailsList { workspace })),
-            Some(GwGuardrailsCommand::Get(args)) => {
-                id("guardrailId", &args.id).map(|id| Ok(InventoryRead::GuardrailsGet { id }))
-            }
+            Some(GwGuardrailsCommand::Get(args)) => (|| {
+                let id = id("guardrailId", &args.id)?;
+                let workspace = opt_id("workspaceId", args.workspace.as_ref())?;
+                Ok(Ok(InventoryRead::GuardrailsGet { id, workspace }))
+            })(),
             Some(GwGuardrailsCommand::Catalog) => Ok(Ok(InventoryRead::GuardrailsCatalog)),
             Some(_) => return None,
         },
         G::Integrations(group) => match &group.command {
             None => help(&["gateway", "integrations"]),
-            Some(GwIntegrationsCommand::List) => Ok(Ok(InventoryRead::IntegrationsList)),
+            Some(GwIntegrationsCommand::List(args)) => (|| {
+                let has_any = args.current_page.is_some()
+                    || args.page_size.is_some()
+                    || args.workspace.is_some()
+                    || args.scope_type.is_some()
+                    || !args.tag.is_empty();
+                if !has_any {
+                    return Ok(Ok(InventoryRead::IntegrationsList(None)));
+                }
+                let page_size = args
+                    .page_size
+                    .as_deref()
+                    .map(|value| gateway::paging_integer("--page-size", value, 1, 1000))
+                    .transpose()?
+                    .map(|v| v as u32);
+                let current_page = args
+                    .current_page
+                    .as_deref()
+                    .map(|value| {
+                        gateway::paging_integer("--current-page", value, 0, MAX_SAFE_INTEGER)
+                    })
+                    .transpose()?;
+                let workspace_id = opt_id("workspaceId", args.workspace.as_ref())?;
+                let scope_type = parse_integration_type(args.scope_type.as_deref())?;
+                let tags = if args.tag.is_empty() {
+                    None
+                } else {
+                    Some(body::tags_filter("--tag", &args.tag)?)
+                };
+                Ok(Ok(InventoryRead::IntegrationsList(Some(
+                    IntegrationsListFilter {
+                        current_page,
+                        page_size,
+                        workspace_id,
+                        scope_type,
+                        tags,
+                    },
+                ))))
+            })(),
             Some(GwIntegrationsCommand::Get(args)) => {
                 id("integrationId", &args.id).map(|id| Ok(InventoryRead::IntegrationsGet { id }))
             }
@@ -205,9 +285,11 @@ fn plan_read(command: &GatewayCommand) -> Option<Planned> {
             None => help(&["gateway", "providers"]),
             Some(GwProvidersCommand::List(args)) => id("workspaceId", &args.workspace)
                 .map(|workspace| Ok(InventoryRead::ProvidersList { workspace })),
-            Some(GwProvidersCommand::Get(args)) => refuse_reveal(&args.reveal)
-                .and_then(|()| id("providerId", &args.id))
-                .map(|id| Ok(InventoryRead::ProvidersGet { id })),
+            Some(GwProvidersCommand::Get(args)) => refuse_reveal(&args.reveal).and_then(|()| {
+                let id = id("providerId", &args.id)?;
+                let workspace = opt_id("workspaceId", args.workspace.as_ref())?;
+                Ok(Ok(InventoryRead::ProvidersGet { id, workspace }))
+            }),
             Some(_) => return None,
         },
         G::AdminGuardrails(group) => {
@@ -254,11 +336,62 @@ fn plan_read(command: &GatewayCommand) -> Option<Planned> {
     })
 }
 
+fn parse_integration_type(value: Option<&str>) -> Result<Option<String>, CliError> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    match value {
+        "workspace" | "organisation" | "all" => Ok(Some(value.to_owned())),
+        _ => Err(CliError::usage(
+            "Invalid --type: expected workspace, organisation, or all",
+        )),
+    }
+}
+
 fn plan_mcp(command: Option<&GwMcpIntegrationsCommand>) -> Option<Planned> {
     let field = "mcpIntegrationId";
     Some(match command {
         None => Ok(Err(&["gateway", "mcp", "integrations"])),
-        Some(GwMcpIntegrationsCommand::List) => Ok(Ok(InventoryRead::McpList)),
+        Some(GwMcpIntegrationsCommand::List(args)) => (|| {
+            let has_any = args.organisation_id.is_some()
+                || args.scope_type.is_some()
+                || args.workspace.is_some()
+                || args.page_size.is_some()
+                || args.current_page.is_some()
+                || args.search.is_some()
+                || !args.tag.is_empty();
+            if !has_any {
+                return Ok(Ok(InventoryRead::McpList(None)));
+            }
+            let organisation_id = opt_id("organisationId", args.organisation_id.as_ref())?;
+            let scope_type = parse_integration_type(args.scope_type.as_deref())?;
+            let workspace_id = opt_id("workspaceId", args.workspace.as_ref())?;
+            let page_size = args
+                .page_size
+                .as_deref()
+                .map(|value| gateway::paging_integer("--page-size", value, 1, 1000))
+                .transpose()?
+                .map(|v| v as u32);
+            let current_page = args
+                .current_page
+                .as_deref()
+                .map(|value| gateway::paging_integer("--current-page", value, 0, MAX_SAFE_INTEGER))
+                .transpose()?;
+            let tags = if args.tag.is_empty() {
+                None
+            } else {
+                Some(body::tags_filter("--tag", &args.tag)?)
+            };
+            Ok(Ok(InventoryRead::McpList(Some(McpListFilter {
+                organisation_id,
+                scope_type,
+                workspace_id,
+                page_size,
+                current_page,
+                search: args.search.clone(),
+                tags,
+            }))))
+        })(),
         Some(GwMcpIntegrationsCommand::Get(args)) => {
             id(field, &args.id).map(|id| Ok(InventoryRead::McpGet { id }))
         }
@@ -281,6 +414,18 @@ fn plan_mcp(command: Option<&GwMcpIntegrationsCommand>) -> Option<Planned> {
         },
         Some(_) => return None,
     })
+}
+
+fn scope_gateway(
+    gateway: &AIGatewayClient,
+    workspace: Option<&str>,
+) -> Result<AIGatewayClient, CliError> {
+    match workspace {
+        Some(ws) => gateway
+            .with_workspace(ws)
+            .map_err(|_| CliError::usage(format!("Invalid workspaceId: {ws}"))),
+        None => Ok(gateway.clone()),
+    }
 }
 
 /// The one SDK read of `read`, as an ordered document.
@@ -330,12 +475,12 @@ async fn fetch(
             .list(&scoped(workspace.as_str()), options)
             .await
             .and_then(|a| page_value(&a)),
-        R::ConfigsGet { id } => gateway
+        R::ConfigsGet { id, workspace } => scope_gateway(gateway, workspace.as_deref())?
             .configs()
             .get(id, options)
             .await
             .and_then(|a| page_value(&a)),
-        R::ConfigsVersions { id } => gateway
+        R::ConfigsVersions { id, workspace } => scope_gateway(gateway, workspace.as_deref())?
             .configs()
             .list_versions(id, options)
             .await
@@ -355,12 +500,28 @@ async fn fetch(
             .ping(id, options)
             .await
             .and_then(|a| page_value(&a)),
+        R::EgressAllowlistList(paging) => {
+            let mut query = EgressAllowlistListOptions::default();
+            query.search = paging.search.clone();
+            query.current_page = paging.current_page;
+            query.page_size = paging.page_size;
+            gateway
+                .egress_allowlist()
+                .list(&query, options)
+                .await
+                .and_then(|a| page_value(&a))
+        }
+        R::EgressAllowlistGet { id } => gateway
+            .egress_allowlist()
+            .get(id, options)
+            .await
+            .and_then(|a| page_value(&a)),
         R::GuardrailsList { workspace } => gateway
             .guardrails()
             .list(&scoped(workspace.as_str()), options)
             .await
             .and_then(|a| page_value(&a)),
-        R::GuardrailsGet { id } => gateway
+        R::GuardrailsGet { id, workspace } => scope_gateway(gateway, workspace.as_deref())?
             .guardrails()
             .get(id, options)
             .await
@@ -370,11 +531,24 @@ async fn fetch(
             .get_catalog(options)
             .await
             .and_then(|a| page_value(&a)),
-        R::IntegrationsList => gateway
+        R::IntegrationsList(None) => gateway
             .integrations()
             .list(options)
             .await
             .and_then(|a| page_value(&a)),
+        R::IntegrationsList(Some(filter)) => {
+            let mut query = GatewayIntegrationsListOptions::default();
+            query.current_page = filter.current_page;
+            query.page_size = filter.page_size;
+            query.workspace_id = filter.workspace_id.clone();
+            query.r#type = filter.scope_type.clone();
+            query.tags = filter.tags.clone();
+            gateway
+                .integrations()
+                .list_with_options(&query, options)
+                .await
+                .and_then(|a| page_value(&a))
+        }
         R::IntegrationsGet { id } => gateway
             .integrations()
             .get(id, options)
@@ -395,11 +569,47 @@ async fn fetch(
             .get_workspaces(id, options)
             .await
             .and_then(|a| page_value(&a)),
-        R::McpList => gateway
+        R::McpList(None) => gateway
             .mcp_integrations()
             .list(options)
             .await
             .and_then(|a| page_value(&a)),
+        R::McpList(Some(filter)) => {
+            let mut map = serde_json::Map::new();
+            if let Some(org) = &filter.organisation_id {
+                map.insert("organisation_id".into(), org.clone().into());
+            }
+            if let Some(kind) = &filter.scope_type {
+                map.insert("type".into(), kind.clone().into());
+            }
+            if let Some(ws) = &filter.workspace_id {
+                map.insert("workspace_id".into(), ws.clone().into());
+            }
+            if let Some(size) = filter.page_size {
+                map.insert("page_size".into(), size.into());
+            }
+            if let Some(page) = filter.current_page {
+                map.insert("current_page".into(), page.into());
+            }
+            if let Some(search) = &filter.search {
+                map.insert("search".into(), search.clone().into());
+            }
+            if let Some(tags) = &filter.tags {
+                map.insert("tags".into(), tags.clone().into());
+            }
+            let query = GatewayMcpIntegrationsClientListOptions::parse(
+                serde_json::Value::Object(map),
+                scm::validation::Mode::Request,
+            )
+            .map_err(|_| {
+                CliError::operational("AISEC_SDK_ERROR:The request options could not be configured")
+            })?;
+            gateway
+                .mcp_integrations()
+                .list_with_options(&query, options)
+                .await
+                .and_then(|a| page_value(&a))
+        }
         // `mcp integrations workspaces list` reads the integration detail (TS; choice 37).
         R::McpGet { id } | R::McpWorkspaces { id } => gateway
             .mcp_integrations()
@@ -441,7 +651,7 @@ async fn fetch(
             .list(&scoped(workspace.as_str()), options)
             .await
             .and_then(|a| page_value(&a)),
-        R::ProvidersGet { id } => gateway
+        R::ProvidersGet { id, workspace } => scope_gateway(gateway, workspace.as_deref())?
             .providers()
             .get(id, options)
             .await

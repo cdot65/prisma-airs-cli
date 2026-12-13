@@ -1,4 +1,4 @@
-//! Tenant files (`D/tenants/<name>.toml`): the 27-key schema, the strict TOML read
+//! Tenant files (`D/tenants/<name>.toml`): the 28-key schema, the strict TOML read
 //! rules, the effective view, redaction, the credential checks and the canonical
 //! writer (DESIGN §3.3, §3.5, §3.6).
 
@@ -8,9 +8,9 @@ use crate::store::{PROGRAM, toml_string};
 use serde::{Serialize, Serializer};
 use std::collections::BTreeMap;
 
-/// The 27 schema keys, in schema order (`tenant read`, the canonical bytes and the
+/// The 28 schema keys, in schema order (`tenant read`, the canonical bytes and the
 /// unknown-key message, D71).
-pub const KEYS: [&str; 27] = [
+pub const KEYS: [&str; 28] = [
     "airsApiKey",
     "airsApiToken",
     "airsApiEndpoint",
@@ -32,6 +32,7 @@ pub const KEYS: [&str; 27] = [
     "gatewayDataEndpoint",
     "gatewayAdminEndpoint",
     "iamEndpoint",
+    "workspaceServiceEndpoint",
     "gatewayInferenceEndpoint",
     "gatewayInferenceApiKey",
     "gatewayInferenceModel",
@@ -61,9 +62,10 @@ fn rule(key: &str) -> Rule {
         "airsNumRetries" => Rule::Retries,
         "scanConcurrency" => Rule::Concurrency,
         "defaultOutput" => Rule::Output,
-        "mgmtDashboardEndpoint" | "supplychainDataEndpoint" | "supplychainMgmtEndpoint" => {
-            Rule::Url
-        }
+        "mgmtDashboardEndpoint"
+        | "supplychainDataEndpoint"
+        | "supplychainMgmtEndpoint"
+        | "workspaceServiceEndpoint" => Rule::Url,
         _ => Rule::Text,
     }
 }
@@ -688,13 +690,14 @@ mod tests {
     }
 
     #[test]
-    fn keys_are_27_in_schema_order() {
-        assert_eq!(KEYS.len(), 27);
+    fn keys_are_28_in_schema_order() {
+        assert_eq!(KEYS.len(), 28);
         assert_eq!(KEYS[0], "airsApiKey");
         assert_eq!(KEYS[16], "supplychainDataEndpoint");
         assert_eq!(KEYS[18], "gatewayDataEndpoint");
-        assert_eq!(KEYS[26], "defaultOutput");
-        assert_eq!(KEYS.iter().filter(|key| is_endpoint_key(key)).count(), 16);
+        assert_eq!(KEYS[21], "workspaceServiceEndpoint");
+        assert_eq!(KEYS[27], "defaultOutput");
+        assert_eq!(KEYS.iter().filter(|key| is_endpoint_key(key)).count(), 17);
         assert_eq!(schema_key("__proto__"), None);
     }
 

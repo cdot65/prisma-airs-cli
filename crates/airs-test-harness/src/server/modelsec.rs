@@ -87,6 +87,28 @@ pub enum Ms {
     LabelsDelete,
     /// `GET <mgmt>/pypi/authenticate` (the credential-bearing index URL, §17.12).
     PypiAuth,
+    // Supply chain routes (`scm-sdk 0.3.0`).
+    ArtifactScanList,
+    ArtifactScanGet,
+    ArtifactScanCreate,
+    ArtifactScanLookup,
+    ArtifactScanUploadUrl,
+    ArtifactScanEvaluations,
+    ArtifactScanViolations,
+    ArtifactList,
+    ArtifactGet,
+    ScsgList,
+    ScsgGet,
+    ScsgCreate,
+    ScsgUpdate,
+    ScsgDelete,
+    ScsgRuleInstanceList,
+    ScsgRuleInstanceGet,
+    ScsgRuleInstanceUpdate,
+    ArtifactOverrideList,
+    ArtifactOverrideGet,
+    ArtifactOverrideCreate,
+    ArtifactOverrideDelete,
 }
 
 impl Ms {
@@ -122,6 +144,27 @@ impl Ms {
             Ms::LabelsSet => "ms-labels-set",
             Ms::LabelsDelete => "ms-labels-delete",
             Ms::PypiAuth => "ms-pypi-auth",
+            Ms::ArtifactScanList => "ms-artifact-scans-list",
+            Ms::ArtifactScanGet => "ms-artifact-scans-get",
+            Ms::ArtifactScanCreate => "ms-artifact-scans-create",
+            Ms::ArtifactScanLookup => "ms-artifact-scans-lookup",
+            Ms::ArtifactScanUploadUrl => "ms-artifact-scans-upload-url",
+            Ms::ArtifactScanEvaluations => "ms-artifact-scans-evaluations",
+            Ms::ArtifactScanViolations => "ms-artifact-scans-violations",
+            Ms::ArtifactList => "ms-artifacts-list",
+            Ms::ArtifactGet => "ms-artifacts-get",
+            Ms::ScsgList => "ms-scsg-list",
+            Ms::ScsgGet => "ms-scsg-get",
+            Ms::ScsgCreate => "ms-scsg-create",
+            Ms::ScsgUpdate => "ms-scsg-update",
+            Ms::ScsgDelete => "ms-scsg-delete",
+            Ms::ScsgRuleInstanceList => "ms-scsg-rule-instances-list",
+            Ms::ScsgRuleInstanceGet => "ms-scsg-rule-instances-get",
+            Ms::ScsgRuleInstanceUpdate => "ms-scsg-rule-instances-update",
+            Ms::ArtifactOverrideList => "ms-artifact-overrides-list",
+            Ms::ArtifactOverrideGet => "ms-artifact-overrides-get",
+            Ms::ArtifactOverrideCreate => "ms-artifact-overrides-create",
+            Ms::ArtifactOverrideDelete => "ms-artifact-overrides-delete",
         }
     }
 
@@ -155,9 +198,104 @@ impl Ms {
         }
     }
 
+    /// Whether the route belongs to the 0.3.0 supply chain APIs.
+    pub fn is_supply_chain(self) -> bool {
+        matches!(
+            self,
+            Ms::ArtifactScanList
+                | Ms::ArtifactScanGet
+                | Ms::ArtifactScanCreate
+                | Ms::ArtifactScanLookup
+                | Ms::ArtifactScanUploadUrl
+                | Ms::ArtifactScanEvaluations
+                | Ms::ArtifactScanViolations
+                | Ms::ArtifactList
+                | Ms::ArtifactGet
+                | Ms::ScsgList
+                | Ms::ScsgGet
+                | Ms::ScsgCreate
+                | Ms::ScsgUpdate
+                | Ms::ScsgDelete
+                | Ms::ScsgRuleInstanceList
+                | Ms::ScsgRuleInstanceGet
+                | Ms::ScsgRuleInstanceUpdate
+                | Ms::ArtifactOverrideList
+                | Ms::ArtifactOverrideGet
+                | Ms::ArtifactOverrideCreate
+                | Ms::ArtifactOverrideDelete
+        )
+    }
+
     /// Classifies a request path under `/aims/mgmt/v1/` or `/aims/data/v1/`; `None` for
     /// anything else.
     pub fn classify(method: &str, path: &str) -> Option<Ms> {
+        let item = |segment: &&str| !segment.is_empty();
+        // Supply chain routes (`scm-sdk 0.3.0`) classified explicitly across methods.
+        if let Some(rest) = path.strip_prefix(DATA_PREFIX)
+            && let Some(stripped) = rest.strip_prefix('/')
+        {
+            let segs: Vec<&str> = stripped.split('/').collect();
+            match (method, segs.as_slice()) {
+                ("GET", ["artifact-scans"]) => return Some(Ms::ArtifactScanList),
+                ("POST", ["artifact-scans"]) => return Some(Ms::ArtifactScanCreate),
+                ("POST", ["artifact-scans", "lookup"]) => return Some(Ms::ArtifactScanLookup),
+                ("POST", ["artifact-scans", "upload-url"]) => {
+                    return Some(Ms::ArtifactScanUploadUrl);
+                }
+                ("GET", ["artifact-scans", id])
+                    if item(id) && *id != "lookup" && *id != "upload-url" =>
+                {
+                    return Some(Ms::ArtifactScanGet);
+                }
+                ("GET", ["artifact-scans", id, "evaluations"]) if item(id) => {
+                    return Some(Ms::ArtifactScanEvaluations);
+                }
+                ("GET", ["artifact-scans", id, "rule-violations"]) if item(id) => {
+                    return Some(Ms::ArtifactScanViolations);
+                }
+                ("GET", ["artifacts"]) => return Some(Ms::ArtifactList),
+                ("GET", ["artifacts", id]) if item(id) => return Some(Ms::ArtifactGet),
+                _ => {}
+            }
+        }
+        if let Some(rest) = path.strip_prefix(MGMT_PREFIX)
+            && let Some(stripped) = rest.strip_prefix('/')
+        {
+            let segs: Vec<&str> = stripped.split('/').collect();
+            match (method, segs.as_slice()) {
+                ("GET", ["supply-chain-security-groups"]) => return Some(Ms::ScsgList),
+                ("POST", ["supply-chain-security-groups"]) => return Some(Ms::ScsgCreate),
+                ("GET", ["supply-chain-security-groups", id]) if item(id) => {
+                    return Some(Ms::ScsgGet);
+                }
+                ("PATCH", ["supply-chain-security-groups", id]) if item(id) => {
+                    return Some(Ms::ScsgUpdate);
+                }
+                ("DELETE", ["supply-chain-security-groups", id]) if item(id) => {
+                    return Some(Ms::ScsgDelete);
+                }
+                ("GET", ["supply-chain-security-groups", id, "rule-instances"]) if item(id) => {
+                    return Some(Ms::ScsgRuleInstanceList);
+                }
+                ("PATCH", ["supply-chain-security-groups", id, "rule-instances"]) if item(id) => {
+                    return Some(Ms::ScsgRuleInstanceUpdate);
+                }
+                ("GET", ["supply-chain-security-groups", id, "rule-instances", inst])
+                    if item(id) && item(inst) =>
+                {
+                    return Some(Ms::ScsgRuleInstanceGet);
+                }
+                ("GET", ["artifact-overrides"]) => return Some(Ms::ArtifactOverrideList),
+                ("POST", ["artifact-overrides"]) => return Some(Ms::ArtifactOverrideCreate),
+                ("GET", ["artifact-overrides", id]) if item(id) => {
+                    return Some(Ms::ArtifactOverrideGet);
+                }
+                ("DELETE", ["artifact-overrides", id]) if item(id) => {
+                    return Some(Ms::ArtifactOverrideDelete);
+                }
+                _ => {}
+            }
+        }
         if method != "GET" {
             if !matches!(method, "POST" | "PUT" | "DELETE") {
                 return None;
@@ -359,6 +497,9 @@ pub(crate) fn answer(data: &mut ModelSecData, route: Ms, request: &RecordedReque
     let parts = segments(&request.path);
     // `/aims/<plane>/v1/<a>/<b>/…`: parts[0] is empty.
     let part = |index: usize| parts.get(index + 4).map(String::as_str).unwrap_or_default();
+    if route.is_supply_chain() {
+        return supply_chain_answer(route, request, tsg, &part);
+    }
     if route.is_write() {
         return super::modelsec_writes::answer(data, route, request, &|index| {
             part(index).to_owned()
@@ -516,17 +657,8 @@ pub(crate) fn answer(data: &mut ModelSecData, route: Ms, request: &RecordedReque
             with_field(&data.files, "model_version_uuid", part(1)),
             50,
         ),
-        // Answered by `modelsec_writes::answer` above.
-        Ms::GroupCreate
-        | Ms::GroupUpdate
-        | Ms::GroupDelete
-        | Ms::RuleInstanceUpdate
-        | Ms::ScanCreate
-        | Ms::LabelsAdd
-        | Ms::LabelsSet
-        | Ms::LabelsDelete
-        // Answered above.
-        | Ms::PypiAuth => Planned::empty_json(404),
+        // Writes, pypi-auth, and supply-chain routes are answered above.
+        _ => Planned::empty_json(404),
     }
 }
 
@@ -564,6 +696,231 @@ fn page(
     body.insert("pagination".to_owned(), pagination);
     body.insert(key.to_owned(), Value::Array(shown));
     Planned::json(200, &Value::Object(body))
+}
+
+/// Synthetic responses for all 21 Model Security supply chain routes (`scm-sdk 0.3.0`).
+fn supply_chain_answer<'a>(
+    route: Ms,
+    request: &RecordedRequest,
+    tsg: &str,
+    part: &dyn Fn(usize) -> &'a str,
+) -> Planned {
+    const FP: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let id = fx::uuid(701);
+    let inst_id = fx::uuid(702);
+    let rule_id = fx::uuid(703);
+    let scan = |scan_id: &str| {
+        json!({
+            "uuid": scan_id,
+            "name": "skill-scan-1",
+            "artifact_type": "SKILL",
+            "artifact_uuid": id,
+            "artifact_version_uuid": id,
+            "channel": "UI",
+            "source_type": "LOCAL",
+            "status": "CLASSIFYING",
+            "eval_outcome": "PENDING",
+            "fingerprint": FP,
+            "scsg_uuid": id,
+            "scsg_name": "default-scsg",
+            "tsg_id": tsg,
+            "created_at": "2026-12-12T00:00:00Z",
+            "updated_at": "2026-12-12T00:00:00Z",
+        })
+    };
+    let artifact = |art_id: &str| {
+        json!({
+            "uuid": art_id,
+            "name": "helper-skill",
+            "tsg_id": tsg,
+            "latest_version_outcome": "ALLOWED",
+            "latest_version_fingerprint": FP,
+            "latest_version_channels": ["UI"],
+            "latest_version_source_types": ["LOCAL"],
+            "created_at": "2026-12-12T00:00:00Z",
+            "updated_at": "2026-12-12T00:00:00Z",
+        })
+    };
+    let scsg = |group_id: &str, name: &str, desc: &str| {
+        json!({
+            "uuid": group_id,
+            "name": name,
+            "description": desc,
+            "is_tombstone": false,
+            "state": "PENDING",
+            "tsg_id": tsg,
+            "version": 1,
+            "created_at": "2026-12-12T00:00:00Z",
+            "updated_at": "2026-12-12T00:00:00Z",
+        })
+    };
+    let scsg_inst = |group_id: &str, instance_id: &str| {
+        json!({
+            "uuid": instance_id,
+            "security_group_uuid": group_id,
+            "security_rule_uuid": rule_id,
+            "artifact_type": "MODEL",
+            "state": "BLOCKING",
+            "field_values": {},
+            "tsg_id": tsg,
+            "created_by": id,
+            "updated_by": id,
+            "created_at": "2026-12-12T00:00:00Z",
+            "updated_at": "2026-12-12T00:00:00Z",
+        })
+    };
+    let override_row = |ov_id: &str| {
+        json!({
+            "uuid": ov_id,
+            "artifact_name": "helper-skill",
+            "artifact_type": "SKILL",
+            "decision": "ALLOW",
+            "fingerprint": FP,
+            "trusted_by": "secops@example.test",
+            "reason": "Verified internally",
+            "original_scan_uuid": id,
+            "created_by": id,
+            "tsg_id": tsg,
+            "version": 1,
+            "created_at": "2026-12-12T00:00:00Z",
+            "updated_at": "2026-12-12T00:00:00Z",
+        })
+    };
+    let body = request.body_json().unwrap_or(Value::Null);
+    match route {
+        Ms::ArtifactScanList => Planned::json(
+            200,
+            &json!({"scans": [scan(&id)], "count_capped": false, "pagination": {"total_items": 1}}),
+        ),
+        Ms::ArtifactScanGet => Planned::json(200, &scan(part(1))),
+        Ms::ArtifactScanCreate | Ms::ArtifactScanLookup => Planned::json(201, &scan(&id)),
+        Ms::ArtifactScanUploadUrl => Planned::json(
+            200,
+            &json!({
+                "scan_uuid": id,
+                "upload_url": "https://uploads.example.test/signed-slot",
+                "upload_expires_at": "2026-12-12T01:00:00Z",
+                "upload_headers": {"x-amz-checksum-crc32c": "AAAAAA=="},
+            }),
+        ),
+        Ms::ArtifactScanEvaluations => Planned::json(
+            200,
+            &json!({
+                "evaluations": [{
+                    "uuid": inst_id,
+                    "scan_uuid": part(1),
+                    "rule_instance_uuid": inst_id,
+                    "rule_name": "skill-integrity",
+                    "rule_description": "Verify skill integrity",
+                    "rule_instance_state": "BLOCKING",
+                    "rule_origin": "PANW_MANAGED",
+                    "analysis_type": "static",
+                    "result": "PASSED",
+                    "violation_count": 0,
+                    "tsg_id": tsg,
+                    "created_at": "2026-12-12T00:00:00Z",
+                    "updated_at": "2026-12-12T00:00:00Z",
+                }],
+                "pagination": {"total_items": 1},
+            }),
+        ),
+        Ms::ArtifactScanViolations => Planned::json(
+            200,
+            &json!({
+                "violations": [{
+                    "uuid": inst_id,
+                    "description": "Unverified dependency",
+                    "file": "skill.yaml",
+                    "rule_instance_uuid": inst_id,
+                    "rule_name": "skill-integrity",
+                    "rule_description": "Verify skill integrity",
+                    "rule_instance_state": "BLOCKING",
+                    "rule_origin": "PANW_MANAGED",
+                    "threat": "PAIT-ARV-100",
+                    "threat_description": "Supply chain tamper risk",
+                    "tsg_id": tsg,
+                    "created_at": "2026-12-12T00:00:00Z",
+                    "updated_at": "2026-12-12T00:00:00Z",
+                }],
+                "pagination": {"total_items": 1},
+            }),
+        ),
+        Ms::ArtifactList => Planned::json(
+            200,
+            &json!({"artifacts": [artifact(&id)], "count_capped": false, "pagination": {"total_items": 1}}),
+        ),
+        Ms::ArtifactGet => Planned::json(200, &artifact(part(1))),
+        Ms::ScsgList => Planned::json(
+            200,
+            &json!({
+                "supply_chain_security_groups": [{
+                    "uuid": id,
+                    "name": "prod-scsg",
+                    "description": "Production supply chain group",
+                    "artifact_sg_count": 2,
+                    "enabled_model_rule_count": 5,
+                    "enabled_skill_rule_count": 3,
+                    "total_model_rule_count": 10,
+                    "total_skill_rule_count": 6,
+                    "is_tombstone": false,
+                    "model_source_types": ["LOCAL"],
+                    "state": "PENDING",
+                    "tsg_id": tsg,
+                    "version": 1,
+                    "created_at": "2026-12-12T00:00:00Z",
+                    "updated_at": "2026-12-12T00:00:00Z",
+                }],
+                "pagination": {"total_items": 1},
+            }),
+        ),
+        Ms::ScsgGet => Planned::json(
+            200,
+            &scsg(part(1), "prod-scsg", "Production supply chain group"),
+        ),
+        Ms::ScsgCreate => {
+            let name = body
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("created-scsg");
+            let desc = body
+                .get("description")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            Planned::json(201, &scsg(&id, name, desc))
+        }
+        Ms::ScsgUpdate => {
+            let name = body
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("updated-scsg");
+            let desc = body
+                .get("description")
+                .and_then(Value::as_str)
+                .unwrap_or("updated");
+            Planned::json(200, &scsg(part(1), name, desc))
+        }
+        Ms::ScsgDelete => Planned::status(204),
+        Ms::ScsgRuleInstanceList => Planned::json(
+            200,
+            &json!({
+                "rule_instances": [scsg_inst(part(1), &inst_id)],
+                "pagination": {"total_items": 1},
+            }),
+        ),
+        Ms::ScsgRuleInstanceGet => Planned::json(200, &scsg_inst(part(1), part(3))),
+        Ms::ScsgRuleInstanceUpdate => Planned::json(
+            200,
+            &json!({"rule_instances": [scsg_inst(part(1), &inst_id)]}),
+        ),
+        Ms::ArtifactOverrideList => Planned::json(
+            200,
+            &json!({"artifact_overrides": [override_row(&id)], "pagination": {"total_items": 1}}),
+        ),
+        Ms::ArtifactOverrideGet => Planned::json(200, &override_row(part(1))),
+        Ms::ArtifactOverrideCreate => Planned::json(201, &override_row(&id)),
+        Ms::ArtifactOverrideDelete => Planned::status(204),
+        _ => not_found("resource"),
+    }
 }
 
 /// The current UTC time as `YYYY-MM-DDTHH:MM:SSZ`.

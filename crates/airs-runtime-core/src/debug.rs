@@ -191,6 +191,65 @@ impl DebugLog {
         }
     }
 
+    /// Record a value-free SDK [`scm::error::ValidationDiagnostic`] when `--debug` is active.
+    pub fn validation_diagnostic(
+        &self,
+        operation: Option<&str>,
+        diagnostic: &scm::error::ValidationDiagnostic,
+    ) {
+        let mut fields = vec![
+            (
+                "event".into(),
+                OValue::String("validation_diagnostic".into()),
+            ),
+            ("version".into(), OValue::Number(1.into())),
+            (
+                "stage".into(),
+                OValue::String(diagnostic.stage().as_str().into()),
+            ),
+            (
+                "path".into(),
+                OValue::String(crate::error::diagnostic_path(diagnostic)),
+            ),
+        ];
+        if let Some(op) = operation {
+            fields.push(("operation".into(), OValue::String(op.to_owned())));
+        }
+        if let Some(schema) = diagnostic.schema() {
+            fields.push(("schema".into(), OValue::String(schema.to_owned())));
+        }
+        if let Some(reason) = diagnostic.reason() {
+            fields.push(("reason".into(), OValue::String(reason.as_str().into())));
+        }
+        if let Some(expected) = diagnostic.expected() {
+            fields.push(("expected".into(), OValue::String(expected.as_str().into())));
+        }
+        if let Some(received) = diagnostic.received() {
+            fields.push(("received".into(), OValue::String(received.as_str().into())));
+        }
+        if diagnostic.truncated() {
+            fields.push(("truncated".into(), OValue::Bool(true)));
+        }
+        let record = OValue::Object(fields);
+        let fallback = OValue::Object(vec![
+            (
+                "event".into(),
+                OValue::String("validation_diagnostic".into()),
+            ),
+            ("version".into(), OValue::Number(1.into())),
+            ("redactionFallback".into(), OValue::Bool(true)),
+        ]);
+        let generic_fallback =
+            OValue::Object(vec![("redactionFallback".into(), OValue::Bool(true))]);
+        for candidate in [record, fallback, generic_fallback] {
+            let text = line(&candidate);
+            if !self.inner.secrets.appears_in_ignoring_case(&text) {
+                self.write_line(&text);
+                return;
+            }
+        }
+    }
+
     /// Start recording one attempt (at entry to `Transport::send`).
     pub fn begin(
         &self,

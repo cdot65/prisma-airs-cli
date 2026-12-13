@@ -8,12 +8,13 @@ use super::gateway::GwPlan;
 use super::write_common::{self as wc};
 use crate::cli::{
     GatewayCommand, GwAdminGuardrailsCommand, GwAdminMcpServersCommand, GwApiKeysCommand,
-    GwAuthSettingsCommand, GwConfigsCommand, GwDeploymentsCommand, GwGuardrailsCommand,
-    GwIntegrationCreateArgs, GwIntegrationModelsCommand, GwIntegrationSharedArgs,
-    GwIntegrationWorkspacesCommand, GwIntegrationsCommand, GwKeyCreateArgs,
-    GwMcpCapabilitiesCommand, GwMcpCommand, GwMcpIntegrationsCommand, GwMcpWorkspacesCommand,
-    GwOrganisationArgs, GwOrganisationSelfCommand, GwOrganisationsCommand, GwPluginsCommand,
-    GwProvidersCommand, GwSecretArgs, GwServiceKeysCommand, GwStructuredArgs, GwUserKeysCommand,
+    GwAuthSettingsCommand, GwConfigsCommand, GwDeploymentsCommand, GwEgressAllowlistCommand,
+    GwGuardrailsCommand, GwIntegrationCreateArgs, GwIntegrationModelsCommand,
+    GwIntegrationSharedArgs, GwIntegrationWorkspacesCommand, GwIntegrationsCommand,
+    GwKeyCreateArgs, GwMcpCapabilitiesCommand, GwMcpCommand, GwMcpIntegrationsCommand,
+    GwMcpWorkspacesCommand, GwOrganisationArgs, GwOrganisationSelfCommand, GwOrganisationsCommand,
+    GwPluginsCommand, GwProvidersCommand, GwSecretArgs, GwServiceKeysCommand, GwStructuredArgs,
+    GwUserKeysCommand,
 };
 use crate::error::CliError;
 use crate::gateway;
@@ -59,6 +60,8 @@ pub struct WritePlan {
     pub warnings: Vec<String>,
     /// A create's `--workspace` (its unknown-outcome hint).
     pub workspace: Option<String>,
+    /// Optional control-plane `--workspace <uuid>` query scope (`with_workspace`).
+    pub workspace_scope: Option<String>,
     pub format: Option<Format>,
 }
 
@@ -76,6 +79,7 @@ impl WritePlan {
             dry_run: false,
             warnings: Vec::new(),
             workspace: None,
+            workspace_scope: None,
             format,
         }
     }
@@ -272,12 +276,18 @@ fn integration_shared(
         plan.warnings.push(inline_warning("--header"));
         Some(body::string_map("--header", &args.header)?)
     };
+    let tags = if args.tag.is_empty() {
+        None
+    } else {
+        Some(body::tags_map("--tag", &args.tag)?)
+    };
     Ok(vec![
         ("configurations", configurations),
         ("description", text(args.description.as_ref())),
         ("key", text(args.key.as_ref())),
         ("name", text(args.name.as_ref())),
         ("secret_mappings", secret_mappings),
+        ("tags", tags),
         ("configurations.provider_auth_type", auth_type),
         ("configurations.custom_host", host),
         ("configurations.custom_headers", headers),
@@ -301,6 +311,7 @@ fn plan_write(
         G::Providers(group) => plan_providers(group.command.as_ref()?, format),
         G::ApiKeys(group) => plan_api_keys(group.command.as_ref()?, format),
         G::Deployments(group) => plan_deployments(group.command.as_ref()?, format),
+        G::EgressAllowlist(group) => plan_egress_allowlist(group.command.as_ref()?, format),
         G::Integrations(group) => plan_integrations(group.command.as_ref()?, format),
         G::Mcp(group) => plan_mcp(group.command.as_ref()?, format),
         G::Organisations(group) => plan_organisations(group.command.as_ref()?, format),
@@ -338,6 +349,7 @@ fn plan_configs(
                 opt_uuid("workspaceId", args.workspace.as_ref())?,
             );
             plan.workspace = args.workspace.clone();
+            plan.workspace_scope = args.workspace.clone();
             plan.input = input;
             Ok(plan)
         })(),
@@ -347,11 +359,21 @@ fn plan_configs(
             input.text("name", args.name.as_ref());
             input.text("workspace_id", args.workspace.as_ref());
             input.text("status", args.status.as_ref());
+            plan.workspace_scope = args.workspace.clone();
             plan.input = input;
             Ok(plan)
         })(),
-        GwConfigsCommand::Delete(args) => uuid("configId", &args.id)
-            .and_then(|id| removal(format, Write::ConfigDelete(id), args.force)),
+        GwConfigsCommand::Delete(args) => (|| {
+            let id = uuid("configId", &args.id)?;
+            let scope = args
+                .workspace
+                .as_deref()
+                .map(|ws| uuid("workspaceId", ws))
+                .transpose()?;
+            let mut plan = removal(format, Write::ConfigDelete(id), args.force)?;
+            plan.workspace_scope = scope;
+            Ok(plan)
+        })(),
         _ => return None,
     })
 }
@@ -373,6 +395,7 @@ fn plan_guardrails(
                 opt_uuid("workspaceId", args.workspace.as_ref())?,
             );
             plan.workspace = args.workspace.clone();
+            plan.workspace_scope = args.workspace.clone();
             plan.input = input;
             Ok(plan)
         })(),
@@ -381,6 +404,11 @@ fn plan_guardrails(
                 Write::GuardrailUpdate(uuid("guardrailId", &args.id)?),
                 format,
             );
+            plan.workspace_scope = args
+                .workspace
+                .as_deref()
+                .map(|ws| uuid("workspaceId", ws))
+                .transpose()?;
             let mut input = structured(&args.input)?;
             input.named("actions", json_flag("--actions", args.actions.as_ref())?);
             input.named("checks", json_flag("--checks", args.checks.as_ref())?);
@@ -388,8 +416,17 @@ fn plan_guardrails(
             plan.input = input;
             Ok(plan)
         })(),
-        GwGuardrailsCommand::Delete(args) => uuid("guardrailId", &args.id)
-            .and_then(|id| removal(format, Write::GuardrailDelete(id), args.force)),
+        GwGuardrailsCommand::Delete(args) => (|| {
+            let id = uuid("guardrailId", &args.id)?;
+            let scope = args
+                .workspace
+                .as_deref()
+                .map(|ws| uuid("workspaceId", ws))
+                .transpose()?;
+            let mut plan = removal(format, Write::GuardrailDelete(id), args.force)?;
+            plan.workspace_scope = scope;
+            Ok(plan)
+        })(),
         _ => return None,
     })
 }
@@ -431,6 +468,7 @@ fn plan_providers(
                 opt_uuid("workspaceId", args.workspace.as_ref())?,
             );
             plan.workspace = args.workspace.clone();
+            plan.workspace_scope = args.workspace.clone();
             plan.input = input;
             Ok(plan)
         })(),
@@ -438,6 +476,11 @@ fn plan_providers(
             let mut plan =
                 WritePlan::new(Write::ProviderUpdate(uuid("providerId", &args.id)?), format);
             plan.force = args.force;
+            plan.workspace_scope = args
+                .workspace
+                .as_deref()
+                .map(|ws| uuid("workspaceId", ws))
+                .transpose()?;
             let mut input = structured(&args.input)?;
             input.named(
                 "expires_at",
@@ -460,8 +503,17 @@ fn plan_providers(
             plan.input = input;
             Ok(plan)
         })(),
-        GwProvidersCommand::Delete(args) => uuid("providerId", &args.id)
-            .and_then(|id| removal(format, Write::ProviderDelete(id), args.force)),
+        GwProvidersCommand::Delete(args) => (|| {
+            let id = uuid("providerId", &args.id)?;
+            let scope = args
+                .workspace
+                .as_deref()
+                .map(|ws| uuid("workspaceId", ws))
+                .transpose()?;
+            let mut plan = removal(format, Write::ProviderDelete(id), args.force)?;
+            plan.workspace_scope = scope;
+            Ok(plan)
+        })(),
         _ => return None,
     })
 }
@@ -632,6 +684,44 @@ fn plan_deployments(
     })
 }
 
+/// `egress-allowlist create|update|delete` (scm-sdk 0.3.0).
+fn plan_egress_allowlist(
+    command: &GwEgressAllowlistCommand,
+    format: Option<Format>,
+) -> Option<Result<WritePlan, CliError>> {
+    Some(match command {
+        GwEgressAllowlistCommand::Create(args) => (|| {
+            let mut plan = WritePlan::new(Write::EgressAllowlistCreate, format);
+            let mut input = structured(&args.input)?;
+            input.text("domain", args.domain.as_ref());
+            input.text("description", args.description.as_ref());
+            plan.input = input;
+            Ok(plan)
+        })(),
+        GwEgressAllowlistCommand::Update(args) => (|| {
+            if args.clear_description && args.description.is_some() {
+                return Err(CliError::usage(
+                    "Use --description or --clear-description, not both",
+                ));
+            }
+            let id = uuid("egressAllowlistId", &args.id)?;
+            let mut plan = WritePlan::new(Write::EgressAllowlistUpdate(id), format);
+            let mut input = structured(&args.input)?;
+            input.text("domain", args.domain.as_ref());
+            if args.clear_description {
+                input.named("description", Some(Value::Null));
+            } else {
+                input.text("description", args.description.as_ref());
+            }
+            plan.input = input;
+            Ok(plan)
+        })(),
+        GwEgressAllowlistCommand::Delete(args) => uuid("egressAllowlistId", &args.id)
+            .and_then(|id| removal(format, Write::EgressAllowlistDelete(id), args.force)),
+        _ => return None,
+    })
+}
+
 /// `integrations create` (§19.12): `--ai-provider` (a UUID lowercased now, a slug resolved
 /// after the token, G38) or `--ai-provider-id`, the shared flags, the organisation.
 fn integration_create(
@@ -680,6 +770,9 @@ fn plan_integrations(
     Some(match command {
         GwIntegrationsCommand::Create(args) => integration_create(args, format),
         GwIntegrationsCommand::Update(args) => (|| {
+            if args.clear_tags && !args.shared.tag.is_empty() {
+                return Err(CliError::usage("Use --tag or --clear-tags, not both"));
+            }
             let id = uuid("integrationId", &args.id)?;
             let mut plan = WritePlan::new(Write::IntegrationUpdate(id), format);
             plan.force = args.force;
@@ -687,6 +780,9 @@ fn plan_integrations(
             let mut input = structured(&args.input)?;
             for (path, value) in shared {
                 input.named(path, value);
+            }
+            if args.clear_tags {
+                input.named("tags", Some(Value::Null));
             }
             plan.input = input;
             Ok(plan)
@@ -784,12 +880,18 @@ fn plan_mcp(command: &GwMcpCommand, format: Option<Format>) -> Option<Result<Wri
                     json_flag("--secret-mappings", args.secret_mappings.as_ref())?,
                 );
                 input.text("slug", args.slug.as_ref());
+                if !args.tag.is_empty() {
+                    input.named("tags", Some(body::tags_map("--tag", &args.tag)?));
+                }
                 input.text("transport", args.transport.as_ref());
                 input.text("url", args.url.as_ref());
                 plan.input = input;
                 Ok(plan)
             })(),
             GwMcpIntegrationsCommand::Update(args) => (|| {
+                if args.clear_tags && !args.tag.is_empty() {
+                    return Err(CliError::usage("Use --tag or --clear-tags, not both"));
+                }
                 let id = uuid("mcpIntegrationId", &args.id)?;
                 let mut plan = WritePlan::new(Write::McpUpdate(id), format);
                 plan.force = args.force;
@@ -805,6 +907,11 @@ fn plan_mcp(command: &GwMcpCommand, format: Option<Format>) -> Option<Result<Wri
                     "secret_mappings",
                     json_flag("--secret-mappings", args.secret_mappings.as_ref())?,
                 );
+                if args.clear_tags {
+                    input.named("tags", Some(Value::Null));
+                } else if !args.tag.is_empty() {
+                    input.named("tags", Some(body::tags_map("--tag", &args.tag)?));
+                }
                 input.text("transport", args.transport.as_ref());
                 input.text("url", args.url.as_ref());
                 plan.input = input;

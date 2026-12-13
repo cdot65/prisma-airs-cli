@@ -1155,6 +1155,7 @@ mod tests {
             service_code: None,
             request_id: None,
             remote_outcome: RemoteOutcome::Rejected,
+            diagnostic: None,
         }
     }
 

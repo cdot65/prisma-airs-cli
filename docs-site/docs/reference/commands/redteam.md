@@ -35,6 +35,7 @@ Commands:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -54,6 +55,7 @@ Arguments:
 Options:
       --force            Skip confirmation prompt
       --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -78,6 +80,7 @@ Commands:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -94,6 +97,7 @@ Usage: airs redteam adapter create [OPTIONS] --name <name> --prompt <text>
 Options:
       --name <name>            Adapter name
       --output <format>        Output format: pretty, table, json
+      --workspace <id>         Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --prompt <text>          Sample prompt used to exercise the adapter during validation (not stored)
       --quiet                  Suppress status and decorative output (data and errors still print)
       --debug                  Write redacted API diagnostics to a private JSONL file
@@ -126,6 +130,7 @@ Arguments:
 Options:
       --force            Skip confirmation prompt
       --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -144,6 +149,7 @@ Arguments:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -160,6 +166,7 @@ Usage: airs redteam adapter list [OPTIONS]
 Options:
       --limit <n>        Max results
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --offset <n>       Starting offset
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
@@ -183,6 +190,7 @@ Arguments:
 Options:
       --output <format>        Output format: pretty, table, json
       --prompt <text>          Sample validation prompt — required on every update because upstream never stores it
+      --workspace <id>         Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --name <name>            New adapter name
       --quiet                  Suppress status and decorative output (data and errors still print)
       --debug                  Write redacted API diagnostics to a private JSONL file
@@ -210,6 +218,7 @@ Usage: airs redteam adapter validate [OPTIONS] --channel <uuid> --prompt <text>
 Options:
       --channel <uuid>         Network broker channel UUID (must be ONLINE)
       --output <format>        Output format: pretty, table, json
+      --workspace <id>         Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --prompt <text>          Sample prompt to send through the adapter
       --quiet                  Suppress status and decorative output (data and errors still print)
       --debug                  Write redacted API diagnostics to a private JSONL file
@@ -235,6 +244,7 @@ Usage: airs redteam categories [OPTIONS]
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -256,6 +266,7 @@ Commands:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -275,6 +286,7 @@ Arguments:
 Options:
       --config <path>    JSON file with device request
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -294,6 +306,7 @@ Arguments:
 Options:
       --output <format>        Output format: pretty, table, json
       --serial-numbers <list>  Comma-separated serial numbers
+      --workspace <id>         Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --force                  Skip confirmation prompt
       --quiet                  Suppress status and decorative output (data and errors still print)
       --debug                  Write redacted API diagnostics to a private JSONL file
@@ -314,6 +327,7 @@ Arguments:
 Options:
       --config <path>    JSON file with device request
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -335,6 +349,7 @@ Commands:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -351,6 +366,7 @@ Usage: airs redteam eula accept [OPTIONS]
 Options:
       --force            Skip confirmation prompt
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -366,6 +382,7 @@ Usage: airs redteam eula content [OPTIONS]
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -381,6 +398,7 @@ Usage: airs redteam eula status [OPTIONS]
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -403,6 +421,7 @@ Commands:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -419,6 +438,7 @@ Usage: airs redteam instances create [OPTIONS] --tsg-id <id> --tenant-id <id> --
 Options:
       --output <format>  Output format: pretty, table, json
       --tsg-id <id>      TSG ID
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --tenant-id <id>   Tenant ID
       --app-id <id>      App ID
@@ -441,6 +461,7 @@ Arguments:
 Options:
       --force            Skip confirmation prompt
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -459,6 +480,7 @@ Arguments:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -478,6 +500,7 @@ Arguments:
 Options:
       --output <format>  Output format: pretty, table, json
       --tsg-id <id>      TSG ID
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --app-id <id>      App ID
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
@@ -496,6 +519,7 @@ Usage: airs redteam languages [OPTIONS]
 Options:
       --management       Query the management-plane endpoint instead of the data plane
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -512,6 +536,7 @@ Usage: airs redteam list [OPTIONS]
 Options:
       --output <format>  Output format: pretty, table, json
       --status <status>  Filter by status (QUEUED, RUNNING, COMPLETED, FAILED, ABORTED)
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --type <type>      Filter by job type (STATIC, DYNAMIC, CUSTOM)
       --debug            Write redacted API diagnostics to a private JSONL file
@@ -538,6 +563,7 @@ Commands:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -560,6 +586,7 @@ Commands:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -576,6 +603,7 @@ Usage: airs redteam network-broker channels create [OPTIONS] --name <name>
 Options:
       --name <name>         Channel name
       --output <format>     Output format: pretty, table, json
+      --workspace <id>      Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --description <text>  Channel description
       --quiet               Suppress status and decorative output (data and errors still print)
       --debug               Write redacted API diagnostics to a private JSONL file
@@ -595,6 +623,7 @@ Arguments:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -611,6 +640,7 @@ Usage: airs redteam network-broker channels list [OPTIONS]
 Options:
       --limit <n>           Max results
       --output <format>     Output format: pretty, table, json
+      --workspace <id>      Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --offset <n>          Starting offset
       --quiet               Suppress status and decorative output (data and errors still print)
       --debug               Write redacted API diagnostics to a private JSONL file
@@ -635,6 +665,7 @@ Arguments:
 Options:
       --name <name>         New channel name
       --output <format>     Output format: pretty, table, json
+      --workspace <id>      Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --description <text>  New channel description
       --quiet               Suppress status and decorative output (data and errors still print)
       --debug               Write redacted API diagnostics to a private JSONL file
@@ -651,6 +682,7 @@ Usage: airs redteam network-broker stats [OPTIONS]
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -676,6 +708,7 @@ Commands:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -695,6 +728,7 @@ Arguments:
 Options:
       --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
       --unarchive        Unarchive instead
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -711,6 +745,7 @@ Usage: airs redteam prompt-sets create [OPTIONS] --name <name>
 Options:
       --name <name>         Prompt set name
       --output <format>     Output format: pretty, table, json
+      --workspace <id>      Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --description <desc>  Prompt set description
       --quiet               Suppress status and decorative output (data and errors still print)
       --debug               Write redacted API diagnostics to a private JSONL file
@@ -731,6 +766,7 @@ Arguments:
 Options:
       --output <format>     Ignored by this command (it prints a CSV file); must still be one of pretty, table, json
       --output-file <path>  Output file path; - for stdout; never overwrite
+      --workspace <id>      Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet               Suppress status and decorative output (data and errors still print)
       --debug               Write redacted API diagnostics to a private JSONL file
       --tenant <name>       Use this registered tenant for one invocation without changing the selection
@@ -749,6 +785,7 @@ Arguments:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -765,6 +802,7 @@ Usage: airs redteam prompt-sets list [OPTIONS]
 Options:
       --limit <n>        Max results (client-side)
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --offset <n>       Starting offset (client-side)
       --quiet            Suppress status and decorative output (data and errors still print)
       --all              Walk all pages
@@ -787,6 +825,7 @@ Arguments:
 Options:
       --name <name>         New name
       --output <format>     Output format: pretty, table, json
+      --workspace <id>      Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --description <desc>  New description
       --quiet               Suppress status and decorative output (data and errors still print)
       --debug               Write redacted API diagnostics to a private JSONL file
@@ -807,6 +846,7 @@ Arguments:
 
 Options:
       --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -830,6 +870,7 @@ Commands:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -849,6 +890,7 @@ Arguments:
 Options:
       --output <format>  Output format: pretty, table, json
       --prompt <text>    Prompt text
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --goal <text>      Prompt goal
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
@@ -870,6 +912,7 @@ Arguments:
 Options:
       --force            Skip confirmation prompt
       --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -889,6 +932,7 @@ Arguments:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -908,6 +952,7 @@ Arguments:
 Options:
       --limit <n>        Max results (default: "50")
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --offset <n>       Item offset (default: 0)
       --quiet            Suppress status and decorative output (data and errors still print)
       --all              Walk all pages
@@ -931,6 +976,7 @@ Arguments:
 Options:
       --output <format>  Output format: pretty, table, json
       --prompt <text>    New prompt text
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --goal <text>      New goal
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
@@ -954,6 +1000,7 @@ Commands:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -970,6 +1017,7 @@ Usage: airs redteam properties add-value [OPTIONS] --name <name> --value <value>
 Options:
       --name <name>      Property name
       --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --value <value>    Property value
       --debug            Write redacted API diagnostics to a private JSONL file
@@ -987,6 +1035,7 @@ Usage: airs redteam properties create [OPTIONS] --name <name>
 Options:
       --name <name>      Property name
       --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -1003,6 +1052,7 @@ Usage: airs redteam properties list [OPTIONS]
 Options:
       --limit <n>        Max results (client-side)
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --offset <n>       Starting offset (client-side)
       --quiet            Suppress status and decorative output (data and errors still print)
       --all              Walk all pages
@@ -1024,6 +1074,7 @@ Arguments:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -1039,6 +1090,7 @@ Usage: airs redteam registry-credentials [OPTIONS]
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -1058,6 +1110,7 @@ Arguments:
 Options:
       --attacks             Individual scan only: include attack list (default: false)
       --output <format>     Output format of a scan job report: pretty, table, json; the environment report is written as HTML (omit --output)
+      --workspace <id>      Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet               Suppress status and decorative output (data and errors still print)
       --severity <level>    Individual scan only: filter attacks by severity
       --debug               Write redacted API diagnostics to a private JSONL file
@@ -1085,6 +1138,7 @@ Usage: airs redteam scan [OPTIONS] --target <uuid> --name <name>
 Options:
       --output <format>         Output format: pretty, table, json
       --target <uuid>           Target UUID
+      --workspace <id>          Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --name <name>             Scan name
       --quiet                   Suppress status and decorative output (data and errors still print)
       --debug                   Write redacted API diagnostics to a private JSONL file
@@ -1117,6 +1171,7 @@ Arguments:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -1150,6 +1205,7 @@ Commands:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -1166,6 +1222,7 @@ Usage: airs redteam targets backup [OPTIONS]
 Options:
       --output <format>       Output format: pretty, table, json
       --output-dir <path>     Existing directory for the backup file (default: the current directory)
+      --workspace <id>        Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --name <targetName>     Back up the targets with this name
       --quiet                 Suppress status and decorative output (data and errors still print)
       --debug                 Write redacted API diagnostics to a private JSONL file
@@ -1188,6 +1245,7 @@ Usage: airs redteam targets create [OPTIONS] --config <path>
 Options:
       --config <path>    JSON file with target configuration
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --validate         Validate target connection before saving
       --debug            Write redacted API diagnostics to a private JSONL file
@@ -1208,6 +1266,7 @@ Arguments:
 Options:
       --force            Skip confirmation prompt
       --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -1227,6 +1286,7 @@ Arguments:
 Options:
       --limit <n>        Max results
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --offset <n>       Not supported by the red team API (refused; use --limit)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
@@ -1250,6 +1310,7 @@ Arguments:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -1269,6 +1330,7 @@ Arguments:
 Options:
       --output <format>     Output format: pretty, table, json
       --output-file <file>  Output file path; never overwrite
+      --workspace <id>      Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet               Suppress status and decorative output (data and errors still print)
       --debug               Write redacted API diagnostics to a private JSONL file
       --tenant <name>       Use this registered tenant for one invocation without changing the selection
@@ -1285,6 +1347,7 @@ Usage: airs redteam targets list [OPTIONS]
 Options:
       --limit <n>        Max results (client-side)
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --offset <n>       Starting offset (client-side)
       --quiet            Suppress status and decorative output (data and errors still print)
       --all              Walk all pages
@@ -1308,6 +1371,7 @@ Usage: airs redteam targets metadata [OPTIONS]
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -1324,6 +1388,7 @@ Usage: airs redteam targets probe [OPTIONS] --config <path>
 Options:
       --config <path>    JSON file with connection params
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -1342,6 +1407,7 @@ Arguments:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -1358,6 +1424,7 @@ Usage: airs redteam targets restore [OPTIONS]
 Options:
       --file <path>         Backup file to restore
       --output <format>     Output format: pretty, table, json
+      --workspace <id>      Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --overwrite           Update existing targets with same name (default: skip)
       --quiet               Suppress status and decorative output (data and errors still print)
       --debug               Write redacted API diagnostics to a private JSONL file
@@ -1382,6 +1449,7 @@ Usage: airs redteam targets templates [OPTIONS]
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -1401,6 +1469,7 @@ Arguments:
 Options:
       --config <path>    JSON file with target updates
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --validate         Validate target connection before saving
       --debug            Write redacted API diagnostics to a private JSONL file
@@ -1421,6 +1490,7 @@ Arguments:
 Options:
       --config <path>    JSON file with profile updates
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -1437,6 +1507,7 @@ Usage: airs redteam targets validate-auth [OPTIONS] --auth-type <type> --config 
 Options:
       --auth-type <type>  Auth type: HEADERS, BASIC_AUTH, OAUTH2
       --output <format>   Output format: pretty, table, json
+      --workspace <id>    Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
       --config <path>     JSON file with auth_config
       --quiet             Suppress status and decorative output (data and errors still print)
       --debug             Write redacted API diagnostics to a private JSONL file

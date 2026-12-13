@@ -27,8 +27,8 @@ use crate::sandbox::{is_loopback_url, replace_surrogate_escapes};
 /// A TOML syntax error: the bytes provisioned for a file one CLI must reject.
 pub const INVALID_TOML: &str = "invalid = [\n";
 
-/// The 27 airs-cli-rs keys in schema order (DESIGN §3.3).
-pub const RUST_KEYS: [&str; 27] = [
+/// The 28 airs-cli-rs keys in schema order (DESIGN §3.3 + `workspaceServiceEndpoint`).
+pub const RUST_KEYS: [&str; 28] = [
     "airsApiKey",
     "airsApiToken",
     "airsApiEndpoint",
@@ -50,6 +50,7 @@ pub const RUST_KEYS: [&str; 27] = [
     "gatewayDataEndpoint",
     "gatewayAdminEndpoint",
     "iamEndpoint",
+    "workspaceServiceEndpoint",
     "gatewayInferenceEndpoint",
     "gatewayInferenceApiKey",
     "gatewayInferenceModel",
@@ -58,8 +59,8 @@ pub const RUST_KEYS: [&str; 27] = [
     "defaultOutput",
 ];
 
-/// The 16 airs-cli-rs endpoint keys; the Rust loopback guard checks each.
-pub const RUST_ENDPOINT_KEYS: [&str; 16] = [
+/// The 17 airs-cli-rs endpoint keys; the Rust loopback guard checks each.
+pub const RUST_ENDPOINT_KEYS: [&str; 17] = [
     "airsApiEndpoint",
     "mgmtEndpoint",
     "mgmtDashboardEndpoint",
@@ -75,14 +76,16 @@ pub const RUST_ENDPOINT_KEYS: [&str; 16] = [
     "gatewayDataEndpoint",
     "gatewayAdminEndpoint",
     "iamEndpoint",
+    "workspaceServiceEndpoint",
     "gatewayInferenceEndpoint",
 ];
 
 /// The keys whose read rule is "parses as a WHATWG URL" (DESIGN §3.3).
-pub const URL_RULE_KEYS: [&str; 3] = [
+pub const URL_RULE_KEYS: [&str; 4] = [
     "mgmtDashboardEndpoint",
     "supplychainDataEndpoint",
     "supplychainMgmtEndpoint",
+    "workspaceServiceEndpoint",
 ];
 
 /// Renamed keys, TypeScript → airs-cli-rs.
@@ -374,6 +377,7 @@ fn ts_rule(key: &str) -> Option<&'static str> {
         "mgmtDashboardEndpoint"
         | "agentGuardDataEndpoint"
         | "agentGuardMgmtEndpoint"
+        | "workspaceServiceEndpoint"
         | "typesafeBaseUrl" => "url",
         "airsApiKey"
         | "airsApiToken"

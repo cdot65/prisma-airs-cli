@@ -311,6 +311,7 @@ mod tree {
                 "audit-logs",
                 "configs",
                 "deployments",
+                "egress-allowlist",
                 "guardrails",
                 "inference",
                 "integrations",
@@ -2458,13 +2459,13 @@ mod debug {
                 .filter(|operation| *operation != "oauth.token")
                 .collect();
             assert_eq!(found, [operation], "{args:?}");
-            // The published SDK's user agent follows the exact scm-sdk 0.2.6 pin.
+            // The published SDK's user agent follows the exact scm-sdk 0.4.0 pin.
             for record in records
                 .iter()
                 .filter(|record| record["operation"] != "oauth.token")
             {
                 assert_eq!(
-                    record["request"]["headers"]["user-agent"], "PAN-AIRS/0.2.6-rust-sdk",
+                    record["request"]["headers"]["user-agent"], "PAN-AIRS/0.4.0-rust-sdk",
                     "{args:?}"
                 );
             }

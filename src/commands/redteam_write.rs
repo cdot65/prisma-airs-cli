@@ -36,12 +36,19 @@ impl Invocation {
         let context = self.load_tenant()?;
         let default_output = context.config.default_output().map(str::to_owned);
         crate::tenant::config::require_management(&context.config, Some(context.name()))?;
-        let clients = RedTeamClients::build(
+        let mut clients = RedTeamClients::build(
             &context.config,
             &self.session,
             &self.secrets,
             self.debug.as_ref(),
         )?;
+        if let Some(workspace) = self.redteam_workspace.as_deref() {
+            clients.red_team = clients.red_team.with_workspace(workspace).map_err(|_| {
+                CliError::usage(
+                    "Invalid --workspace: must be 1–256 printable ASCII characters with no whitespace",
+                )
+            })?;
+        }
         Ok(Unauthenticated {
             clients,
             default_output,

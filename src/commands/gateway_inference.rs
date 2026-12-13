@@ -10,9 +10,13 @@ use super::Invocation;
 use crate::cli::{GwEmbeddingArgs, GwGenerateArgs, GwInferenceCommand, GwInferenceCommon};
 use crate::clients::GatewayRuntime;
 use crate::error::{CliError, InterruptContext, Operation, Phase, Plane, SdkContext};
+use crate::gateway::body;
 use crate::gateway::inference::{self as inf, BodyFlags, Kind, Model, StreamText};
 use crate::json::OValue;
 use crate::output::Format;
+use scm::airs::gateway::models::official::{
+    CountMessageTokensRequest, CreateAnthropicMessageRequest, CreateDecisionsRequest,
+};
 use scm::airs::gateway::models::{
     GatewayChatCompletionRequest, GatewayEmbeddingRequest, GatewayInferenceInputCreateResponse,
 };
@@ -26,7 +30,7 @@ pub const MAYBE_BILLED: &str =
     "the model request was sent and may have been processed (and billed)";
 
 /// A validated `gateway inference` command.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct InferencePlan {
     pub kind: Kind,
     pub flags: BodyFlags,
@@ -42,15 +46,111 @@ pub fn plan(
     command: &GwInferenceCommand,
     format: Option<Format>,
 ) -> Result<InferencePlan, CliError> {
-    let (kind, common, generate, embedding): (
-        Kind,
-        &GwInferenceCommon,
-        Option<&GwGenerateArgs>,
-        Option<&GwEmbeddingArgs>,
-    ) = match command {
-        GwInferenceCommand::Chat(args) => (Kind::Chat, &args.common, Some(args), None),
-        GwInferenceCommand::Responses(args) => (Kind::Responses, &args.common, Some(args), None),
-        GwInferenceCommand::Embeddings(args) => (Kind::Embeddings, &args.common, None, Some(args)),
+    if let GwInferenceCommand::Decisions(args) = command {
+        if args.file.is_some() && (args.state.is_some() || args.questions.is_some()) {
+            return Err(CliError::usage(
+                "Pass --file or --state/--questions, not both",
+            ));
+        }
+        if args.file.is_none() && (args.state.is_none() || args.questions.is_none()) {
+            return Err(CliError::usage(
+                "Pass --file or both --state and --questions",
+            ));
+        }
+        let questions = args
+            .questions
+            .as_deref()
+            .map(|raw| {
+                let parsed = body::json("--questions", raw)?;
+                if parsed.is_object() {
+                    Ok(parsed)
+                } else {
+                    Err(CliError::usage(
+                        "Invalid --questions: Expected a JSON object",
+                    ))
+                }
+            })
+            .transpose()?;
+        let timeout = inf::positive("--timeout", args.timeout.as_deref().unwrap_or("60000"))?;
+        let endpoint = match &args.endpoint {
+            Some(url) => {
+                crate::clients::admit("gatewayInferenceEndpoint", Some(url), "")
+                    .map_err(|_| CliError::usage(inf::ENDPOINT_REFUSED))?;
+                Some(url.clone())
+            }
+            None => None,
+        };
+        return Ok(InferencePlan {
+            kind: Kind::Decisions,
+            flags: BodyFlags {
+                model: args.model.clone(),
+                state: args.state.clone(),
+                questions,
+                ..BodyFlags::default()
+            },
+            file: args.file.clone(),
+            endpoint,
+            timeout: Duration::from_millis(timeout),
+            format,
+        });
+    }
+    struct PromptCommand<'a> {
+        kind: Kind,
+        common: &'a GwInferenceCommon,
+        generate: Option<&'a GwGenerateArgs>,
+        embedding: Option<&'a GwEmbeddingArgs>,
+        msg_max_tokens: Option<&'a str>,
+        system: Option<String>,
+    }
+    let PromptCommand {
+        kind,
+        common,
+        generate,
+        embedding,
+        msg_max_tokens,
+        system,
+    } = match command {
+        GwInferenceCommand::Chat(args) => PromptCommand {
+            kind: Kind::Chat,
+            common: &args.common,
+            generate: Some(args),
+            embedding: None,
+            msg_max_tokens: None,
+            system: None,
+        },
+        GwInferenceCommand::Responses(args) => PromptCommand {
+            kind: Kind::Responses,
+            common: &args.common,
+            generate: Some(args),
+            embedding: None,
+            msg_max_tokens: None,
+            system: None,
+        },
+        GwInferenceCommand::Embeddings(args) => PromptCommand {
+            kind: Kind::Embeddings,
+            common: &args.common,
+            generate: None,
+            embedding: Some(args),
+            msg_max_tokens: None,
+            system: None,
+        },
+        GwInferenceCommand::Messages(args) => PromptCommand {
+            kind: Kind::Messages,
+            common: &args.common,
+            generate: None,
+            embedding: None,
+            msg_max_tokens: args.max_tokens.as_deref(),
+            system: args.system.clone(),
+        },
+        GwInferenceCommand::CountTokens(args) => PromptCommand {
+            kind: Kind::CountTokens,
+            common: &args.common,
+            generate: None,
+            embedding: None,
+            msg_max_tokens: None,
+            system: args.system.clone(),
+        },
+        GwInferenceCommand::Decisions(_) => unreachable!(),
     };
     if common.prompt.is_some() && common.file.is_some() {
         return Err(CliError::usage("Pass a prompt or --file, not both"));
@@ -60,6 +160,7 @@ pub fn plan(
     }
     let max_tokens = generate
         .and_then(|args| args.max_tokens.as_deref())
+        .or(msg_max_tokens)
         .map(|value| inf::positive("--max-tokens", value))
         .transpose()?;
     let dimensions = embedding
@@ -94,6 +195,9 @@ pub fn plan(
             max_tokens,
             dimensions,
             encoding,
+            system,
+            state: None,
+            questions: None,
         },
         file: common.file.clone(),
         endpoint,
@@ -104,6 +208,17 @@ pub fn plan(
 
 /// The SDK request schema of `kind` (the D116 text naming the route).
 fn validate(kind: Kind, body: &Map<String, Value>, usage: bool) -> Result<Typed, CliError> {
+    if !kind.supports_stream() && inf::streams(body) {
+        let message = format!(
+            "Streaming is not supported on POST {}; omit \"stream\": true",
+            kind.path()
+        );
+        return Err(if usage {
+            CliError::usage(message)
+        } else {
+            CliError::operational(message)
+        });
+    }
     let value = Value::Object(body.clone());
     let mode = scm::validation::Mode::Request;
     let parsed = match kind {
@@ -112,6 +227,9 @@ fn validate(kind: Kind, body: &Map<String, Value>, usage: bool) -> Result<Typed,
             GatewayInferenceInputCreateResponse::parse(value, mode).map(Typed::Responses)
         }
         Kind::Embeddings => GatewayEmbeddingRequest::parse(value, mode).map(Typed::Embeddings),
+        Kind::Messages => CreateAnthropicMessageRequest::parse(value, mode).map(Typed::Messages),
+        Kind::CountTokens => CountMessageTokensRequest::parse(value, mode).map(Typed::CountTokens),
+        Kind::Decisions => CreateDecisionsRequest::parse(value, mode).map(Typed::Decisions),
     };
     parsed.map_err(|_| {
         let message = format!(
@@ -131,6 +249,9 @@ enum Typed {
     Chat(GatewayChatCompletionRequest),
     Responses(GatewayInferenceInputCreateResponse),
     Embeddings(GatewayEmbeddingRequest),
+    Messages(CreateAnthropicMessageRequest),
+    CountTokens(CountMessageTokensRequest),
+    Decisions(CreateDecisionsRequest),
 }
 
 /// The failure of a runtime request: the §6 message (no provider text).
@@ -258,10 +379,22 @@ pub async fn run(invocation: &mut Invocation, plan: &InferencePlan) -> Result<()
             .create_embedding(request, Some(&options))
             .await
             .and_then(|answer| crate::json::page_value(&answer)),
+        Typed::Messages(request) => runtime
+            .create_message(request, Some(&options))
+            .await
+            .and_then(|answer| crate::json::page_value(&answer)),
+        Typed::CountTokens(request) => runtime
+            .count_message_tokens(request, Some(&options))
+            .await
+            .and_then(|answer| crate::json::page_value(&answer)),
+        Typed::Decisions(request) => runtime
+            .create_decisions(request, Some(&options))
+            .await
+            .and_then(|answer| crate::json::page_value(&answer)),
     };
     let answer = answer.map_err(|error| runtime_error(invocation, &error, plan.timeout))?;
     let text = match format {
-        Format::Pretty if plan.kind != Kind::Embeddings => {
+        Format::Pretty if matches!(plan.kind, Kind::Chat | Kind::Responses | Kind::Messages) => {
             format!(
                 "{}\n",
                 inf::printable(&invocation.secrets, &inf::text(&answer))
@@ -313,10 +446,11 @@ async fn stream(
             .create_response_stream(request, Some(options))
             .await
             .map(Events::Responses),
-        Typed::Embeddings(_) => {
-            return Err(CliError::operational(
-                "AISEC_USER_REQUEST_PAYLOAD_ERROR:Request body for POST /embeddings did not match schema",
-            ));
+        Typed::Embeddings(_) | Typed::Messages(_) | Typed::CountTokens(_) | Typed::Decisions(_) => {
+            return Err(CliError::operational(format!(
+                "AISEC_USER_REQUEST_PAYLOAD_ERROR:Request body for POST {} did not match schema",
+                plan.kind.path()
+            )));
         }
     };
     let mut events = opened.map_err(|error| runtime_error(invocation, &error, plan.timeout))?;

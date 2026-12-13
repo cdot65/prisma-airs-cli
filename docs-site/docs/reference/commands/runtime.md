@@ -456,9 +456,17 @@ Usage: airs runtime dlp [OPTIONS] [COMMAND]
 Commands:
   backup              Back up custom DLP dictionaries (with keywords), data patterns and data profiles with their referenced dependencies
   dictionaries        DLP dictionaries (multipart upload)
+  document-types      DLP document types (fingerprint and trainable-classifier definitions)
+  edm-datasets        Exact data matching (EDM) datasets
+  endpoint-policies   Endpoint DLP policies
   filtering-profiles  DLP data filtering profiles. Read + full-replace only. Create, patch, and delete are not exposed by the DLP API.
+  incidents           DLP incidents (/v4/api/incidents: query, results, get, export, update)
+  legacy-incidents    [Deprecated] Legacy DLP incident routes; prefer 'airs runtime dlp incidents'
+  ocr                 Optical character recognition (OCR) enablement per target service
   patterns            DLP data patterns (full CRUD)
+  peripherals         Peripheral devices referenced by endpoint policies
   profiles            DLP data profiles. No supported DELETE; status-based retirement is not live-verified.
+  reports             DLP scan reports
   restore             Restore DLP resources into the selected tenant, staged dictionaries → patterns → profiles; validate all dependencies before changes
   help                Print this message or the help of the given subcommand(s)
 
@@ -646,6 +654,370 @@ Options:
   -h, --help                  Print help
 ```
 
+### airs runtime dlp document-types
+
+```text
+DLP document types (fingerprint and trainable-classifier definitions)
+
+Usage: airs runtime dlp document-types [OPTIONS] [COMMAND]
+
+Commands:
+  create   Create a document type via multipart upload
+  delete   Delete a document type [aliases: rm]
+  get      Get a document type by id
+  list     List document types [aliases: ls]
+  patch    JSON Merge Patch a document type
+  replace  Full-replace a document type (PUT)
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs runtime dlp document-types create
+
+```text
+Create a document type via multipart upload
+
+Usage: airs runtime dlp document-types create [OPTIONS]
+
+Options:
+      --body <json|->     Raw JSON request body (or "-" for stdin)
+      --output <format>   Output format: pretty, table, json
+      --body-file <path>  JSON request body file
+      --quiet             Suppress status and decorative output (data and errors still print)
+      --debug             Write redacted API diagnostics to a private JSONL file
+      --file <path>       Optional primary document file (filename taken from metadata original_file_name)
+      --positive <path>   Optional positive training sample file
+      --tenant <name>     Use this registered tenant for one invocation without changing the selection
+      --negative <path>   Optional negative training sample file
+  -h, --help              Print help
+```
+
+#### airs runtime dlp document-types delete
+
+```text
+Delete a document type
+
+Usage: airs runtime dlp document-types delete [OPTIONS] <id>
+
+Arguments:
+  <id>  
+
+Options:
+      --force            Skip the confirmation prompt
+      --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs runtime dlp document-types get
+
+```text
+Get a document type by id
+
+Usage: airs runtime dlp document-types get [OPTIONS] <id>
+
+Arguments:
+  <id>  
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs runtime dlp document-types list
+
+```text
+List document types
+
+Usage: airs runtime dlp document-types list [OPTIONS]
+
+Options:
+      --limit <n>         Max results per page (API page size)
+      --output <format>   Output format: pretty, table, json
+      --offset <n>        Starting offset — rounds down to a page boundary
+      --quiet             Suppress status and decorative output (data and errors still print)
+      --all               Walk all pages
+      --debug             Write redacted API diagnostics to a private JSONL file
+      --max <n>           Maximum items with --all; 0 removes the cap (default: 10000)
+      --tenant <name>     Use this registered tenant for one invocation without changing the selection
+      --sort <field,dir>  Sort criteria (repeatable)
+  -h, --help              Print help
+```
+
+#### airs runtime dlp document-types patch
+
+```text
+JSON Merge Patch a document type
+
+Usage: airs runtime dlp document-types patch [OPTIONS] <id>
+
+Arguments:
+  <id>  
+
+Options:
+      --body <json|->     Raw JSON request body (or "-" for stdin)
+      --output <format>   Output format: pretty, table, json
+      --body-file <path>  JSON request body file
+      --quiet             Suppress status and decorative output (data and errors still print)
+      --clear <key>...    Clear field via merge-patch null (repeatable)
+      --debug             Write redacted API diagnostics to a private JSONL file
+      --set <k=v>...      Set scalar field (repeatable)
+      --tenant <name>     Use this registered tenant for one invocation without changing the selection
+  -h, --help              Print help
+```
+
+#### airs runtime dlp document-types replace
+
+```text
+Full-replace a document type (PUT)
+
+Usage: airs runtime dlp document-types replace [OPTIONS] <id>
+
+Arguments:
+  <id>  
+
+Options:
+      --body <json|->     Raw JSON request body (or "-" for stdin)
+      --output <format>   Output format: pretty, table, json
+      --body-file <path>  JSON request body file
+      --quiet             Suppress status and decorative output (data and errors still print)
+      --debug             Write redacted API diagnostics to a private JSONL file
+      --force             Skip the confirmation prompt
+      --tenant <name>     Use this registered tenant for one invocation without changing the selection
+  -h, --help              Print help
+```
+
+### airs runtime dlp edm-datasets
+
+```text
+Exact data matching (EDM) datasets
+
+Usage: airs runtime dlp edm-datasets [OPTIONS] [COMMAND]
+
+Commands:
+  delete  Delete an EDM dataset [aliases: rm]
+  get     Get an EDM dataset by id
+  list    List EDM datasets [aliases: ls]
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs runtime dlp edm-datasets delete
+
+```text
+Delete an EDM dataset
+
+Usage: airs runtime dlp edm-datasets delete [OPTIONS] <id>
+
+Arguments:
+  <id>  
+
+Options:
+      --force            Skip the confirmation prompt
+      --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs runtime dlp edm-datasets get
+
+```text
+Get an EDM dataset by id
+
+Usage: airs runtime dlp edm-datasets get [OPTIONS] <id>
+
+Arguments:
+  <id>  
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs runtime dlp edm-datasets list
+
+```text
+List EDM datasets
+
+Usage: airs runtime dlp edm-datasets list [OPTIONS]
+
+Options:
+      --limit <n>         Max results per page (API page size)
+      --output <format>   Output format: pretty, table, json
+      --offset <n>        Starting offset — rounds down to a page boundary
+      --quiet             Suppress status and decorative output (data and errors still print)
+      --all               Walk all pages
+      --debug             Write redacted API diagnostics to a private JSONL file
+      --max <n>           Maximum items with --all; 0 removes the cap (default: 10000)
+      --tenant <name>     Use this registered tenant for one invocation without changing the selection
+      --sort <field,dir>  Sort criteria (repeatable)
+  -h, --help              Print help
+```
+
+### airs runtime dlp endpoint-policies
+
+```text
+Endpoint DLP policies
+
+Usage: airs runtime dlp endpoint-policies [OPTIONS] [COMMAND]
+
+Commands:
+  create   Create an endpoint DLP policy
+  delete   Delete an endpoint DLP policy [aliases: rm]
+  get      Get an endpoint DLP policy by id
+  list     List endpoint DLP policies [aliases: ls]
+  patch    JSON Merge Patch an endpoint DLP policy
+  replace  Full-replace an endpoint DLP policy (PUT)
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs runtime dlp endpoint-policies create
+
+```text
+Create an endpoint DLP policy
+
+Usage: airs runtime dlp endpoint-policies create [OPTIONS]
+
+Options:
+      --body <json|->     Raw JSON request body (or "-" for stdin)
+      --output <format>   Output format: pretty, table, json
+      --body-file <path>  JSON request body file
+      --quiet             Suppress status and decorative output (data and errors still print)
+      --debug             Write redacted API diagnostics to a private JSONL file
+      --tenant <name>     Use this registered tenant for one invocation without changing the selection
+  -h, --help              Print help
+```
+
+#### airs runtime dlp endpoint-policies delete
+
+```text
+Delete an endpoint DLP policy
+
+Usage: airs runtime dlp endpoint-policies delete [OPTIONS] <id>
+
+Arguments:
+  <id>  
+
+Options:
+      --force            Skip the confirmation prompt
+      --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs runtime dlp endpoint-policies get
+
+```text
+Get an endpoint DLP policy by id
+
+Usage: airs runtime dlp endpoint-policies get [OPTIONS] <id>
+
+Arguments:
+  <id>  
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs runtime dlp endpoint-policies list
+
+```text
+List endpoint DLP policies
+
+Usage: airs runtime dlp endpoint-policies list [OPTIONS]
+
+Options:
+      --limit <n>         Max results per page (API page size)
+      --output <format>   Output format: pretty, table, json
+      --offset <n>        Starting offset — rounds down to a page boundary
+      --quiet             Suppress status and decorative output (data and errors still print)
+      --all               Walk all pages
+      --debug             Write redacted API diagnostics to a private JSONL file
+      --max <n>           Maximum items with --all; 0 removes the cap (default: 10000)
+      --tenant <name>     Use this registered tenant for one invocation without changing the selection
+      --sort <field,dir>  Sort criteria (repeatable)
+      --enabled <bool>    Filter by enabled state: true|false
+  -h, --help              Print help
+```
+
+#### airs runtime dlp endpoint-policies patch
+
+```text
+JSON Merge Patch an endpoint DLP policy
+
+Usage: airs runtime dlp endpoint-policies patch [OPTIONS] <id>
+
+Arguments:
+  <id>  
+
+Options:
+      --body <json|->     Raw JSON request body (or "-" for stdin)
+      --output <format>   Output format: pretty, table, json
+      --body-file <path>  JSON request body file
+      --quiet             Suppress status and decorative output (data and errors still print)
+      --clear <key>...    Clear field via merge-patch null (repeatable)
+      --debug             Write redacted API diagnostics to a private JSONL file
+      --set <k=v>...      Set scalar field (repeatable)
+      --tenant <name>     Use this registered tenant for one invocation without changing the selection
+  -h, --help              Print help
+```
+
+#### airs runtime dlp endpoint-policies replace
+
+```text
+Full-replace an endpoint DLP policy (PUT)
+
+Usage: airs runtime dlp endpoint-policies replace [OPTIONS] <id>
+
+Arguments:
+  <id>  
+
+Options:
+      --body <json|->     Raw JSON request body (or "-" for stdin)
+      --output <format>   Output format: pretty, table, json
+      --body-file <path>  JSON request body file
+      --quiet             Suppress status and decorative output (data and errors still print)
+      --debug             Write redacted API diagnostics to a private JSONL file
+      --force             Skip the confirmation prompt
+      --tenant <name>     Use this registered tenant for one invocation without changing the selection
+  -h, --help              Print help
+```
+
 ### airs runtime dlp filtering-profiles
 
 ```text
@@ -735,6 +1107,387 @@ Options:
       --scan-type <s>        Scan type: include|exclude
       --force                Skip the confirmation prompt
   -h, --help                 Print help
+```
+
+### airs runtime dlp incidents
+
+```text
+DLP incidents (/v4/api/incidents: query, results, get, export, update)
+
+Usage: airs runtime dlp incidents [OPTIONS] [COMMAND]
+
+Commands:
+  export   Request an incident export download URL (POST /v4/api/incidents/download)
+  get      Get detailed information for one incident (GET /v4/api/incidents/{id})
+  query    Submit an asynchronous incident inventory query (POST /v4/api/incidents)
+  results  Read one page of results for a submitted query token (GET /v4/api/incidents)
+  update   Bulk-update incidents (POST /v4/api/incidents/management)
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs runtime dlp incidents export
+
+```text
+Request an incident export download URL (POST /v4/api/incidents/download)
+
+Usage: airs runtime dlp incidents export [OPTIONS]
+
+Options:
+      --body <json|->       Raw JSON request body (or "-" for stdin)
+      --output <format>     Output format: pretty, table, json
+      --body-file <path>    JSON request body file
+      --quiet               Suppress status and decorative output (data and errors still print)
+      --debug               Write redacted API diagnostics to a private JSONL file
+      --time-range <range>  Time range preset (for example: HOUR_1, DAY_7)
+      --tenant <name>       Use this registered tenant for one invocation without changing the selection
+      --token <token>       Existing query token to export
+      --filter <expr>       Filter expression
+      --max-rows <n>        Maximum rows to export
+  -h, --help                Print help
+```
+
+#### airs runtime dlp incidents get
+
+```text
+Get detailed information for one incident (GET /v4/api/incidents/{id})
+
+Usage: airs runtime dlp incidents get [OPTIONS] <id>
+
+Arguments:
+  <id>  Incident identifier
+
+Options:
+      --include-snippets  Include matched content snippets (sensitive data)
+      --output <format>   Output format: pretty, table, json
+      --quiet             Suppress status and decorative output (data and errors still print)
+      --debug             Write redacted API diagnostics to a private JSONL file
+      --tenant <name>     Use this registered tenant for one invocation without changing the selection
+  -h, --help              Print help
+```
+
+#### airs runtime dlp incidents query
+
+```text
+Submit an asynchronous incident inventory query (POST /v4/api/incidents)
+
+Usage: airs runtime dlp incidents query [OPTIONS]
+
+Options:
+      --body <json|->          Raw JSON request body (or "-" for stdin)
+      --output <format>        Output format: pretty, table, json
+      --body-file <path>       JSON request body file
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --time-range <range>     Time range preset (for example: HOUR_1, HOUR_24, DAY_7, DAY_30)
+      --filter <expr>          Query filter expression
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+      --sort-by <field>        Sort column
+      --sort-order <dir>       Sort direction
+      --page-size <n>          Page size
+      --max-rows <n>           Maximum rows
+      --include-data-profiles  Ask for matched data profiles of each incident
+  -h, --help                   Print help
+```
+
+#### airs runtime dlp incidents results
+
+```text
+Read one page of results for a submitted query token (GET /v4/api/incidents)
+
+Usage: airs runtime dlp incidents results [OPTIONS] --token <token>
+
+Options:
+      --output <format>        Output format: pretty, table, json
+      --token <token>          Query token returned by 'airs runtime dlp incidents query'
+      --offset <n>             Starting row offset (default: 0)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --page-size <n>          Number of rows per page (default: 50)
+      --include-data-profiles  Ask for matched data profiles of each incident
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
+```
+
+#### airs runtime dlp incidents update
+
+```text
+Bulk-update incidents (POST /v4/api/incidents/management)
+
+Usage: airs runtime dlp incidents update [OPTIONS]
+
+Options:
+      --body <json|->     Raw JSON request body (or "-" for stdin)
+      --output <format>   Output format: pretty, table, json
+      --body-file <path>  JSON request body file
+      --quiet             Suppress status and decorative output (data and errors still print)
+      --debug             Write redacted API diagnostics to a private JSONL file
+      --force             Skip the confirmation prompt
+      --tenant <name>     Use this registered tenant for one invocation without changing the selection
+  -h, --help              Print help
+```
+
+### airs runtime dlp legacy-incidents
+
+```text
+[Deprecated] Legacy DLP incident routes; prefer 'airs runtime dlp incidents'
+
+Usage: airs runtime dlp legacy-incidents [OPTIONS] [COMMAND]
+
+Commands:
+  delete-notes           [Deprecated] Delete an incident's notes (DELETE /v1/api/incidents/{id}/notes)
+  get                    [Deprecated] Get one legacy incident (GET /v2/api/incidents/{id})
+  get-assignee           [Deprecated] Get one incident assignee (GET /v1/api/incidents/assignee/{assigneeId})
+  list                   [Deprecated] List legacy incidents (GET /v2/api/incidents) [aliases: ls]
+  list-assignees         [Deprecated] List incident assignees (GET /v1/api/incidents/assignee)
+  save-assignee          [Deprecated] Create or update an incident assignee (PUT /v1/api/incidents/assignee)
+  set-assignee           [Deprecated] Assign an incident (PUT /v1/api/incidents/{id}/assignee)
+  set-notes              [Deprecated] Replace an incident's notes (PUT /v1/api/incidents/{id}/notes)
+  set-resolution-status  [Deprecated] Set an incident's resolution status (PUT /v1/api/incidents/{id}/resolution-status)
+  help                   Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs runtime dlp legacy-incidents delete-notes
+
+```text
+[Deprecated] Delete an incident's notes (DELETE /v1/api/incidents/{id}/notes)
+
+Usage: airs runtime dlp legacy-incidents delete-notes [OPTIONS] <id>
+
+Arguments:
+  <id>  
+
+Options:
+      --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --region <region>  Region code (for example: us)
+      --force            Skip the confirmation prompt
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs runtime dlp legacy-incidents get
+
+```text
+[Deprecated] Get one legacy incident (GET /v2/api/incidents/{id})
+
+Usage: airs runtime dlp legacy-incidents get [OPTIONS] <id>
+
+Arguments:
+  <id>  
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --region <region>  Region code (for example: us)
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs runtime dlp legacy-incidents get-assignee
+
+```text
+[Deprecated] Get one incident assignee (GET /v1/api/incidents/assignee/{assigneeId})
+
+Usage: airs runtime dlp legacy-incidents get-assignee [OPTIONS] <assignee-id>
+
+Arguments:
+  <assignee-id>  
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs runtime dlp legacy-incidents list
+
+```text
+[Deprecated] List legacy incidents (GET /v2/api/incidents)
+
+Usage: airs runtime dlp legacy-incidents list [OPTIONS]
+
+Options:
+      --ascending <bool>   Sort ascending: true|false
+      --output <format>    Output format: pretty, table, json
+      --channel <channel>  Channel: ngfw or prisma-access
+      --quiet              Suppress status and decorative output (data and errors still print)
+      --debug              Write redacted API diagnostics to a private JSONL file
+      --start-time <iso>   Start timestamp (RFC 3339)
+      --end-time <iso>     End timestamp (RFC 3339)
+      --tenant <name>      Use this registered tenant for one invocation without changing the selection
+      --file-shas <sha>    File SHA filter
+      --page-number <n>    Zero-based page number
+      --page-size <n>      Page size
+      --region <region>    Region code (for example: us)
+      --report-id <id>     Report ID filter (repeatable)
+      --sort-by <field>    Sort field
+      --user-id <id>       User ID filter (repeatable)
+  -h, --help               Print help
+```
+
+#### airs runtime dlp legacy-incidents list-assignees
+
+```text
+[Deprecated] List incident assignees (GET /v1/api/incidents/assignee)
+
+Usage: airs runtime dlp legacy-incidents list-assignees [OPTIONS]
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs runtime dlp legacy-incidents save-assignee
+
+```text
+[Deprecated] Create or update an incident assignee (PUT /v1/api/incidents/assignee)
+
+Usage: airs runtime dlp legacy-incidents save-assignee [OPTIONS]
+
+Options:
+      --body <json|->     Raw JSON request body (or "-" for stdin)
+      --output <format>   Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --body-file <path>  JSON request body file
+      --quiet             Suppress status and decorative output (data and errors still print)
+      --debug             Write redacted API diagnostics to a private JSONL file
+      --tenant <name>     Use this registered tenant for one invocation without changing the selection
+  -h, --help              Print help
+```
+
+#### airs runtime dlp legacy-incidents set-assignee
+
+```text
+[Deprecated] Assign an incident (PUT /v1/api/incidents/{id}/assignee)
+
+Usage: airs runtime dlp legacy-incidents set-assignee [OPTIONS] --assignee <id> <id>
+
+Arguments:
+  <id>  
+
+Options:
+      --assignee <id>    Assignee identifier
+      --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --region <region>  Region code (for example: us)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs runtime dlp legacy-incidents set-notes
+
+```text
+[Deprecated] Replace an incident's notes (PUT /v1/api/incidents/{id}/notes)
+
+Usage: airs runtime dlp legacy-incidents set-notes [OPTIONS] --notes <text> <id>
+
+Arguments:
+  <id>  
+
+Options:
+      --notes <text>     Incident notes text
+      --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --region <region>  Region code (for example: us)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs runtime dlp legacy-incidents set-resolution-status
+
+```text
+[Deprecated] Set an incident's resolution status (PUT /v1/api/incidents/{id}/resolution-status)
+
+Usage: airs runtime dlp legacy-incidents set-resolution-status [OPTIONS] --status <status> <id>
+
+Arguments:
+  <id>  
+
+Options:
+      --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --status <status>  Resolution status
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --region <region>  Region code (for example: us)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+### airs runtime dlp ocr
+
+```text
+Optical character recognition (OCR) enablement per target service
+
+Usage: airs runtime dlp ocr [OPTIONS] [COMMAND]
+
+Commands:
+  get     Read OCR enablement status
+  update  Update OCR enablement for a target service
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs runtime dlp ocr get
+
+```text
+Read OCR enablement status
+
+Usage: airs runtime dlp ocr get [OPTIONS]
+
+Options:
+      --output <format>        Output format: pretty, table, json
+      --target-service <name>  Target service name (for example: gpcs, prisma-access)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
+```
+
+#### airs runtime dlp ocr update
+
+```text
+Update OCR enablement for a target service
+
+Usage: airs runtime dlp ocr update [OPTIONS]
+
+Options:
+      --body <json|->          Raw JSON request body (or "-" for stdin)
+      --output <format>        Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --body-file <path>       JSON request body file
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --target-service <name>  Target service name (for example: gpcs, prisma-access)
+      --enablement <state>     OCR enablement state: REQUESTED|ENABLED|DISABLED
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
 ```
 
 ### airs runtime dlp patterns
@@ -900,6 +1653,126 @@ Options:
   -h, --help                        Print help
 ```
 
+### airs runtime dlp peripherals
+
+```text
+Peripheral devices referenced by endpoint policies
+
+Usage: airs runtime dlp peripherals [OPTIONS] [COMMAND]
+
+Commands:
+  create   Create a peripheral device
+  delete   Delete a peripheral device [aliases: rm]
+  get      Get a peripheral device by id
+  list     List peripheral devices [aliases: ls]
+  replace  Full-replace a peripheral device (PUT)
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs runtime dlp peripherals create
+
+```text
+Create a peripheral device
+
+Usage: airs runtime dlp peripherals create [OPTIONS]
+
+Options:
+      --body <json|->     Raw JSON request body (or "-" for stdin)
+      --output <format>   Output format: pretty, table, json
+      --body-file <path>  JSON request body file
+      --quiet             Suppress status and decorative output (data and errors still print)
+      --debug             Write redacted API diagnostics to a private JSONL file
+      --tenant <name>     Use this registered tenant for one invocation without changing the selection
+  -h, --help              Print help
+```
+
+#### airs runtime dlp peripherals delete
+
+```text
+Delete a peripheral device
+
+Usage: airs runtime dlp peripherals delete [OPTIONS] <id>
+
+Arguments:
+  <id>  
+
+Options:
+      --force            Skip the confirmation prompt
+      --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs runtime dlp peripherals get
+
+```text
+Get a peripheral device by id
+
+Usage: airs runtime dlp peripherals get [OPTIONS] <id>
+
+Arguments:
+  <id>  
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs runtime dlp peripherals list
+
+```text
+List peripheral devices
+
+Usage: airs runtime dlp peripherals list [OPTIONS]
+
+Options:
+      --limit <n>                Max results per page (API page size)
+      --output <format>          Output format: pretty, table, json
+      --offset <n>               Starting offset — rounds down to a page boundary
+      --quiet                    Suppress status and decorative output (data and errors still print)
+      --all                      Walk all pages
+      --debug                    Write redacted API diagnostics to a private JSONL file
+      --max <n>                  Maximum items with --all; 0 removes the cap (default: 10000)
+      --tenant <name>            Use this registered tenant for one invocation without changing the selection
+      --sort <field,dir>         Sort criteria (repeatable)
+      --peripheral-type <types>  Comma-separated peripheral types: usb, printer, network_share
+      --with-groups <bool>       Include peripheral groups: true|false
+  -h, --help                     Print help
+```
+
+#### airs runtime dlp peripherals replace
+
+```text
+Full-replace a peripheral device (PUT)
+
+Usage: airs runtime dlp peripherals replace [OPTIONS] <id>
+
+Arguments:
+  <id>  
+
+Options:
+      --body <json|->     Raw JSON request body (or "-" for stdin)
+      --output <format>   Output format: pretty, table, json
+      --body-file <path>  JSON request body file
+      --quiet             Suppress status and decorative output (data and errors still print)
+      --debug             Write redacted API diagnostics to a private JSONL file
+      --force             Skip the confirmation prompt
+      --tenant <name>     Use this registered tenant for one invocation without changing the selection
+  -h, --help              Print help
+```
+
 ### airs runtime dlp profiles
 
 ```text
@@ -1052,6 +1925,44 @@ Options:
       --profile-type <s>    Profile type: advanced (basic writes are unsupported)
       --force               Skip the confirmation prompt
   -h, --help                Print help
+```
+
+### airs runtime dlp reports
+
+```text
+DLP scan reports
+
+Usage: airs runtime dlp reports [OPTIONS] [COMMAND]
+
+Commands:
+  get   Get a DLP scan report by report id
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs runtime dlp reports get
+
+```text
+Get a DLP scan report by report id
+
+Usage: airs runtime dlp reports get [OPTIONS] <report-id>
+
+Arguments:
+  <report-id>  Scan report identifier
+
+Options:
+      --fetch-snippets   Include matched content snippets (sensitive data)
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
 ```
 
 ### airs runtime dlp restore

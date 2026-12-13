@@ -5,9 +5,11 @@ pub mod dlp;
 pub mod dlp_backup;
 pub mod dlp_dictionaries;
 pub mod dlp_filtering;
+pub mod dlp_incidents;
 pub mod dlp_patterns;
 pub mod dlp_profiles;
 pub mod dlp_reads;
+pub mod dlp_v2_extras;
 pub mod dlp_write;
 pub mod doctor;
 pub mod gateway;
@@ -28,6 +30,7 @@ pub mod modelsec_labels;
 pub mod modelsec_reads;
 pub mod modelsec_rules;
 pub mod modelsec_scans;
+pub mod modelsec_supply_chain;
 pub mod modelsec_write;
 pub mod profile_backup;
 pub mod profile_cleanup;
@@ -62,6 +65,7 @@ pub mod topic_assign;
 pub mod topic_eval;
 pub mod topic_write;
 pub mod topics;
+pub mod workspaces;
 pub mod write_common;
 
 use crate::cli::{Cli, ProfilesCommand, RuntimeCommand, TenantCommand, TopCommand, TopicsCommand};
@@ -101,6 +105,8 @@ pub struct Invocation {
     /// Normalized receipts of what this command received (scan/bulk-scan/resume-poll),
     /// retained on the MCP service only with `--record-history` (contract §7.2).
     pub retained: Vec<serde_json::Value>,
+    /// Optional Red Team workspace identifier (`--workspace <id>`, sent as `x-workspace-id`).
+    pub redteam_workspace: Option<String>,
 }
 
 impl Invocation {
@@ -128,6 +134,7 @@ impl Invocation {
             committed: false,
             interrupt: None,
             retained: Vec::new(),
+            redteam_workspace: None,
         }
     }
 
@@ -422,8 +429,11 @@ pub enum Plan {
     BulkScan(Box<bulk_scan::BulkPlan>),
     /// `runtime resume-poll` (§14.13).
     ResumePoll(bulk_scan::ResumePlan),
-    /// A `redteam` command (§15).
-    RedTeam(Box<redteam::RtPlan>),
+    /// A `redteam` command (§15) with optional workspace scope (`--workspace <id>`).
+    RedTeam {
+        plan: Box<redteam::RtPlan>,
+        workspace: Option<String>,
+    },
     /// A `runtime dlp` command (§16).
     Dlp(Box<dlp::DlpPlan>),
     /// A `model-security` command (§17).
@@ -432,6 +442,8 @@ pub enum Plan {
     RuntimeExtras(Box<runtime_extras::RxPlan>),
     /// A `gateway` command (§19).
     Gateway(Box<gateway::GwPlan>),
+    /// A top-level `workspaces` (Workspace Service) command.
+    Workspace(Box<workspaces::WorkspacePlan>),
     /// A `supplychain` command (§20).
     Supplychain(Box<supplychain::ScPlan>),
     /// The optional runtime MCP client (contract §7).
@@ -469,11 +481,12 @@ impl Plan {
             Self::BulkScan(_) => bulk_scan::nothing_submitted(),
             // Replaced by the job's own context once the job lock is held (§14.16).
             Self::ResumePoll(_) => bulk_scan::nothing_changed(),
-            Self::RedTeam(plan) => plan.interrupt_context(),
+            Self::RedTeam { plan, .. } => plan.interrupt_context(),
             Self::Dlp(plan) => plan.interrupt_context(),
             Self::ModelSecurity(plan) => plan.interrupt_context(),
             Self::RuntimeExtras(plan) => plan.interrupt_context(),
             Self::Gateway(plan) => plan.interrupt_context(),
+            Self::Workspace(plan) => plan.interrupt_context(),
             Self::Supplychain(plan) => plan.interrupt_context(),
             Self::GroupHelp(_)
             | Self::TenantList(_)
@@ -492,12 +505,13 @@ impl Plan {
     /// commands that can send requests. Exhaustive on purpose: a new command decides.
     pub fn debug_policy(&self) -> DebugPolicy {
         match self {
-            Self::RedTeam(plan) if plan.is_environment_report() => DebugPolicy::Refused,
+            Self::RedTeam { plan, .. } if plan.is_environment_report() => DebugPolicy::Refused,
             Self::Recorded(inner, _) => inner.debug_policy(),
             Self::Dlp(plan) => plan.debug_policy(),
             Self::ModelSecurity(plan) => plan.debug_policy(),
             Self::RuntimeExtras(plan) => plan.debug_policy(),
             Self::Gateway(plan) => plan.debug_policy(),
+            Self::Workspace(plan) => plan.debug_policy(),
             Self::Supplychain(plan) => plan.debug_policy(),
             Self::Doctor(_)
             | Self::Scan(..)
@@ -517,7 +531,7 @@ impl Plan {
             | Self::ProfilesCleanup(_)
             | Self::BulkScan(_)
             | Self::ResumePoll(_)
-            | Self::RedTeam(_) => DebugPolicy::Log,
+            | Self::RedTeam { .. } => DebugPolicy::Log,
             Self::TopicsSample(_)
             | Self::GroupHelp(_)
             | Self::TenantList(_)
@@ -589,6 +603,8 @@ pub fn plan(cli: &Cli) -> Result<Plan, CliError> {
                 | TopCommand::ModelSecurity(_)
                 | TopCommand::Gateway(_)
                 | TopCommand::Supplychain(_)
+                | TopCommand::Workspaces(_)
+                | TopCommand::Scopes(_)
         )
     ) || dlp_group(cli).is_some()
         || matches!(
@@ -791,7 +807,9 @@ pub fn plan(cli: &Cli) -> Result<Plan, CliError> {
         TopCommand::Redteam(group) => redteam::plan(group, explicit, cli.global.debug)?,
         TopCommand::ModelSecurity(group) => modelsec::plan(group, explicit)?,
         TopCommand::Gateway(group) => gateway::plan(group, explicit, cli.global.debug)?,
+        TopCommand::Scopes(group) => workspaces::plan_scopes(group, explicit)?,
         TopCommand::Supplychain(group) => supplychain::plan(group, explicit, cli.global.debug)?,
+        TopCommand::Workspaces(group) => workspaces::plan(group, explicit)?,
         TopCommand::Mcp(group) => mcp_client::plan(group, output::resolve(explicit)?)?,
     })
 }
@@ -851,11 +869,15 @@ pub async fn dispatch(invocation: &mut Invocation, plan: Plan) -> Result<(), Cli
         Plan::ProfilesCleanup(plan) => profile_cleanup::cleanup(invocation, &plan).await,
         Plan::BulkScan(plan) => bulk_scan::run(invocation, &plan).await,
         Plan::ResumePoll(plan) => bulk_scan::resume(invocation, &plan).await,
-        Plan::RedTeam(plan) => redteam::dispatch(invocation, *plan).await,
+        Plan::RedTeam { plan, workspace } => {
+            invocation.redteam_workspace = workspace;
+            redteam::dispatch(invocation, *plan).await
+        }
         Plan::Dlp(plan) => dlp::dispatch(invocation, *plan).await,
         Plan::ModelSecurity(plan) => modelsec::dispatch(invocation, *plan).await,
         Plan::RuntimeExtras(plan) => runtime_extras::dispatch(invocation, *plan).await,
         Plan::Gateway(plan) => gateway::dispatch(invocation, *plan).await,
+        Plan::Workspace(plan) => workspaces::dispatch(invocation, *plan).await,
         Plan::Supplychain(plan) => supplychain::dispatch(invocation, *plan).await,
     }
 }

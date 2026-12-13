@@ -75,7 +75,7 @@ airs tenant delete development                            # asks first; --force 
 | `redTeamDataEndpoint`, `redTeamMgmtEndpoint`, `redTeamNetworkBrokerEndpoint` | AI Red Teaming APIs |
 | `modelSecDataEndpoint`, `modelSecMgmtEndpoint` | AI Model Security APIs |
 | `supplychainDataEndpoint`, `supplychainMgmtEndpoint` | AI Supply Chain APIs |
-| `gatewayDataEndpoint`, `gatewayAdminEndpoint`, `iamEndpoint` | AI Gateway data and admin planes, IAM |
+| `gatewayDataEndpoint`, `gatewayAdminEndpoint`, `iamEndpoint`, `workspaceServiceEndpoint` | AI Gateway data/admin planes, IAM scopes, and AIRS Workspace Service (`/airs/workspace/v1`) |
 | `gatewayInferenceEndpoint`, `gatewayInferenceApiKey`, `gatewayInferenceModel`, `gatewayEmbeddingModel` | `gateway inference` (the API key is secret) |
 | `scanConcurrency` | carried over from the TypeScript CLI, 1–20 (default 5); `runtime topics eval` takes `--concurrency` |
 | `defaultOutput` | `pretty`, `table` or `json` |
@@ -86,8 +86,8 @@ unknown key makes the tenant file invalid.
 ## Two credential planes
 
 - **Management** commands (profiles, topics, DLP, red team, model security, gateway,
-  supply chain, API keys, reports, backups) authenticate with OAuth client credentials:
-  `mgmtClientId`, `mgmtClientSecret` and `mgmtTsgId`.
+  workspaces, scopes, supply chain, API keys, reports, backups) authenticate with OAuth
+  client credentials: `mgmtClientId`, `mgmtClientSecret` and `mgmtTsgId`.
 - **Scanning** (`runtime scan`, `runtime bulk-scan`, `runtime resume-poll`,
   `runtime topics eval`) uses `airsApiKey` or `airsApiToken`.
 - **Gateway inference** uses `gatewayInferenceApiKey`.

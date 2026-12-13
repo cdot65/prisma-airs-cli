@@ -35,6 +35,7 @@ pub enum MsList {
         enabled_rules: Option<Vec<String>>,
     },
     Rules {
+        artifact_type: Option<String>,
         source_type: Option<String>,
         search: Option<String>,
     },
@@ -45,6 +46,8 @@ pub enum MsList {
     },
     Scans {
         window: Window,
+        model_uuid: Option<String>,
+        supply_chain_group: Option<String>,
         eval_outcome: Option<String>,
         source_type: Option<String>,
         /// A non-empty `--scan-origin`: the client-filtered list (D181).
@@ -196,6 +199,8 @@ pub enum MsPlan {
     },
     /// `install` (§17.13): `--output` validated, then ignored (choice 32).
     Install(super::modelsec_install::InstallPlan),
+    /// Supply chain command groups (`scm-sdk 0.3.0`).
+    SupplyChain(Box<super::modelsec_supply_chain::SupplyChainPlan>),
 }
 
 impl MsPlan {
@@ -208,6 +213,7 @@ impl MsPlan {
             }
             Self::Write { .. } => InterruptContext::NothingChanged,
             Self::Install(_) => crate::modelsec::uv::nothing_installed(),
+            Self::SupplyChain(plan) => plan.interrupt_context(),
         }
     }
 
@@ -376,12 +382,14 @@ pub fn plan(group: &ModelSecGroup, explicit: Option<&str>) -> Result<Plan, CliEr
                 get(MsGet::Rule(uuid("security rule uuid", &args.uuid)?))
             }
             Some(MsRulesCommand::List(args)) => {
+                let artifact_type = filter("--artifact-type", args.artifact_type.as_ref())?;
                 let source_type = filter("--source-type", args.source_type.as_ref())?;
                 let search = filter("--search", args.search.as_ref())?;
                 let p = &args.paging;
                 let params = paging(p.limit.as_ref(), p.offset.as_ref(), p.all, p.max.as_ref())?;
                 list(
                     MsList::Rules {
+                        artifact_type,
                         source_type,
                         search,
                     },
@@ -467,6 +475,16 @@ pub fn plan(group: &ModelSecGroup, explicit: Option<&str>) -> Result<Plan, CliEr
                     args.end.as_deref(),
                     args.model_version.as_deref(),
                 )?;
+                let model_uuid = args
+                    .model_uuid
+                    .as_deref()
+                    .map(|value| uuid("model uuid", value))
+                    .transpose()?;
+                let supply_chain_group = args
+                    .supply_chain_group
+                    .as_deref()
+                    .map(|value| uuid("supply chain group uuid", value))
+                    .transpose()?;
                 let eval_outcome = filter("--eval-outcome", args.eval_outcome.as_ref())?;
                 let source_type = filter("--source-type", args.source_type.as_ref())?;
                 let scan_origin = filter("--scan-origin", args.scan_origin.as_ref())?;
@@ -476,6 +494,8 @@ pub fn plan(group: &ModelSecGroup, explicit: Option<&str>) -> Result<Plan, CliEr
                 list(
                     MsList::Scans {
                         window,
+                        model_uuid,
+                        supply_chain_group,
                         eval_outcome,
                         source_type,
                         scan_origin,
@@ -568,6 +588,30 @@ pub fn plan(group: &ModelSecGroup, explicit: Option<&str>) -> Result<Plan, CliEr
                 )
             }
         },
+        ModelSecCommand::ArtifactScans(group) => {
+            match super::modelsec_supply_chain::plan_artifact_scans(group, format)? {
+                Ok(plan) => MsPlan::SupplyChain(Box::new(plan)),
+                Err(help) => return Ok(Plan::GroupHelp(help)),
+            }
+        }
+        ModelSecCommand::Artifacts(group) => {
+            match super::modelsec_supply_chain::plan_artifacts(group, format)? {
+                Ok(plan) => MsPlan::SupplyChain(Box::new(plan)),
+                Err(help) => return Ok(Plan::GroupHelp(help)),
+            }
+        }
+        ModelSecCommand::SupplyChainGroups(group) => {
+            match super::modelsec_supply_chain::plan_supply_chain_groups(group, format)? {
+                Ok(plan) => MsPlan::SupplyChain(Box::new(plan)),
+                Err(help) => return Ok(Plan::GroupHelp(help)),
+            }
+        }
+        ModelSecCommand::ArtifactOverrides(group) => {
+            match super::modelsec_supply_chain::plan_artifact_overrides(group, format)? {
+                Ok(plan) => MsPlan::SupplyChain(Box::new(plan)),
+                Err(help) => return Ok(Plan::GroupHelp(help)),
+            }
+        }
     };
     Ok(Plan::ModelSecurity(Box::new(plan)))
 }
@@ -587,6 +631,9 @@ pub async fn dispatch(invocation: &mut Invocation, plan: MsPlan) -> Result<(), C
             super::modelsec_install::pypi_auth(invocation, url_file.as_ref(), format).await
         }
         MsPlan::Install(plan) => super::modelsec_install::install(invocation, &plan).await,
+        MsPlan::SupplyChain(plan) => {
+            super::modelsec_supply_chain::dispatch(invocation, *plan).await
+        }
     }
 }
 

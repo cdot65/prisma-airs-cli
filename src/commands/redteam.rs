@@ -332,10 +332,25 @@ fn planned_body<M>(
     Ok(value)
 }
 
+/// Validate `--workspace <id>` against `scm-sdk`'s `RedTeamClient::with_workspace` rule.
+pub(crate) fn validate_workspace_id(value: &str) -> Result<String, CliError> {
+    if value.is_empty() || value.len() > 256 || !value.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return Err(CliError::usage(
+            "Invalid --workspace: must be 1–256 printable ASCII characters with no whitespace",
+        ));
+    }
+    Ok(value.to_owned())
+}
+
 /// Plan a `redteam` command line; `--output` was validated already (§15.3 order).
 /// `debug` is the global `--debug` (the environment report refuses it, §15.17).
 pub fn plan(group: &RedteamGroup, explicit: Option<&str>, debug: bool) -> Result<Plan, CliError> {
     let format = output::validate_explicit(explicit)?;
+    let workspace = group
+        .workspace
+        .as_deref()
+        .map(validate_workspace_id)
+        .transpose()?;
     let pretty = format.unwrap_or(Format::Pretty);
     let interactive = || crate::input::Terminals::detect().interactive();
     use scm::airs::red_team::models as rtm;
@@ -1108,7 +1123,10 @@ pub fn plan(group: &RedteamGroup, explicit: Option<&str>, debug: bool) -> Result
             },
         },
     };
-    Ok(Plan::RedTeam(Box::new(plan)))
+    Ok(Plan::RedTeam {
+        plan: Box::new(plan),
+        workspace,
+    })
 }
 
 /// The environment report's checks (§15.17, in TS order) and its destination.
@@ -1389,8 +1407,16 @@ impl Invocation {
             TOKEN_BUDGET
         };
         clients.authenticate(options, budget).await?;
+        let red_team = match self.redteam_workspace.as_deref() {
+            Some(workspace) => clients.red_team.with_workspace(workspace).map_err(|_| {
+                CliError::usage(
+                    "Invalid --workspace: must be 1–256 printable ASCII characters with no whitespace",
+                )
+            })?,
+            None => clients.red_team,
+        };
         Ok(Connected {
-            client: clients.red_team,
+            client: red_team,
             default_output,
         })
     }
@@ -1484,7 +1510,7 @@ mod tests {
 
     fn rt_plan(args: &[&str]) -> RtPlan {
         match plan_of(args) {
-            Ok(Plan::RedTeam(plan)) => *plan,
+            Ok(Plan::RedTeam { plan, .. }) => *plan,
             Ok(_) => panic!("not a red team plan"),
             Err(error) => panic!("{args:?}: {error:?}"),
         }

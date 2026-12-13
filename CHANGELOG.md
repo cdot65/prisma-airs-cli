@@ -3,7 +3,38 @@
 Release notes for each version are in [docs/RELEASE-NOTES/](docs/RELEASE-NOTES/). This
 file records the changes to the repository itself.
 
-## Unreleased
+## 9.2.0 (2026-12-13)
+
+- **Adopt `scm-sdk = "=0.4.0"` across the workspace (full Tier 1–3 coverage).**
+  Release notes: [9.2.0](docs/RELEASE-NOTES/9.2.0.md).
+  - **SDK & core hygiene.** Bumped `scm-sdk` to `=0.4.0` (`PAN-AIRS/0.4.0-rust-sdk`,
+    picking up per-family split generated models and the December 2026 spec adoption),
+    chained `AI_GATEWAY_OFFICIAL_SECRET_FIELDS` and `oauth_client_secret` into Gateway
+    secret withholding, and surfaced SDK `ValidationDiagnostic` metadata in runtime error
+    facts and `--debug` logs.
+  - **Top-level `airs workspaces` and `airs scopes`.** Promoted workspace and IAM scope
+    management out of `airs gateway` to top-level `airs workspaces` (`workspace`) and
+    `airs scopes` (`scope`), using `WorkspaceServiceClient` (`/airs/workspace/v1`,
+    configurable via `workspaceServiceEndpoint`) as the primary backend with 3-step IAM
+    scope → workspace → bind provisioning and rollback, while keeping `airs gateway
+    workspaces` and `airs gateway scopes` as backwards-compatible aliases with deprecation
+    warnings.
+  - **Workspace scoping & 403 scope hints.** Added `--workspace <uuid>` control-plane
+    scoping on Gateway `configs`, `guardrails`, and `providers`, added `--workspace <id>`
+    on `airs redteam`, and added actionable hints for `WorkspaceScopeError` 403 responses.
+  - **AI Gateway 0.3.0 surfaces.** Added `airs gateway egress-allowlist` CRUD, `--tag` /
+    `--clear-tags` and filtered `list` on `gateway integrations` and `gateway mcp
+    integrations`, and `airs gateway inference` `messages`, `count-tokens`, and
+    `decisions`.
+  - **Model Security supply chain.** Added 4 new command groups under `airs model-security`
+    covering 21 operations (`artifact-scans`, `artifacts`, `supply-chain-groups` / `scsg`,
+    and `artifact-overrides`), plus `--model-uuid` / `--supply-chain-group` on `scans list`
+    and `--artifact-type` on `rules list`.
+  - **Enterprise DLP 0.3.0 surfaces.** Added 8 new command families under `airs runtime
+    dlp` covering 37 operations: `peripherals`, `ocr`, `endpoint-policies`,
+    `document-types` (including multipart upload), `edm-datasets`, `reports`,
+    `incidents` (`/v4/api/incidents`), and deprecated `legacy-incidents` (with deprecation
+    warning).
 
 - **Gateway reliability, 9.1.0 candidate.** Shared typed request preparation,
   deployment-update and service-key-create dry runs, privacy-protected local

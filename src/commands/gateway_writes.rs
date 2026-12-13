@@ -419,7 +419,18 @@ async fn send_typed(
     connected: &Connected,
 ) -> Result<(), CliError> {
     let words = plan.write.words(&connected.org, plan.workspace.as_deref());
-    let gateway = &connected.clients.gateway;
+    let scoped;
+    let gateway = match plan.workspace_scope.as_deref() {
+        Some(ws) => {
+            scoped = connected
+                .clients
+                .gateway
+                .with_workspace(ws)
+                .map_err(|_| CliError::usage(format!("Invalid workspaceId: {ws}")))?;
+            &scoped
+        }
+        None => &connected.clients.gateway,
+    };
     let mut answer = attempt(
         invocation,
         plan.write.plane(),

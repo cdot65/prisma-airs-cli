@@ -91,7 +91,11 @@ fn document_at(path: &[&str], marker: &str) -> OValue {
 #[test]
 fn every_sdk_secret_path_is_withheld() {
     assert!(!AI_GATEWAY_SECRET_FIELDS.is_empty());
-    for (operation, rules) in AI_GATEWAY_SECRET_FIELDS {
+    assert!(!AI_GATEWAY_OFFICIAL_SECRET_FIELDS.is_empty());
+    for (operation, rules) in AI_GATEWAY_SECRET_FIELDS
+        .iter()
+        .chain(AI_GATEWAY_OFFICIAL_SECRET_FIELDS.iter())
+    {
         let policies: Vec<&Policy> = POLICIES
             .iter()
             .copied()

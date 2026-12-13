@@ -177,6 +177,20 @@ impl GwPlan {
     }
 }
 
+/// Deprecation notices for gateway subcommands promoted to top-level.
+pub const WORKSPACES_DEPRECATED: &str =
+    "⚠ 'airs gateway workspaces' is deprecated — use 'airs workspaces'";
+pub const SCOPES_DEPRECATED: &str = "⚠ 'airs gateway scopes' is deprecated — use 'airs scopes'";
+
+/// Deprecation warnings for a `gateway` invocation, printed before validation.
+pub fn deprecation_warnings(group: &GatewayGroup) -> &'static [&'static str] {
+    match group.command.as_ref() {
+        Some(GatewayCommand::Workspaces(sub)) if sub.command.is_some() => &[WORKSPACES_DEPRECATED],
+        Some(GatewayCommand::Scopes(sub)) if sub.command.is_some() => &[SCOPES_DEPRECATED],
+        _ => &[],
+    }
+}
+
 /// `--plane data|admin` (TS text), `data` by default.
 fn plane(value: Option<&String>) -> Result<Option<GwPlane>, CliError> {
     match value.map(String::as_str) {
@@ -188,6 +202,11 @@ fn plane(value: Option<&String>) -> Result<Option<GwPlane>, CliError> {
             gateway::shown(other)
         ))),
     }
+}
+
+/// `--status active|archived` (TS text).
+pub(super) fn parse_status(value: Option<&String>) -> Result<Option<ListStatus>, CliError> {
+    status(value)
 }
 
 /// `--status active|archived` (TS text).
@@ -321,45 +340,9 @@ pub fn plan(group: &GatewayGroup, explicit: Option<&str>, debug: bool) -> Result
                 }
             }
         },
-        GatewayCommand::Scopes(group) => match &group.command {
-            None => return Ok(Plan::GroupHelp(&["gateway", "scopes"])),
-            Some(GwScopesCommand::List) => GwPlan::ScopesList { format },
-            Some(GwScopesCommand::Get(args)) => {
-                gateway::check_scope_name(&args.name)?;
-                GwPlan::ScopesGet {
-                    name: args.name.clone(),
-                    format,
-                }
-            }
-            Some(GwScopesCommand::Create(args)) => {
-                gateway::check_scope_name(&args.name)?;
-                GwPlan::ScopeCreate {
-                    name: args.name.clone(),
-                    description: args.description.clone(),
-                    format,
-                }
-            }
-            Some(GwScopesCommand::Bind(args)) => {
-                gateway::check_scope_name(&args.name)?;
-                gateway::check_resolved_ref("--workspace", &args.workspace)?;
-                GwPlan::ScopeBind {
-                    name: args.name.clone(),
-                    workspace: args.workspace.clone(),
-                    format,
-                }
-            }
-            Some(GwScopesCommand::Delete(args)) => {
-                gateway::check_scope_name(&args.name)?;
-                super::write_common::gate_on_terminals(
-                    args.force,
-                    &format!("delete IAM scope {}", args.name),
-                )?;
-                GwPlan::ScopeDelete {
-                    name: args.name.clone(),
-                    force: args.force,
-                }
-            }
-        },
+        GatewayCommand::Scopes(group) => {
+            return plan_scopes(group, format, &["gateway", "scopes"]);
+        }
         GatewayCommand::Telemetry(group) => match &group.command {
             None => return Ok(Plan::GroupHelp(&["gateway", "telemetry"])),
             Some(command) => return plan_telemetry(command, format),
@@ -369,8 +352,56 @@ pub fn plan(group: &GatewayGroup, explicit: Option<&str>, debug: bool) -> Result
     Ok(Plan::Gateway(Box::new(plan)))
 }
 
+/// Plan `scopes list|get|create|bind|delete` for both `airs scopes` and deprecated `airs gateway scopes`.
+pub(super) fn plan_scopes(
+    group: &crate::cli::GwScopesGroup,
+    format: Option<Format>,
+    help_path: &'static [&'static str],
+) -> Result<Plan, CliError> {
+    let plan = match &group.command {
+        None => return Ok(Plan::GroupHelp(help_path)),
+        Some(GwScopesCommand::List) => GwPlan::ScopesList { format },
+        Some(GwScopesCommand::Get(args)) => {
+            gateway::check_scope_name(&args.name)?;
+            GwPlan::ScopesGet {
+                name: args.name.clone(),
+                format,
+            }
+        }
+        Some(GwScopesCommand::Create(args)) => {
+            gateway::check_scope_name(&args.name)?;
+            GwPlan::ScopeCreate {
+                name: args.name.clone(),
+                description: args.description.clone(),
+                format,
+            }
+        }
+        Some(GwScopesCommand::Bind(args)) => {
+            gateway::check_scope_name(&args.name)?;
+            gateway::check_resolved_ref("--workspace", &args.workspace)?;
+            GwPlan::ScopeBind {
+                name: args.name.clone(),
+                workspace: args.workspace.clone(),
+                format,
+            }
+        }
+        Some(GwScopesCommand::Delete(args)) => {
+            gateway::check_scope_name(&args.name)?;
+            super::write_common::gate_on_terminals(
+                args.force,
+                &format!("delete IAM scope {}", args.name),
+            )?;
+            GwPlan::ScopeDelete {
+                name: args.name.clone(),
+                force: args.force,
+            }
+        }
+    };
+    Ok(Plan::Gateway(Box::new(plan)))
+}
+
 /// `workspaces create` (§19.6): the checks in order, the body, its schema.
-fn plan_workspace_create(
+pub(super) fn plan_workspace_create(
     args: &crate::cli::GwWorkspaceCreateArgs,
     format: Option<Format>,
 ) -> Result<GwPlan, CliError> {
@@ -429,7 +460,7 @@ fn plan_workspace_create(
 }
 
 /// `workspaces update <ref>` (§19.6).
-fn plan_workspace_update(
+pub(super) fn plan_workspace_update(
     args: &crate::cli::GwWorkspaceUpdateArgs,
     format: Option<Format>,
 ) -> Result<GwPlan, CliError> {

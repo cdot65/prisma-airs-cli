@@ -931,6 +931,7 @@ mod set {
                 "gatewayDataEndpoint",
                 "gatewayAdminEndpoint",
                 "iamEndpoint",
+                "workspaceServiceEndpoint",
                 "gatewayInferenceEndpoint",
                 "gatewayInferenceApiKey",
                 "gatewayInferenceModel",

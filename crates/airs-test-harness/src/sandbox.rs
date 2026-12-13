@@ -30,6 +30,7 @@ pub const ENDPOINT_KEYS: &[&str] = &[
     "aiGwDataEndpoint",
     "aiGwAdminEndpoint",
     "iamEndpoint",
+    "workspaceServiceEndpoint",
     "aiGwInferenceEndpoint",
     "typesafeBaseUrl",
 ];
@@ -39,6 +40,7 @@ const TS_URL_VALIDATED_KEYS: &[&str] = &[
     "mgmtDashboardEndpoint",
     "agentGuardDataEndpoint",
     "agentGuardMgmtEndpoint",
+    "workspaceServiceEndpoint",
     "typesafeBaseUrl",
 ];
 
@@ -85,6 +87,7 @@ impl FixtureConfig {
             .set("aiGwDataEndpoint", endpoint(paths::AIGW_DATA_PREFIX))
             .set("aiGwAdminEndpoint", endpoint("/ai_gw/admin/v2"))
             .set("iamEndpoint", endpoint("/iam"))
+            .set("workspaceServiceEndpoint", endpoint("/airs/workspace/v1"))
             .set("aiGwInferenceEndpoint", endpoint("/ai_gw/inference"))
             .set("typesafeBaseUrl", endpoint("/typesafe"));
         config

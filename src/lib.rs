@@ -95,6 +95,12 @@ where
             output.warning(warning);
         }
     }
+    // So do the deprecated `gateway workspaces` and `gateway scopes` paths.
+    if let Some(cli::TopCommand::Gateway(group)) = &cli.command {
+        for warning in commands::gateway::deprecation_warnings(group) {
+            output.warning(warning);
+        }
+    }
     // So does the hidden `--input` of `runtime bulk-scan` (DESIGN §14.1).
     if commands::uses_input_alias(&cli) {
         output.warning(commands::INPUT_DEPRECATED);

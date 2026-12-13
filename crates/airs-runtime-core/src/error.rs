@@ -284,6 +284,7 @@ pub struct ErrorFacts {
     pub service_code: Option<String>,
     pub request_id: Option<String>,
     pub remote_outcome: RemoteOutcome,
+    pub diagnostic: Option<scm::error::ValidationDiagnostic>,
 }
 
 impl ErrorFacts {
@@ -296,6 +297,7 @@ impl ErrorFacts {
             service_code: error.service_code().map(str::to_owned),
             request_id: error.request_id().map(str::to_owned),
             remote_outcome: error.remote_outcome(),
+            diagnostic: error.diagnostic().cloned(),
         }
     }
 
@@ -348,6 +350,9 @@ pub fn describe(facts: &ErrorFacts, context: &SdkContext<'_>) -> CliError {
     if let Some(status) = facts.http_status() {
         failure.message = api_error_message(facts, status, context.secrets);
         failure.status = Some(status);
+        if let Some(hint) = workspace_scope_hint_for_facts(facts) {
+            failure.details.push(hint.to_owned());
+        }
         if let Some(id) = facts
             .request_id
             .as_deref()
@@ -418,6 +423,41 @@ pub fn describe(facts: &ErrorFacts, context: &SdkContext<'_>) -> CliError {
 
 const OAUTH_SCHEMA: &str = "AISEC_OAUTH_ERROR:Token response did not match the OAuth schema";
 
+/// Actionable hint for a Red Team 403 workspace-scope refusal (`scm-sdk 0.3.0`).
+pub fn workspace_scope_hint(error: &scm::Error) -> Option<&'static str> {
+    workspace_scope_hint_text(scm::airs::red_team::WorkspaceScopeError::from_error(error)?)
+}
+
+fn workspace_scope_hint_for_facts(facts: &ErrorFacts) -> Option<&'static str> {
+    use scm::airs::red_team::WorkspaceScopeError;
+    if facts.http_status() != Some(403) {
+        return None;
+    }
+    let code = facts.service_code.as_deref()?;
+    if code == WorkspaceScopeError::MissingScopeHeader.code() {
+        workspace_scope_hint_text(WorkspaceScopeError::MissingScopeHeader)
+    } else if code == WorkspaceScopeError::MissingScopeAccess.code() {
+        workspace_scope_hint_text(WorkspaceScopeError::MissingScopeAccess)
+    } else {
+        None
+    }
+}
+
+fn workspace_scope_hint_text(
+    kind: scm::airs::red_team::WorkspaceScopeError,
+) -> Option<&'static str> {
+    use scm::airs::red_team::WorkspaceScopeError;
+    match kind {
+        WorkspaceScopeError::MissingScopeHeader => Some(
+            "Workspace scope required: re-run with --workspace <id> (list workspaces with 'airs workspaces list').",
+        ),
+        WorkspaceScopeError::MissingScopeAccess => Some(
+            "Workspace access denied: verify --workspace <id> and its IAM scope grant ('airs workspaces list', 'airs scopes list').",
+        ),
+        _ => None,
+    }
+}
+
 /// `<type>:API error <status>[; <title>; <detail>; <prop>: <reason>][ (errorCode: <code>)]`
 fn api_error_message(facts: &ErrorFacts, status: u16, secrets: &SecretSet) -> String {
     let error_type = if status >= 500 {
@@ -445,6 +485,68 @@ fn api_error_message(facts: &ErrorFacts, status: u16, secrets: &SecretSet) -> St
         message.push_str(&format!(" (errorCode: {code})"));
     }
     message
+}
+
+/// Format a value-free SDK [`scm::error::ValidationDiagnostic`] for `--debug` output or logs.
+///
+/// The diagnostic carries only embedded schema metadata (stage, field names, array
+/// indices, `MapMember` placeholders, and JSON kinds), never request or response values.
+pub fn format_diagnostic(diagnostic: &scm::error::ValidationDiagnostic) -> String {
+    let mut parts = vec![format!("stage={}", diagnostic.stage().as_str())];
+    if let Some(schema) = diagnostic.schema() {
+        parts.push(format!("schema={schema}"));
+    }
+    let path = diagnostic_path(diagnostic);
+    parts.push(format!("path={path}"));
+    if let Some(reason) = diagnostic.reason() {
+        parts.push(format!("reason={}", reason.as_str()));
+    }
+    if let Some(expected) = diagnostic.expected() {
+        parts.push(format!("expected={}", expected.as_str()));
+    }
+    if let Some(received) = diagnostic.received() {
+        parts.push(format!("received={}", received.as_str()));
+    }
+    if diagnostic.truncated() {
+        parts.push("truncated=true".to_owned());
+    }
+    parts.join(" ")
+}
+
+/// Format a diagnostic's schema path as `field.sub[0].*` (or `<root>` when empty).
+pub fn diagnostic_path(diagnostic: &scm::error::ValidationDiagnostic) -> String {
+    if diagnostic.path().is_empty() {
+        return "<root>".to_owned();
+    }
+    let mut out = String::new();
+    for segment in diagnostic.path() {
+        match segment {
+            scm::error::DiagnosticPathSegment::Field(name) => {
+                if !out.is_empty() {
+                    out.push('.');
+                }
+                out.push_str(name);
+            }
+            scm::error::DiagnosticPathSegment::Index(index) => {
+                out.push('[');
+                out.push_str(&index.to_string());
+                out.push(']');
+            }
+            scm::error::DiagnosticPathSegment::MapMember => {
+                if !out.is_empty() {
+                    out.push('.');
+                }
+                out.push('*');
+            }
+            _ => {
+                if !out.is_empty() {
+                    out.push('.');
+                }
+                out.push('?');
+            }
+        }
+    }
+    out
 }
 
 pub fn kind_name(kind: ErrorKind) -> &'static str {
@@ -487,6 +589,7 @@ mod tests {
             service_code: None,
             request_id: None,
             remote_outcome: RemoteOutcome::NotSent,
+            diagnostic: None,
         }
     }
 
@@ -782,5 +885,63 @@ mod tests {
             message,
             "AISEC_RESPONSE_VALIDATION:Response did not match the expected schema"
         );
+    }
+
+    #[test]
+    fn validation_diagnostic_extracts_and_formats_value_free_metadata() {
+        use scm::airs::gateway::models::GatewayConfigUpdateRequest;
+        use scm::validation::Mode;
+        let err =
+            GatewayConfigUpdateRequest::parse(serde_json::json!({"name": 123}), Mode::Request)
+                .unwrap_err();
+        let facts = ErrorFacts::of(&err);
+        let diag = facts
+            .diagnostic
+            .as_ref()
+            .expect("SDK 0.2.6+ attaches a ValidationDiagnostic on schema errors");
+        let summary = format_diagnostic(diag);
+        assert!(summary.contains("stage=request_validation"), "{summary}");
+        assert!(summary.contains("path=name"), "{summary}");
+        assert!(summary.contains("reason=wrong_type"), "{summary}");
+        assert!(summary.contains("expected=string"), "{summary}");
+        assert!(summary.contains("received=number"), "{summary}");
+        assert!(!summary.contains("123"), "must stay value-free: {summary}");
+    }
+
+    #[test]
+    fn workspace_scope_refusals_attach_actionable_hints() {
+        let secrets = SecretSet::default();
+        let ctx = context(&secrets, Plane::Management, Phase::Api);
+
+        let mut missing_header = facts(ErrorKind::Http, Some(403));
+        missing_header.service_code = Some("missing_scope_header".into());
+        let f1 = failure(describe(&missing_header, &ctx));
+        assert!(
+            f1.details
+                .iter()
+                .any(|d| d.contains("--workspace <id>") && d.contains("airs workspaces list")),
+            "{:?}",
+            f1.details
+        );
+
+        let mut missing_access = facts(ErrorKind::Http, Some(403));
+        missing_access.service_code = Some("missing_scope_access".into());
+        let f2 = failure(describe(&missing_access, &ctx));
+        assert!(
+            f2.details
+                .iter()
+                .any(|d| d.contains("airs scopes list") && d.contains("--workspace <id>")),
+            "{:?}",
+            f2.details
+        );
+
+        // Non-403 or unrelated 403 codes must not receive a workspace-scope hint.
+        let mut other_403 = facts(ErrorKind::Http, Some(403));
+        other_403.service_code = Some("forbidden".into());
+        assert!(failure(describe(&other_403, &ctx)).details.is_empty());
+
+        let mut wrong_status = facts(ErrorKind::Http, Some(400));
+        wrong_status.service_code = Some("missing_scope_header".into());
+        assert!(failure(describe(&wrong_status, &ctx)).details.is_empty());
     }
 }

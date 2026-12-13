@@ -29,6 +29,7 @@ use super::withhold_rules::values::{
 use super::withhold_rules::view::{self, Json, Kind};
 use crate::error::{SecretSet, WITHHELD};
 use crate::json::OValue;
+use scm::airs::gateway::AI_GATEWAY_OFFICIAL_SECRET_FIELDS;
 use scm::constants::{AI_GATEWAY_SECRET_FIELDS, AIGatewaySecretOperation as Op};
 
 /// The CLI's order-keeping value as the rules read its shapes (and the checker, in tests).
@@ -93,10 +94,12 @@ impl Policy {
     }
 }
 
-/// Every request and response path the SDK gives `operations`, in the SDK's order.
+/// Every request and response path the SDK gives `operations`, in the SDK's order
+/// (both the frozen baseline table and the official-spec additions from `scm-sdk 0.3.0`).
 fn sdk_paths(operations: &[Op]) -> impl Iterator<Item = Path> + '_ {
     AI_GATEWAY_SECRET_FIELDS
         .iter()
+        .chain(AI_GATEWAY_OFFICIAL_SECRET_FIELDS.iter())
         .filter(|(operation, _)| operations.contains(operation))
         .flat_map(|(_, rules)| rules.request.iter().chain(rules.response))
         .map(|rule| rule.path)
@@ -211,6 +214,7 @@ const NOT_AUDITED: [Op; 1] = [Op::TelemetryFilterBoundaries];
 fn audit_paths() -> impl Iterator<Item = Path> {
     AI_GATEWAY_SECRET_FIELDS
         .iter()
+        .chain(AI_GATEWAY_OFFICIAL_SECRET_FIELDS.iter())
         .filter(|(operation, _)| !NOT_AUDITED.contains(operation))
         .flat_map(|(_, rules)| rules.request.iter().chain(rules.response))
         .map(|rule| rule.path)

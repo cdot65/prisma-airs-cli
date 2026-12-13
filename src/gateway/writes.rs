@@ -16,6 +16,9 @@ use crate::json::{OValue, page_value};
 use crate::writes::OutcomeLines;
 use scm::ErrorKind;
 use scm::airs::gateway::AIGatewayClient;
+use scm::airs::gateway::models::official::{
+    CreateEgressAllowlistRequest, UpdateEgressAllowlistRequest,
+};
 use scm::airs::gateway::models::*;
 use serde_json::Value;
 
@@ -38,6 +41,9 @@ pub enum Write {
     DeploymentCreate,
     DeploymentUpdate(String),
     DeploymentArchive(String),
+    EgressAllowlistCreate,
+    EgressAllowlistUpdate(String),
+    EgressAllowlistDelete(String),
     IntegrationCreate,
     IntegrationUpdate(String),
     IntegrationDelete(String),
@@ -83,6 +89,9 @@ impl Write {
             Self::AdminGuardrailUpdate(_) => "gateway.admin_guardrails.update",
             Self::AdminGuardrailDelete(_) => "gateway.admin_guardrails.delete",
             Self::DeploymentArchive(_) => "gateway.deployments.archive",
+            Self::EgressAllowlistCreate => "gateway.egress_allowlist.create",
+            Self::EgressAllowlistUpdate(_) => "gateway.egress_allowlist.update",
+            Self::EgressAllowlistDelete(_) => "gateway.egress_allowlist.delete",
             Self::KeyCreate(KeyKind::Service) => "gateway.api_keys.service.create",
             Self::KeyCreate(KeyKind::User) => "gateway.api_keys.user.create",
             Self::KeyUpdate(_, _) => "gateway.api_keys.update",
@@ -217,12 +226,14 @@ pub fn kind_name(kind: KeyKind) -> &'static str {
     }
 }
 
-/// Members of an integration update body that carry a provider credential (§19.3).
-const INTEGRATION_SECRETS: [&str; 4] = [
+/// Members of an integration update body that carry a provider credential (§19.3,
+/// plus the official AI Gateway OAuth client secret added in scm-sdk 0.3.0).
+const INTEGRATION_SECRETS: [&str; 5] = [
     "azure_entra_client_secret",
     "aws_secret_access_key",
     "vertex_service_account_json",
     "custom_headers",
+    "oauth_client_secret",
 ];
 
 /// Members of an MCP integration update's `configurations` that carry a credential.
@@ -284,6 +295,9 @@ impl Write {
             Self::DeploymentCreate => ("POST", "/deployments".into()),
             Self::DeploymentUpdate(id) => ("PUT", format!("/deployments/{id}")),
             Self::DeploymentArchive(id) => ("DELETE", format!("/deployments/{id}")),
+            Self::EgressAllowlistCreate => ("POST", "/egress-allowlist".into()),
+            Self::EgressAllowlistUpdate(id) => ("PUT", format!("/egress-allowlist/{id}")),
+            Self::EgressAllowlistDelete(id) => ("DELETE", format!("/egress-allowlist/{id}")),
             Self::IntegrationCreate => ("POST", "/integrations".into()),
             Self::IntegrationUpdate(id) => ("PUT", format!("/integrations/{id}")),
             Self::IntegrationDelete(id) => ("DELETE", format!("/integrations/{id}")),
@@ -319,6 +333,7 @@ impl Write {
                 | Self::ProviderDelete(_)
                 | Self::KeyDelete(..)
                 | Self::DeploymentArchive(_)
+                | Self::EgressAllowlistDelete(_)
                 | Self::IntegrationDelete(_)
                 | Self::McpDelete(_)
                 | Self::AdminGuardrailDelete(_)
@@ -370,6 +385,13 @@ impl Write {
             },
             Self::DeploymentUpdate(i) => Words::new("deployment", id(i), "updated"),
             Self::DeploymentArchive(i) => Words::new("deployment", id(i), "archived"),
+            Self::EgressAllowlistCreate => Words::created("egress allowlist entry"),
+            Self::EgressAllowlistUpdate(i) => {
+                Words::new("egress allowlist entry", id(i), "updated")
+            }
+            Self::EgressAllowlistDelete(i) => {
+                Words::new("egress allowlist entry", id(i), "deleted")
+            }
             Self::IntegrationCreate => Words::created("integration"),
             Self::IntegrationUpdate(i) => Words::new("integration", id(i), "updated"),
             Self::IntegrationDelete(i) => Words::new("integration", id(i), "deleted"),
@@ -451,6 +473,10 @@ impl Write {
                 "Check '{p} gateway deployments list'; a registration whose credentials were not saved needs '{p} gateway deployments update <id> --rotate-auth true --secret-output <new file>'."
             ),
             Self::DeploymentUpdate(i) | Self::DeploymentArchive(i) => get("deployments", i),
+            Self::EgressAllowlistCreate => list("egress-allowlist"),
+            Self::EgressAllowlistUpdate(i) | Self::EgressAllowlistDelete(i) => {
+                get("egress-allowlist", i)
+            }
             Self::IntegrationCreate => list("integrations"),
             Self::McpCreate => list("mcp integrations"),
             Self::AdminGuardrailCreate => list("admin-guardrails"),
@@ -541,6 +567,10 @@ impl Write {
                 ),
             ),
             Self::DeploymentArchive(i) => Confirm::ts(format!("Archive deployment {i}?"), ""),
+            Self::EgressAllowlistDelete(i) => Confirm::ts(
+                format!("Permanently delete egress allowlist entry {i}?"),
+                "",
+            ),
             Self::ModelsSet(i) => Confirm::ts(format!("Replace model bindings on {i}?"), ""),
             Self::IntegrationWorkspacesSet(i) => {
                 Confirm::ts(format!("Replace workspace bindings on {i}?"), removed)
@@ -656,6 +686,7 @@ impl Write {
             | Self::ProviderUpdate(_)
             | Self::KeyUpdate(..)
             | Self::DeploymentUpdate(_)
+            | Self::EgressAllowlistUpdate(_)
             | Self::IntegrationUpdate(_)
             | Self::IntegrationWorkspacesSet(_)
             | Self::McpUpdate(_)
@@ -745,6 +776,8 @@ pub enum Typed {
     KeyRotate(GatewayApiKeyRotateRequest),
     DeploymentCreate(GatewayDeploymentCreateRequest),
     DeploymentUpdate(GatewayDeploymentUpdateRequest),
+    EgressAllowlistCreate(CreateEgressAllowlistRequest),
+    EgressAllowlistUpdate(UpdateEgressAllowlistRequest),
     IntegrationCreate(GatewayIntegrationCreateRequest),
     IntegrationUpdate(GatewayIntegrationUpdateRequest),
     ModelsSet(GatewayIntegrationModelsBulkUpdateRequest),
@@ -799,20 +832,42 @@ impl Typed {
             Write::DeploymentUpdate(_) => {
                 Self::DeploymentUpdate(v!(GatewayDeploymentUpdateRequest::parse)?)
             }
-            Write::IntegrationCreate => {
-                Self::IntegrationCreate(v!(GatewayIntegrationCreateRequest::parse)?)
+            Write::EgressAllowlistCreate => {
+                Self::EgressAllowlistCreate(v!(CreateEgressAllowlistRequest::parse)?)
             }
-            Write::IntegrationUpdate(_) => {
-                Self::IntegrationUpdate(v!(GatewayIntegrationUpdateRequest::parse)?)
+            Write::EgressAllowlistUpdate(_) => {
+                Self::EgressAllowlistUpdate(v!(UpdateEgressAllowlistRequest::parse)?)
             }
+            Write::IntegrationCreate => Self::IntegrationCreate(body::validate_schema(
+                body,
+                method,
+                &path,
+                "adopted:2026-12:GatewayIntegrationCreateRequestSchema",
+            )?),
+            Write::IntegrationUpdate(_) => Self::IntegrationUpdate(body::validate_schema(
+                body,
+                method,
+                &path,
+                "adopted:2026-12:GatewayIntegrationUpdateRequestSchema",
+            )?),
             Write::ModelsSet(_) => {
                 Self::ModelsSet(v!(GatewayIntegrationModelsBulkUpdateRequest::parse)?)
             }
             Write::IntegrationWorkspacesSet(_) => Self::IntegrationWorkspacesSet(v!(
                 GatewayIntegrationWorkspacesBulkUpdateRequest::parse,
             )?),
-            Write::McpCreate => Self::McpCreate(v!(McpIntegrationCreateRequest::parse)?),
-            Write::McpUpdate(_) => Self::McpUpdate(v!(McpIntegrationUpdateRequest::parse)?),
+            Write::McpCreate => Self::McpCreate(body::validate_schema(
+                body,
+                method,
+                &path,
+                "portkey:8e5da0e:McpIntegrationCreateRequestSchema",
+            )?),
+            Write::McpUpdate(_) => Self::McpUpdate(body::validate_schema(
+                body,
+                method,
+                &path,
+                "portkey:8e5da0e:McpIntegrationUpdateRequestSchema",
+            )?),
             Write::CapabilitiesSet(_) => {
                 Self::CapabilitiesSet(v!(McpIntegrationCapabilitiesBulkUpdateRequest::parse)?)
             }
@@ -911,6 +966,17 @@ impl Typed {
             (Write::DeploymentArchive(id), _) => {
                 gateway.deployments().delete(id, tsg, o).await.map(null)
             }
+            (Write::EgressAllowlistCreate, Self::EgressAllowlistCreate(b)) => {
+                page_value(&gateway.egress_allowlist().create(b, o).await?)
+            }
+            (Write::EgressAllowlistUpdate(id), Self::EgressAllowlistUpdate(b)) => {
+                page_value(&gateway.egress_allowlist().update(id, b, o).await?)
+            }
+            (Write::EgressAllowlistDelete(id), _) => gateway
+                .egress_allowlist()
+                .delete(id, o)
+                .await
+                .map(|_| OValue::Null),
             (Write::IntegrationCreate, Self::IntegrationCreate(b)) => {
                 page_value(&gateway.integrations().create(b, o).await?)
             }
@@ -1208,6 +1274,15 @@ mod tests {
             Write::IntegrationUpdate("i".into())
                 .confirm(
                     &json!({"configurations": {"custom_headers": {}}}),
+                    None,
+                    None
+                )
+                .is_some()
+        );
+        assert!(
+            Write::IntegrationUpdate("i".into())
+                .confirm(
+                    &json!({"configurations": {"oauth_client_secret": "FAKE-OAUTH-SECRET"}}),
                     None,
                     None
                 )

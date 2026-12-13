@@ -43,6 +43,7 @@ const sidebars: SidebarsConfig = {
         'commands/redteam',
         'commands/model-security',
         'commands/gateway',
+        'commands/workspaces',
         'commands/supplychain',
         'commands/mcp',
       ],

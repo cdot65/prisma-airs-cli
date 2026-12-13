@@ -12,6 +12,7 @@ environment report, and target backup and restore.
 ## Reads
 
 ```sh
+airs redteam --workspace <workspaceId> list --status COMPLETED --limit 5
 airs redteam list --status COMPLETED --limit 5
 airs redteam status <jobId>
 airs redteam categories --output json
@@ -20,6 +21,11 @@ airs redteam targets get <uuid>
 airs redteam prompt-sets download <uuid> --output-file template.csv
 airs redteam network-broker channels list --status ONLINE OFFLINE
 ```
+
+Pass `--workspace <id>` on `airs redteam` to scope Red Team requests to a specific
+workspace. If the service rejects a request with a workspace-scope `403`, `airs` prints an
+actionable hint indicating whether a workspace scope header was missing or access was
+denied.
 
 The red team commands use the selected tenant's `redTeamDataEndpoint`,
 `redTeamMgmtEndpoint` and `redTeamNetworkBrokerEndpoint` (else the AIRS defaults) with its

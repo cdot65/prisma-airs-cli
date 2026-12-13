@@ -63,6 +63,31 @@ naming a resource that may have been created. `--on-conflict reconcile` gives an
 archived-name collision a deterministic suffix, so a re-run verifies that copy instead of
 creating another.
 
+## Endpoint DLP, OCR, document types, EDM, reports and incidents
+
+```sh
+airs runtime dlp peripherals list --peripheral-type usb --with-groups true
+airs runtime dlp peripherals create --body-file usb.json
+airs runtime dlp ocr get --target-service gpcs
+airs runtime dlp ocr update --target-service gpcs --enablement REQUESTED
+airs runtime dlp endpoint-policies list --enabled true
+airs runtime dlp endpoint-policies patch <id> --body-file patch.json
+airs runtime dlp document-types create --body-file doc.json --file ./sample.pdf
+airs runtime dlp edm-datasets list --all
+airs runtime dlp reports get <reportId> --fetch-snippets --output json
+airs runtime dlp incidents query --time-range HOUR_24 --include-data-profiles --output json
+airs runtime dlp incidents results --token <queryToken> --offset 0 --page-size 50
+airs runtime dlp incidents get <incidentId> --include-snippets --output json
+airs runtime dlp incidents export --time-range DAY_7 --output json
+airs runtime dlp incidents update --body-file bulk-update.json --force
+```
+
+`incidents` uses the `/v4/api/incidents` endpoints (`query`, `results`, `get`, `export`,
+`update`). `incidents export` returns the `download_url` as data and never fetches it.
+Deprecated v1/v2 incident routes remain accessible under `airs runtime dlp legacy-incidents`
+for tenants that still depend on them, and emit a deprecation warning recommending
+`airs runtime dlp incidents`.
+
 ## Every flag
 
 Every command and flag is in the [command reference](../reference/commands/runtime.md#airs-runtime-dlp).

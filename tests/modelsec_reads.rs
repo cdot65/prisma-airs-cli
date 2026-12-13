@@ -1535,6 +1535,9 @@ mod checks {
         assert_eq!(
             names,
             [
+                "artifact-overrides",
+                "artifact-scans",
+                "artifacts",
                 "groups",
                 "install",
                 "labels",
@@ -1542,7 +1545,8 @@ mod checks {
                 "pypi-auth",
                 "rule-instances",
                 "rules",
-                "scans"
+                "scans",
+                "supply-chain-groups",
             ],
             "{help}"
         );

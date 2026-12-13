@@ -36,9 +36,11 @@ pub enum InventoryRead {
     },
     ConfigsGet {
         id: String,
+        workspace: Option<String>,
     },
     ConfigsVersions {
         id: String,
+        workspace: Option<String>,
     },
     DeploymentsList,
     DeploymentsGet {
@@ -47,14 +49,19 @@ pub enum InventoryRead {
     DeploymentsPing {
         id: String,
     },
+    EgressAllowlistList(EgressListPaging),
+    EgressAllowlistGet {
+        id: String,
+    },
     GuardrailsList {
         workspace: String,
     },
     GuardrailsGet {
         id: String,
+        workspace: Option<String>,
     },
     GuardrailsCatalog,
-    IntegrationsList,
+    IntegrationsList(Option<IntegrationsListFilter>),
     IntegrationsGet {
         id: String,
     },
@@ -65,7 +72,7 @@ pub enum InventoryRead {
     IntegrationWorkspaces {
         id: String,
     },
-    McpList,
+    McpList(Option<McpListFilter>),
     McpGet {
         id: String,
     },
@@ -92,6 +99,7 @@ pub enum InventoryRead {
     },
     ProvidersGet {
         id: String,
+        workspace: Option<String>,
     },
     AdminGuardrailsList(AdminPaging),
     AdminGuardrailsGet {
@@ -108,6 +116,36 @@ pub struct AdminPaging {
     pub workspace: Option<String>,
     pub page_size: Option<u64>,
     pub current_page: Option<u64>,
+}
+
+/// The query of `egress-allowlist list` (scm-sdk 0.3.0).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EgressListPaging {
+    pub search: Option<String>,
+    pub current_page: Option<u64>,
+    pub page_size: Option<u32>,
+}
+
+/// Optional filters for `integrations list` (`list_with_options`, scm-sdk 0.3.0).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IntegrationsListFilter {
+    pub current_page: Option<u64>,
+    pub page_size: Option<u32>,
+    pub workspace_id: Option<String>,
+    pub scope_type: Option<String>,
+    pub tags: Option<String>,
+}
+
+/// Optional filters for `mcp integrations list` (`list_with_options`, scm-sdk 0.2.5).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct McpListFilter {
+    pub organisation_id: Option<String>,
+    pub scope_type: Option<String>,
+    pub workspace_id: Option<String>,
+    pub page_size: Option<u32>,
+    pub current_page: Option<u64>,
+    pub search: Option<String>,
+    pub tags: Option<String>,
 }
 
 /// How a read's answer is printed (§19.3 "Generic list and detail renderers").
@@ -154,11 +192,12 @@ impl InventoryRead {
             Self::ConfigsList { .. } => Shape::List("configs"),
             Self::ConfigsVersions { .. } => Shape::List("config versions"),
             Self::DeploymentsList => Shape::List("deployments"),
+            Self::EgressAllowlistList(_) => Shape::List("egress allowlist entries"),
             Self::GuardrailsList { .. } => Shape::List("guardrails"),
-            Self::IntegrationsList => Shape::List("integrations"),
+            Self::IntegrationsList(_) => Shape::List("integrations"),
             Self::IntegrationsProviders => Shape::List("catalog providers"),
             Self::IntegrationModels { .. } => Shape::Models("integration models"),
-            Self::McpList => Shape::List("MCP integrations"),
+            Self::McpList(_) => Shape::List("MCP integrations"),
             Self::PluginsList => Shape::List("plugins"),
             Self::ProvidersList { .. } => Shape::List("providers"),
             Self::AdminGuardrailsList(_) => Shape::List("Admin guardrails"),
@@ -176,8 +215,8 @@ impl InventoryRead {
             Self::DeploymentsList | Self::DeploymentsGet { .. } | Self::DeploymentsPing { .. } => {
                 &withhold::DEPLOYMENTS
             }
-            Self::IntegrationsList | Self::IntegrationsGet { .. } => &withhold::INTEGRATIONS,
-            Self::McpList
+            Self::IntegrationsList(_) | Self::IntegrationsGet { .. } => &withhold::INTEGRATIONS,
+            Self::McpList(_)
             | Self::McpGet { .. }
             | Self::McpCapabilities { .. }
             | Self::McpMetadata { .. }

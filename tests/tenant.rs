@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 // ---------------------------------------------------------------------------------------
 
 /// The 27 airs-cli-rs schema keys in schema order (DESIGN §3.3).
-const KEYS: [&str; 27] = airs_test_harness::store::RUST_KEYS;
+const KEYS: [&str; 28] = airs_test_harness::store::RUST_KEYS;
 
 const LIST: &[&str] = &["runtime", "profiles", "list", "--output", "json"];
 const SCAN: &[&str] = &[

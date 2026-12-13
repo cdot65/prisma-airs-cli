@@ -265,6 +265,53 @@ pub fn string_map(flag: &str, values: &[String]) -> Result<Value, CliError> {
     Ok(Value::Object(map))
 }
 
+/// Validate a tag key against `^[a-zA-Z0-9_-]+$` (Gateway integration / MCP tags).
+fn valid_tag_key(key: &str) -> bool {
+    !key.is_empty()
+        && key
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+}
+
+/// `key=value`… → `{key: value}` (`--tag`), enforcing tag-key grammar and unique keys.
+pub fn tags_map(flag: &str, values: &[String]) -> Result<Value, CliError> {
+    let mut map = Map::new();
+    for raw in values {
+        let (key, item) = split_pair(raw, "key").map_err(|reason| invalid(flag, &reason))?;
+        if UNSAFE_KEYS.contains(&key) {
+            return Err(invalid(flag, &format!("Unsafe key: {}", super::shown(key))));
+        }
+        if !valid_tag_key(key) {
+            return Err(invalid(flag, "Tag keys must match ^[a-zA-Z0-9_-]+$"));
+        }
+        if map.contains_key(key) {
+            return Err(invalid(
+                flag,
+                &format!("Duplicate key: {}", super::shown(key)),
+            ));
+        }
+        map.insert(key.to_owned(), Value::String(item.to_owned()));
+    }
+    Ok(Value::Object(map))
+}
+
+/// `key=value`… → sorted JSON object string via `scm::airs::gateway::mcp_tags_filter`.
+pub fn tags_filter(flag: &str, values: &[String]) -> Result<String, CliError> {
+    let mut pairs = Vec::with_capacity(values.len());
+    for raw in values {
+        let (key, item) = split_pair(raw, "key").map_err(|reason| invalid(flag, &reason))?;
+        if UNSAFE_KEYS.contains(&key) {
+            return Err(invalid(flag, &format!("Unsafe key: {}", super::shown(key))));
+        }
+        if !valid_tag_key(key) {
+            return Err(invalid(flag, "Tag keys must match ^[a-zA-Z0-9_-]+$"));
+        }
+        pairs.push((key, item));
+    }
+    scm::airs::gateway::mcp_tags_filter(pairs)
+        .map_err(|_| invalid(flag, "Duplicate or invalid tag filter"))
+}
+
 /// One `--set path=value` (`value` as JSON, else the literal string) or `--set-string
 /// path=value` (the string); `Invalid --set: Expected path=value` without the argument
 /// (TS echoes it, D233).
@@ -660,6 +707,18 @@ pub fn validate<M>(
     parse: impl FnOnce(Value, scm::validation::Mode) -> scm::Result<M>,
 ) -> Result<M, CliError> {
     parse(body.clone(), scm::validation::Mode::Request).map_err(|_| schema_error(method, path))
+}
+
+/// Validate `body` against an explicit named SDK schema (`Mode::Request`) and deserialize `M`.
+pub fn validate_schema<M: serde::de::DeserializeOwned>(
+    body: &Value,
+    method: &str,
+    path: &str,
+    schema: &str,
+) -> Result<M, CliError> {
+    let normalized = scm::validation::parse(schema, body.clone(), scm::validation::Mode::Request)
+        .map_err(|_| schema_error(method, path))?;
+    serde_json::from_value(normalized).map_err(|_| schema_error(method, path))
 }
 
 #[cfg(test)]

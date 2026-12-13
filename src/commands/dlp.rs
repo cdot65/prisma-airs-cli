@@ -8,8 +8,9 @@
 
 use super::{Invocation, Plan};
 use crate::cli::{
-    DlpCommand, DlpDictionariesCommand, DlpFilteringCommand, DlpGroup, DlpListFlags,
-    DlpPatternsCommand, DlpProfilesCommand,
+    DlpCommand, DlpDictionariesCommand, DlpDocumentTypesCommand, DlpEdmDatasetsCommand,
+    DlpEndpointPoliciesCommand, DlpFilteringCommand, DlpGroup, DlpListFlags, DlpPatternsCommand,
+    DlpPeripheralsCommand, DlpProfilesCommand,
 };
 use crate::clients::{DlpClients, TOKEN_BUDGET, WALK_BUDGET};
 use crate::dlp::body::{self, Input, Texts, Write};
@@ -94,6 +95,10 @@ pub enum DlpPlan {
     Backup(Box<BackupRun>),
     /// `runtime dlp restore <file>` (§16.11).
     Restore(Box<RestoreRun>),
+    /// `runtime dlp document-types|edm-datasets|endpoint-policies|ocr|peripherals|reports`.
+    V2Extra(Box<super::dlp_v2_extras::DlpV2ExtraPlan>),
+    /// `runtime dlp incidents|legacy-incidents`.
+    Incidents(Box<super::dlp_incidents::DlpIncidentsPlan>),
 }
 
 /// A validated `runtime dlp backup`.
@@ -135,6 +140,8 @@ impl DlpPlan {
                 InterruptContext::NothingChanged
             }
             Self::Backup(_) => InterruptContext::Context(NO_BACKUP_WRITTEN.to_owned()),
+            Self::V2Extra(plan) => plan.interrupt_context(),
+            Self::Incidents(plan) => plan.interrupt_context(),
         }
     }
 
@@ -167,16 +174,45 @@ fn list_flags(group: &DlpGroup) -> Option<&DlpListFlags> {
             DlpDictionariesCommand::List(args) => Some(&args.paging),
             _ => None,
         },
-        DlpCommand::Backup(_) | DlpCommand::Restore(_) => None,
+        DlpCommand::DocumentTypes(group) => match group.command.as_ref()? {
+            DlpDocumentTypesCommand::List(args) => Some(&args.paging),
+            _ => None,
+        },
+        DlpCommand::EdmDatasets(group) => match group.command.as_ref()? {
+            DlpEdmDatasetsCommand::List(args) => Some(&args.paging),
+            _ => None,
+        },
+        DlpCommand::EndpointPolicies(group) => match group.command.as_ref()? {
+            DlpEndpointPoliciesCommand::List(args) => Some(&args.paging),
+            _ => None,
+        },
+        DlpCommand::Peripherals(group) => match group.command.as_ref()? {
+            DlpPeripheralsCommand::List(args) => Some(&args.paging),
+            _ => None,
+        },
+        DlpCommand::Backup(_)
+        | DlpCommand::Restore(_)
+        | DlpCommand::Incidents(_)
+        | DlpCommand::LegacyIncidents(_)
+        | DlpCommand::Ocr(_)
+        | DlpCommand::Reports(_) => None,
     }
 }
 
 /// The deprecation warnings of the hidden `--size` and `--page` (§16.3 "Validation
-/// order"), printed before any other check and never quiet-suppressed.
+/// order") and the deprecated `legacy-incidents` group, printed before any other check
+/// and never quiet-suppressed.
 pub fn deprecation_warnings(group: &DlpGroup) -> Vec<&'static str> {
-    list_flags(group)
+    let mut warnings = list_flags(group)
         .map(dlp::deprecation_warnings)
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if matches!(
+        group.command.as_ref(),
+        Some(DlpCommand::LegacyIncidents(sub)) if sub.command.is_some()
+    ) {
+        warnings.push(super::dlp_incidents::LEGACY_INCIDENTS_DEPRECATED);
+    }
+    warnings
 }
 
 fn get(kind: Kind, id: &str, keywords: bool, format: Option<Format>) -> Result<DlpPlan, CliError> {
@@ -784,6 +820,50 @@ pub fn plan(group: &DlpGroup, explicit: Option<&str>) -> Result<Plan, CliError> 
                 plan_delete(Kind::Dictionary, &args.id, args.force)?
             }
         },
+        DlpCommand::DocumentTypes(group) => {
+            match super::dlp_v2_extras::plan_document_types(group, format)? {
+                Some(plan) => DlpPlan::V2Extra(Box::new(plan)),
+                None => return Ok(Plan::GroupHelp(&["runtime", "dlp", "document-types"])),
+            }
+        }
+        DlpCommand::EdmDatasets(group) => {
+            match super::dlp_v2_extras::plan_edm_datasets(group, format)? {
+                Some(plan) => DlpPlan::V2Extra(Box::new(plan)),
+                None => return Ok(Plan::GroupHelp(&["runtime", "dlp", "edm-datasets"])),
+            }
+        }
+        DlpCommand::EndpointPolicies(group) => {
+            match super::dlp_v2_extras::plan_endpoint_policies(group, format)? {
+                Some(plan) => DlpPlan::V2Extra(Box::new(plan)),
+                None => return Ok(Plan::GroupHelp(&["runtime", "dlp", "endpoint-policies"])),
+            }
+        }
+        DlpCommand::Incidents(group) => {
+            match super::dlp_incidents::plan_incidents(group, format)? {
+                Some(plan) => DlpPlan::Incidents(Box::new(plan)),
+                None => return Ok(Plan::GroupHelp(&["runtime", "dlp", "incidents"])),
+            }
+        }
+        DlpCommand::LegacyIncidents(group) => {
+            match super::dlp_incidents::plan_legacy_incidents(group, format)? {
+                Some(plan) => DlpPlan::Incidents(Box::new(plan)),
+                None => return Ok(Plan::GroupHelp(&["runtime", "dlp", "legacy-incidents"])),
+            }
+        }
+        DlpCommand::Ocr(group) => match super::dlp_v2_extras::plan_ocr(group, format)? {
+            Some(plan) => DlpPlan::V2Extra(Box::new(plan)),
+            None => return Ok(Plan::GroupHelp(&["runtime", "dlp", "ocr"])),
+        },
+        DlpCommand::Peripherals(group) => {
+            match super::dlp_v2_extras::plan_peripherals(group, format)? {
+                Some(plan) => DlpPlan::V2Extra(Box::new(plan)),
+                None => return Ok(Plan::GroupHelp(&["runtime", "dlp", "peripherals"])),
+            }
+        }
+        DlpCommand::Reports(group) => match super::dlp_v2_extras::plan_reports(group, format)? {
+            Some(plan) => DlpPlan::V2Extra(Box::new(plan)),
+            None => return Ok(Plan::GroupHelp(&["runtime", "dlp", "reports"])),
+        },
     };
     Ok(Plan::Dlp(Box::new(plan)))
 }
@@ -811,6 +891,8 @@ pub async fn dispatch(invocation: &mut Invocation, plan: DlpPlan) -> Result<(), 
         DlpPlan::ProfileDeleteRefused { id } => super::dlp_profiles::refuse_delete(invocation, &id),
         DlpPlan::Backup(run) => super::dlp_backup::backup(invocation, &run).await,
         DlpPlan::Restore(run) => super::dlp_backup::restore(invocation, &run).await,
+        DlpPlan::V2Extra(plan) => super::dlp_v2_extras::dispatch(invocation, *plan).await,
+        DlpPlan::Incidents(plan) => super::dlp_incidents::dispatch(invocation, *plan).await,
     }
 }
 

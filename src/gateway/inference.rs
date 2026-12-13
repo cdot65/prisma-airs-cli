@@ -9,12 +9,15 @@ use crate::error::{CliError, SecretSet};
 use crate::json::OValue;
 use serde_json::{Map, Value};
 
-/// The three runtime calls.
+/// The runtime inference calls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Chat,
     Responses,
     Embeddings,
+    Messages,
+    CountTokens,
+    Decisions,
 }
 
 impl Kind {
@@ -24,6 +27,9 @@ impl Kind {
             Kind::Chat => "/chat/completions",
             Kind::Responses => "/responses",
             Kind::Embeddings => "/embeddings",
+            Kind::Messages => "/messages",
+            Kind::CountTokens => "/messages/count_tokens",
+            Kind::Decisions => "/decisions",
         }
     }
 
@@ -33,6 +39,11 @@ impl Kind {
             Kind::Embeddings => "gatewayEmbeddingModel",
             _ => "gatewayInferenceModel",
         }
+    }
+
+    /// Whether this operation supports SSE streaming.
+    pub fn supports_stream(self) -> bool {
+        matches!(self, Kind::Chat | Kind::Responses)
     }
 }
 
@@ -47,7 +58,7 @@ pub const ENDPOINT_REFUSED: &str = "AISEC_USER_REQUEST_PAYLOAD_ERROR:Inference e
 pub const STREAM_TABLE: &str = "Streaming supports --output pretty or json (JSONL), not table";
 
 /// The flags that shape the body (validated during planning).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct BodyFlags {
     pub prompt: Option<String>,
     pub model: Option<String>,
@@ -55,6 +66,9 @@ pub struct BodyFlags {
     pub max_tokens: Option<u64>,
     pub dimensions: Option<u64>,
     pub encoding: Option<String>,
+    pub system: Option<String>,
+    pub state: Option<String>,
+    pub questions: Option<Value>,
 }
 
 /// A positive safe integer in decimal digits, else `<flag> must be a positive integer`
@@ -107,7 +121,7 @@ pub fn body(
         (None, Some(prompt)) => {
             let mut body = Map::new();
             match kind {
-                Kind::Chat => {
+                Kind::Chat | Kind::Messages | Kind::CountTokens => {
                     body.insert(
                         "messages".into(),
                         serde_json::json!([{"role": "user", "content": prompt}]),
@@ -121,6 +135,12 @@ pub fn body(
         }
         (None, None) => Map::new(),
     };
+    if let Some(state) = &flags.state {
+        body.insert("state".into(), Value::String(state.clone()));
+    }
+    if let Some(questions) = &flags.questions {
+        body.insert("questions".into(), questions.clone());
+    }
     let model = match (&flags.model, body.get("model")) {
         (Some(model), _) => Some(Value::String(model.clone())),
         (None, None | Some(Value::Null)) => None,
@@ -146,9 +166,16 @@ fn finish(kind: Kind, flags: &BodyFlags, body: &mut Map<String, Value>) {
     if let Some(tokens) = flags.max_tokens {
         let key = match kind {
             Kind::Responses => "max_output_tokens",
+            Kind::Messages => "max_tokens",
             _ => "max_completion_tokens",
         };
         body.insert(key.into(), Value::from(tokens));
+    } else if kind == Kind::Messages && !body.contains_key("max_tokens") {
+        // Anthropic `/messages` requires `max_tokens`; default cleanly when passing a prompt.
+        body.insert("max_tokens".into(), Value::from(1024u64));
+    }
+    if let Some(system) = &flags.system {
+        body.insert("system".into(), Value::String(system.clone()));
     }
     if let Some(dimensions) = flags.dimensions {
         body.insert("dimensions".into(), Value::from(dimensions));
@@ -223,6 +250,13 @@ pub fn text(value: &OValue) -> String {
             .filter_map(|item| item.get("content").and_then(OValue::as_array))
             .flatten()
             .filter(|part| part.get("type").and_then(OValue::as_str) == Some("output_text"))
+            .map(|part| joined(part.get("text")))
+            .collect();
+    }
+    if let Some(content) = value.get("content").and_then(OValue::as_array) {
+        return content
+            .iter()
+            .filter(|part| part.get("type").and_then(OValue::as_str) == Some("text"))
             .map(|part| joined(part.get("text")))
             .collect();
     }

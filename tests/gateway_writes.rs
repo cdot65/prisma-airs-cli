@@ -156,13 +156,38 @@ fn usage_block(message: &str) -> String {
     format!("\n  ✗ {message}\n\n")
 }
 
+const WS_DEPRECATED: &str = "  ⚠ 'airs gateway workspaces' is deprecated — use 'airs workspaces'\n";
+const SCOPES_DEPRECATED: &str = "  ⚠ 'airs gateway scopes' is deprecated — use 'airs scopes'\n";
+
+fn strip_gw_deprecated<'a>(args: &[&str], stderr: &'a str) -> &'a str {
+    let first = args
+        .iter()
+        .copied()
+        .find(|arg| !arg.starts_with('-') && *arg != "gateway");
+    match first {
+        Some("workspaces" | "workspace") => {
+            stderr.strip_prefix(WS_DEPRECATED).unwrap_or_else(|| {
+                panic!("expected workspaces deprecation in stderr for {args:?}: {stderr}")
+            })
+        }
+        Some("scopes") => stderr.strip_prefix(SCOPES_DEPRECATED).unwrap_or_else(|| {
+            panic!("expected scopes deprecation in stderr for {args:?}: {stderr}")
+        }),
+        _ => stderr,
+    }
+}
+
 /// A usage error in a sandbox without any tenant: exit 2, the exact message, no request.
 fn assert_usage(args: &[&str], message: &str) {
     let f = bare();
     let out = f.gw(args);
     out.assert_code(2);
     assert_eq!(out.stdout, "", "{args:?}");
-    assert_eq!(out.stderr, usage_block(message), "{args:?}");
+    assert_eq!(
+        strip_gw_deprecated(args, &out.stderr),
+        usage_block(message),
+        "{args:?}"
+    );
     assert_eq!(f.server.request_count(), 0, "{args:?}");
 }
 
@@ -1819,7 +1844,7 @@ mod workspaces {
             out.stdout.contains(&format!("  Slug         {slug}\n")) || out.stdout.contains(slug)
         );
         assert_eq!(
-            out.stderr,
+            strip_gw_deprecated(&["workspaces"], &out.stderr),
             format!(
                 "  ✓ Workspace created: {}\n  IAM scope {SCOPE} created and bound to workspace {slug}. Grant that scope to the service accounts that should reach the workspace on the data plane.\n",
                 created_id()
@@ -1878,9 +1903,11 @@ mod workspaces {
             "{}",
             out.stderr
         );
-        assert!(out.stderr.starts_with(
-            "  ⚠ --scope-name 'ws_orphan_zzzzzz' shares no token with --name 'Production Two'. Operators find workspaces by scope in SCM Access Management; an unrelated name is easy to lose.\n"
-        ));
+        assert!(
+            strip_gw_deprecated(&["workspaces"], &out.stderr).starts_with(
+                "  ⚠ --scope-name 'ws_orphan_zzzzzz' shares no token with --name 'Production Two'. Operators find workspaces by scope in SCM Access Management; an unrelated name is easy to lose.\n"
+            )
+        );
         assert_usage(
             &["workspaces", "create", "--name", "x", "--existing-scope"],
             "--existing-scope requires --scope-name",
@@ -2068,7 +2095,7 @@ mod workspaces {
         out.assert_code(1);
         assert_eq!(out.stdout, "");
         assert!(
-            out.stderr.starts_with(&format!(
+            strip_gw_deprecated(&["workspaces"], &out.stderr).starts_with(&format!(
                 "  ✓ Workspace created: {}\n  IAM scope ",
                 created_id()
             )),
@@ -2109,7 +2136,10 @@ mod workspaces {
             json!({"description": "Production workloads, us-east"})
         );
         assert_eq!(out.json()["description"], "Production workloads, us-east");
-        assert_eq!(out.stderr, format!("  ✓ Workspace updated: {}\n", u(2)));
+        assert_eq!(
+            strip_gw_deprecated(&["workspaces"], &out.stderr),
+            format!("  ✓ Workspace updated: {}\n", u(2))
+        );
         // `--metadata` replaces `defaults` whole: a confirmation (refused off a terminal).
         assert_usage(
             &[
@@ -2140,7 +2170,7 @@ mod workspaces {
         let out = f.gw(&["workspaces", "update", "NoSuch", "--name", "x"]);
         out.assert_code(1);
         assert_eq!(
-            out.stderr,
+            strip_gw_deprecated(&["workspaces"], &out.stderr),
             error_block(
                 "Workspace 'NoSuch' was not found on the admin plane; nothing was sent",
                 None,
@@ -2158,7 +2188,7 @@ mod workspaces {
         out.assert_code(1);
         assert_eq!(out.stdout, "");
         assert!(
-            out.stderr
+            strip_gw_deprecated(&["workspaces"], &out.stderr)
                 .starts_with(&format!("  ✓ Workspace updated: {}\n", u(2)))
         );
         assert!(out.stderr.contains(
@@ -2190,15 +2220,17 @@ mod workspaces {
         );
         assert_eq!(out.stdout, "");
         assert_eq!(
-            out.stderr,
+            strip_gw_deprecated(&["workspaces"], &out.stderr),
             "  ✓ Workspace archived: Production\n  This is a soft delete — the workspace remains visible via `workspaces list --plane admin --status archived`. A `get` on it now answers 404; that is expected.\n"
         );
         let f = fx();
         let out = f.gw(&["workspaces", "delete", "ws-produc-985697", "--force"]);
         out.assert_success();
-        assert!(out.stderr.starts_with(
-            "  ⚠ `gateway workspace delete` is deprecated because this operation archives; use `gateway workspaces archive`.\n  ✓ Workspace archived: ws-produc-985697\n"
-        ));
+        assert!(
+            strip_gw_deprecated(&["workspaces"], &out.stderr).starts_with(
+                "  ⚠ `gateway workspace delete` is deprecated because this operation archives; use `gateway workspaces archive`.\n  ✓ Workspace archived: ws-produc-985697\n"
+            )
+        );
         assert_usage(
             &["workspaces", "archive", "Production"],
             "refusing to archive workspace Production without --force in non-interactive mode",
@@ -2284,7 +2316,11 @@ mod workspaces {
                 let out = f.gw(&args);
                 out.assert_code(1);
                 assert_eq!(out.stdout, "", "{args:?}");
-                assert_eq!(out.stderr, refusal(reference), "{args:?}");
+                assert_eq!(
+                    strip_gw_deprecated(&args, &out.stderr),
+                    refusal(reference),
+                    "{args:?}"
+                );
                 assert!(f.writes().is_empty(), "{args:?}");
                 // The writes read the admin list; a telemetry leaf reads its three lists
                 // for an exact id or slug before it gives up on the name (choice 127).
@@ -2361,7 +2397,7 @@ mod workspaces {
             assert_eq!(out.stdout, "", "{args:?}");
             let reference = args[if args[0] == "telemetry" { 3 } else { 2 }];
             assert_eq!(
-                out.stderr,
+                strip_gw_deprecated(&args, &out.stderr),
                 error_block(
                     &format!(
                         "Workspace '{reference}' cannot be resolved: the matching workspace carries no slug in the list answer; nothing was sent"
@@ -2413,7 +2449,7 @@ mod scopes {
             json!({"name": "ws_new_aaaaaa", "description": "", "resources": [], "tsgId": TSG, "id": format!("ws_new_aaaaaa:{TSG}")})
         );
         assert_eq!(
-            out.stderr,
+            strip_gw_deprecated(&["scopes"], &out.stderr),
             "  ✓ IAM scope created: ws_new_aaaaaa\n  The scope is not bound to anything yet — `workspaces create --existing-scope` or `scopes bind` finishes the job.\n"
         );
         assert_usage(
@@ -2452,7 +2488,7 @@ mod scopes {
             json!([{"metadata": [], "resource_id": "ws-main-a-349e0e", "resource_type": "workspace"}])
         );
         assert_eq!(
-            out.stderr,
+            strip_gw_deprecated(&["scopes"], &out.stderr),
             "  ✓ IAM scope ws_orphan_zzzzzz now binds 1 resource(s)\n"
         );
         assert_eq!(
@@ -2484,7 +2520,7 @@ mod scopes {
         ]);
         out.assert_code(1);
         assert_eq!(
-            out.stderr,
+            strip_gw_deprecated(&["scopes"], &out.stderr),
             error_block(
                 "IAM scope ws_orphan_zzzzzz was updated, but it does not bind workspace ws-main-a-349e0e; another change may have replaced it. Check it with 'airs gateway scopes get ws_orphan_zzzzzz'.",
                 None,
@@ -2502,7 +2538,10 @@ mod scopes {
         out.assert_success();
         assert_eq!(f.api(), [format!("DELETE {IAM}/scopes/ws_orphan_zzzzzz")]);
         assert_eq!(out.stdout, "");
-        assert_eq!(out.stderr, "  ✓ IAM scope deleted: ws_orphan_zzzzzz\n");
+        assert_eq!(
+            strip_gw_deprecated(&["scopes"], &out.stderr),
+            "  ✓ IAM scope deleted: ws_orphan_zzzzzz\n"
+        );
         assert_usage(
             &["scopes", "delete", "ws_orphan_zzzzzz"],
             "refusing to delete IAM scope ws_orphan_zzzzzz without --force in non-interactive mode",
@@ -3596,7 +3635,7 @@ mod interrupt {
             f.server.release_held();
             out.assert_code(130);
             assert_eq!(
-                out.stderr,
+                strip_gw_deprecated(&["workspaces"], &out.stderr),
                 format!("\n  ✗ Error: Interrupted; {context}\n\n"),
                 "{route:?}"
             );

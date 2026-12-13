@@ -14,15 +14,19 @@ AI Model Security operations — groups, rules, scans
 Usage: airs model-security [OPTIONS] [COMMAND]
 
 Commands:
-  groups          Manage security groups
-  install         Install the model-security-client Python package from AIRS PyPI
-  labels          Manage scan labels
-  models          Browse the scanned model catalog (read-only)
-  pypi-auth       Get PyPI authentication URL for Google Artifact Registry
-  rule-instances  Manage rule instances in groups
-  rules           Browse security rules
-  scans           Model security scan operations
-  help            Print this message or the help of the given subcommand(s)
+  artifact-overrides   Manage supply chain artifact trust overrides
+  artifact-scans       Manage supply chain artifact scans
+  artifacts            Browse scanned supply chain artifacts (read-only)
+  groups               Manage security groups
+  install              Install the model-security-client Python package from AIRS PyPI
+  labels               Manage scan labels
+  models               Browse the scanned model catalog (read-only)
+  pypi-auth            Get PyPI authentication URL for Google Artifact Registry
+  rule-instances       Manage rule instances in groups
+  rules                Browse security rules
+  scans                Model security scan operations
+  supply-chain-groups  Manage supply chain security groups and their rule instances [aliases: scsg]
+  help                 Print this message or the help of the given subcommand(s)
 
 Options:
       --output <format>  Output format: pretty, table, json
@@ -30,6 +34,350 @@ Options:
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
   -h, --help             Print help
+```
+
+## airs model-security artifact-overrides
+
+```text
+Manage supply chain artifact trust overrides
+
+Usage: airs model-security artifact-overrides [OPTIONS] [COMMAND]
+
+Commands:
+  create  Record an artifact trust override
+  delete  Delete an artifact trust override [aliases: rm]
+  get     Get an artifact trust override by UUID
+  list    List artifact trust overrides [aliases: ls]
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+### airs model-security artifact-overrides create
+
+```text
+Record an artifact trust override
+
+Usage: airs model-security artifact-overrides create [OPTIONS]
+
+Options:
+      --artifact-name <name>       Artifact name
+      --output <format>            Output format: pretty, table, json
+      --artifact-type <type>       Artifact type (e.g. SKILL, MODEL)
+      --quiet                      Suppress status and decorative output (data and errors still print)
+      --config <file>              JSON request file (mutually exclusive with override flags)
+      --debug                      Write redacted API diagnostics to a private JSONL file
+      --decision <decision>        Override decision (e.g. ALLOW, BLOCK)
+      --tenant <name>              Use this registered tenant for one invocation without changing the selection
+      --fingerprint <sha256>       SHA-256 artifact content fingerprint
+      --original-scan-uuid <uuid>  Optional original scan UUID
+      --reason <text>              Optional override reason
+      --trusted-by <user>          Approver identifier
+  -h, --help                       Print help
+```
+
+### airs model-security artifact-overrides delete
+
+```text
+Delete an artifact trust override
+
+Usage: airs model-security artifact-overrides delete [OPTIONS] <uuid>
+
+Arguments:
+  <uuid>  
+
+Options:
+      --force            Skip the confirmation prompt
+      --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+### airs model-security artifact-overrides get
+
+```text
+Get an artifact trust override by UUID
+
+Usage: airs model-security artifact-overrides get [OPTIONS] <uuid>
+
+Arguments:
+  <uuid>  
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+### airs model-security artifact-overrides list
+
+```text
+List artifact trust overrides
+
+Usage: airs model-security artifact-overrides list [OPTIONS]
+
+Options:
+      --artifact-name <name>  Filter by artifact name
+      --output <format>       Output format: pretty, table, json
+      --artifact-type <type>  Filter by artifact type (e.g. MODEL, SKILL)
+      --quiet                 Suppress status and decorative output (data and errors still print)
+      --debug                 Write redacted API diagnostics to a private JSONL file
+      --fingerprint <sha256>  Filter by content fingerprint
+      --query <text>          Free-text search query
+      --tenant <name>         Use this registered tenant for one invocation without changing the selection
+      --sort-dir <dir>        Sort direction (asc, desc)
+      --sort-field <field>    Sort field
+      --trusted-by <user>     Filter by approver
+      --limit <n>             Max results (default: "20")
+      --offset <n>            Item offset (default: 0)
+      --all                   Walk all pages
+      --max <n>               Maximum items with --all; 0 removes the cap (default: 10000)
+  -h, --help                  Print help
+```
+
+## airs model-security artifact-scans
+
+```text
+Manage supply chain artifact scans
+
+Usage: airs model-security artifact-scans [OPTIONS] [COMMAND]
+
+Commands:
+  create       Start an artifact scan from a JSON config file
+  evaluations  List rule evaluations for an artifact scan
+  get          Get an artifact scan by UUID
+  list         List artifact scans [aliases: ls]
+  lookup       Look up or register an artifact scan by content fingerprint
+  upload-url   Request an artifact upload URL
+  violations   List rule violations for an artifact scan
+  help         Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+### airs model-security artifact-scans create
+
+```text
+Start an artifact scan from a JSON config file
+
+Usage: airs model-security artifact-scans create [OPTIONS] --config <path>
+
+Options:
+      --config <path>    JSON file with connection params
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+### airs model-security artifact-scans evaluations
+
+```text
+List rule evaluations for an artifact scan
+
+Usage: airs model-security artifact-scans evaluations [OPTIONS] <scanUuid>
+
+Arguments:
+  <scanUuid>  
+
+Options:
+      --output <format>            Output format: pretty, table, json
+      --result <result>            Filter by evaluation result (e.g. PASSED, FAILED)
+      --quiet                      Suppress status and decorative output (data and errors still print)
+      --rule-instance-uuid <uuid>  Filter by rule instance UUID
+      --debug                      Write redacted API diagnostics to a private JSONL file
+      --sort-field <field>         Sort field
+      --sort-order <order>         Sort order (asc, desc)
+      --tenant <name>              Use this registered tenant for one invocation without changing the selection
+      --limit <n>                  Max results (default: "20")
+      --offset <n>                 Item offset (default: 0)
+      --all                        Walk all pages
+      --max <n>                    Maximum items with --all; 0 removes the cap (default: 10000)
+  -h, --help                       Print help
+```
+
+### airs model-security artifact-scans get
+
+```text
+Get an artifact scan by UUID
+
+Usage: airs model-security artifact-scans get [OPTIONS] <uuid>
+
+Arguments:
+  <uuid>  
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+### airs model-security artifact-scans list
+
+```text
+List artifact scans
+
+Usage: airs model-security artifact-scans list [OPTIONS]
+
+Options:
+      --artifact-type <type>  Filter by artifact types (repeatable, e.g. SKILL)
+      --output <format>       Output format: pretty, table, json
+      --end <iso>             Creation time end (ISO timestamp)
+      --quiet                 Suppress status and decorative output (data and errors still print)
+      --debug                 Write redacted API diagnostics to a private JSONL file
+      --fingerprint <sha256>  Filter by SHA-256 content fingerprint
+      --parent-uuid <uuid>    Filter by parent scan UUID
+      --tenant <name>         Use this registered tenant for one invocation without changing the selection
+      --search <query>        Search query
+      --sort-field <field>    Sort field
+      --sort-order <order>    Sort order (asc, desc)
+      --start <iso>           Creation time start (ISO timestamp)
+      --status <status>       Filter by scan statuses (repeatable)
+      --limit <n>             Max results (default: "20")
+      --offset <n>            Item offset (default: 0)
+      --all                   Walk all pages
+      --max <n>               Maximum items with --all; 0 removes the cap (default: 10000)
+  -h, --help                  Print help
+```
+
+### airs model-security artifact-scans lookup
+
+```text
+Look up or register an artifact scan by content fingerprint
+
+Usage: airs model-security artifact-scans lookup [OPTIONS]
+
+Options:
+      --channel <channel>     Channel (e.g. UI, API, CLI)
+      --output <format>       Output format: pretty, table, json
+      --config <file>         JSON request file (mutually exclusive with lookup flags)
+      --quiet                 Suppress status and decorative output (data and errors still print)
+      --debug                 Write redacted API diagnostics to a private JSONL file
+      --fingerprint <sha256>  SHA-256 artifact content fingerprint
+      --scsg-uuid <uuid>      Supply chain security group UUID
+      --tenant <name>         Use this registered tenant for one invocation without changing the selection
+  -h, --help                  Print help
+```
+
+### airs model-security artifact-scans upload-url
+
+```text
+Request an artifact upload URL
+
+Usage: airs model-security artifact-scans upload-url [OPTIONS]
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+### airs model-security artifact-scans violations
+
+```text
+List rule violations for an artifact scan
+
+Usage: airs model-security artifact-scans violations [OPTIONS] <scanUuid>
+
+Arguments:
+  <scanUuid>  
+
+Options:
+      --limit <n>        Max results (default: "20")
+      --output <format>  Output format: pretty, table, json
+      --offset <n>       Item offset (default: 0)
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --all              Walk all pages
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --max <n>          Maximum items with --all; 0 removes the cap (default: 10000)
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+## airs model-security artifacts
+
+```text
+Browse scanned supply chain artifacts (read-only)
+
+Usage: airs model-security artifacts [OPTIONS] [COMMAND]
+
+Commands:
+  get   Get a scanned artifact by UUID
+  list  List scanned artifacts of one artifact type [aliases: ls]
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+### airs model-security artifacts get
+
+```text
+Get a scanned artifact by UUID
+
+Usage: airs model-security artifacts get [OPTIONS] <uuid>
+
+Arguments:
+  <uuid>  
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+### airs model-security artifacts list
+
+```text
+List scanned artifacts of one artifact type
+
+Usage: airs model-security artifacts list [OPTIONS] --artifact-type <type>
+
+Options:
+      --artifact-type <type>  Artifact type to list (required, e.g. SKILL)
+      --output <format>       Output format: pretty, table, json
+      --channel <channel>     Filter by latest version channels (repeatable)
+      --quiet                 Suppress status and decorative output (data and errors still print)
+      --debug                 Write redacted API diagnostics to a private JSONL file
+      --end <iso>             Creation time end (ISO timestamp)
+      --fingerprint <sha256>  Filter by content fingerprint
+      --tenant <name>         Use this registered tenant for one invocation without changing the selection
+      --outcome <outcome>     Filter by latest version outcomes (repeatable)
+      --search <query>        Search query
+      --sort-field <field>    Sort field
+      --sort-order <order>    Sort order (asc, desc)
+      --source-type <type>    Filter by latest version source types (repeatable)
+      --start <iso>           Creation time start (ISO timestamp)
+      --limit <n>             Max results (default: "20")
+      --offset <n>            Item offset (default: 0)
+      --all                   Walk all pages
+      --max <n>               Maximum items with --all; 0 removes the cap (default: 10000)
+  -h, --help                  Print help
 ```
 
 ## airs model-security groups
@@ -572,17 +920,18 @@ List available security rules
 Usage: airs model-security rules list [OPTIONS]
 
 Options:
-      --output <format>     Output format: pretty, table, json
-      --source-type <type>  Filter by source type
-      --quiet               Suppress status and decorative output (data and errors still print)
-      --search <query>      Search by name or UUID
-      --debug               Write redacted API diagnostics to a private JSONL file
-      --limit <n>           Max results (default: "20")
-      --offset <n>          Item offset (default: 0)
-      --tenant <name>       Use this registered tenant for one invocation without changing the selection
-      --all                 Walk all pages
-      --max <n>             Maximum items with --all; 0 removes the cap (default: 10000)
-  -h, --help                Print help
+      --artifact-type <type>  Filter by artifact type (e.g. MODEL, SKILL)
+      --output <format>       Output format: pretty, table, json
+      --quiet                 Suppress status and decorative output (data and errors still print)
+      --source-type <type>    Filter by source type
+      --debug                 Write redacted API diagnostics to a private JSONL file
+      --search <query>        Search by name or UUID
+      --limit <n>             Max results (default: "20")
+      --tenant <name>         Use this registered tenant for one invocation without changing the selection
+      --offset <n>            Item offset (default: 0)
+      --all                   Walk all pages
+      --max <n>               Maximum items with --all; 0 removes the cap (default: 10000)
+  -h, --help                  Print help
 ```
 
 ## airs model-security scans
@@ -717,22 +1066,24 @@ List model security scans
 Usage: airs model-security scans list [OPTIONS]
 
 Options:
-      --model-version <uuid>    Filter scans by model version UUID
-      --output <format>         Output format: pretty, table, json
-      --quiet                   Suppress status and decorative output (data and errors still print)
-      --start <iso>             Creation time start (ISO timestamp)
-      --debug                   Write redacted API diagnostics to a private JSONL file
-      --end <iso>               Creation time end (ISO timestamp)
-      --eval-outcome <outcome>  Filter by eval outcome
-      --tenant <name>           Use this registered tenant for one invocation without changing the selection
-      --source-type <type>      Filter by source type
-      --scan-origin <origin>    Filter by scan origin
-      --search <query>          Search scans
-      --limit <n>               Max results (default: "20")
-      --offset <n>              Item offset (default: 0)
-      --all                     Walk all pages
-      --max <n>                 Maximum items with --all; 0 removes the cap (default: 10000)
-  -h, --help                    Print help
+      --model-uuid <uuid>          Filter scans by model UUID
+      --output <format>            Output format: pretty, table, json
+      --model-version <uuid>       Filter scans by model version UUID
+      --quiet                      Suppress status and decorative output (data and errors still print)
+      --debug                      Write redacted API diagnostics to a private JSONL file
+      --supply-chain-group <uuid>  Filter scans by supply chain security group UUID
+      --start <iso>                Creation time start (ISO timestamp)
+      --tenant <name>              Use this registered tenant for one invocation without changing the selection
+      --end <iso>                  Creation time end (ISO timestamp)
+      --eval-outcome <outcome>     Filter by eval outcome
+      --source-type <type>         Filter by source type
+      --scan-origin <origin>       Filter by scan origin
+      --search <query>             Search scans
+      --limit <n>                  Max results (default: "20")
+      --offset <n>                 Item offset (default: 0)
+      --all                        Walk all pages
+      --max <n>                    Maximum items with --all; 0 removes the cap (default: 10000)
+  -h, --help                       Print help
 
 Examples:
   $ airs model-security scans list
@@ -778,4 +1129,212 @@ Options:
       --max <n>          Maximum items with --all; 0 removes the cap (default: 10000)
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
   -h, --help             Print help
+```
+
+## airs model-security supply-chain-groups
+
+```text
+Manage supply chain security groups and their rule instances
+
+Usage: airs model-security supply-chain-groups [OPTIONS] [COMMAND]
+
+Commands:
+  create          Create a supply chain security group
+  delete          Delete a supply chain security group [aliases: rm]
+  get             Get a supply chain security group by UUID
+  list            List supply chain security groups [aliases: ls]
+  rule-instances  Manage rule instances inside a supply chain security group
+  update          Update a supply chain security group
+  help            Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+### airs model-security supply-chain-groups create
+
+```text
+Create a supply chain security group
+
+Usage: airs model-security supply-chain-groups create [OPTIONS]
+
+Options:
+      --config <file>       JSON config file for the group (mutually exclusive with --name/--description)
+      --output <format>     Output format: pretty, table, json
+      --description <text>  Group description
+      --quiet               Suppress status and decorative output (data and errors still print)
+      --debug               Write redacted API diagnostics to a private JSONL file
+      --name <name>         Group name
+      --tenant <name>       Use this registered tenant for one invocation without changing the selection
+  -h, --help                Print help
+```
+
+### airs model-security supply-chain-groups delete
+
+```text
+Delete a supply chain security group
+
+Usage: airs model-security supply-chain-groups delete [OPTIONS] <uuid>
+
+Arguments:
+  <uuid>  
+
+Options:
+      --force            Skip the confirmation prompt
+      --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+### airs model-security supply-chain-groups get
+
+```text
+Get a supply chain security group by UUID
+
+Usage: airs model-security supply-chain-groups get [OPTIONS] <uuid>
+
+Arguments:
+  <uuid>  
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+### airs model-security supply-chain-groups list
+
+```text
+List supply chain security groups
+
+Usage: airs model-security supply-chain-groups list [OPTIONS]
+
+Options:
+      --output <format>     Output format: pretty, table, json
+      --search <query>      Search query
+      --quiet               Suppress status and decorative output (data and errors still print)
+      --sort-dir <dir>      Sort direction (asc, desc)
+      --debug               Write redacted API diagnostics to a private JSONL file
+      --sort-field <field>  Sort field (created_at, updated_at)
+      --source-type <type>  Filter by source types (repeatable)
+      --tenant <name>       Use this registered tenant for one invocation without changing the selection
+      --limit <n>           Max results (default: "20")
+      --offset <n>          Item offset (default: 0)
+      --all                 Walk all pages
+      --max <n>             Maximum items with --all; 0 removes the cap (default: 10000)
+  -h, --help                Print help
+```
+
+### airs model-security supply-chain-groups rule-instances
+
+```text
+Manage rule instances inside a supply chain security group
+
+Usage: airs model-security supply-chain-groups rule-instances [OPTIONS] [COMMAND]
+
+Commands:
+  get     Get one rule instance in a supply chain security group
+  list    List rule instances in a supply chain security group [aliases: ls]
+  update  Bulk update rule instances in a supply chain security group from a JSON file
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs model-security supply-chain-groups rule-instances get
+
+```text
+Get one rule instance in a supply chain security group
+
+Usage: airs model-security supply-chain-groups rule-instances get [OPTIONS] <groupUuid> <instanceUuid>
+
+Arguments:
+  <groupUuid>     
+  <instanceUuid>  
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs model-security supply-chain-groups rule-instances list
+
+```text
+List rule instances in a supply chain security group
+
+Usage: airs model-security supply-chain-groups rule-instances list [OPTIONS] <groupUuid>
+
+Arguments:
+  <groupUuid>  
+
+Options:
+      --artifact-type <type>       Filter by artifact type (e.g. MODEL, SKILL)
+      --output <format>            Output format: pretty, table, json
+      --is-custom <bool>           Filter by custom rule flag (true or false)
+      --quiet                      Suppress status and decorative output (data and errors still print)
+      --debug                      Write redacted API diagnostics to a private JSONL file
+      --security-rule-uuid <uuid>  Filter by security rule UUID
+      --state <state>              Filter by state (DISABLED, ALLOWING, BLOCKING)
+      --tenant <name>              Use this registered tenant for one invocation without changing the selection
+      --limit <n>                  Max results (default: "20")
+      --offset <n>                 Item offset (default: 0)
+      --all                        Walk all pages
+      --max <n>                    Maximum items with --all; 0 removes the cap (default: 10000)
+  -h, --help                       Print help
+```
+
+#### airs model-security supply-chain-groups rule-instances update
+
+```text
+Bulk update rule instances in a supply chain security group from a JSON file
+
+Usage: airs model-security supply-chain-groups rule-instances update [OPTIONS] --config <file> <groupUuid>
+
+Arguments:
+  <groupUuid>  
+
+Options:
+      --config <file>    JSON file containing bulk rule instance updates (`{"rule_instances": {...}}`)
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+### airs model-security supply-chain-groups update
+
+```text
+Update a supply chain security group
+
+Usage: airs model-security supply-chain-groups update [OPTIONS] <uuid>
+
+Arguments:
+  <uuid>  
+
+Options:
+      --config <file>       JSON patch file for the group (mutually exclusive with --name/--description)
+      --output <format>     Output format: pretty, table, json
+      --description <text>  New group description
+      --quiet               Suppress status and decorative output (data and errors still print)
+      --debug               Write redacted API diagnostics to a private JSONL file
+      --name <name>         New group name
+      --tenant <name>       Use this registered tenant for one invocation without changing the selection
+  -h, --help                Print help
 ```

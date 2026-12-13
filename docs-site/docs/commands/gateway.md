@@ -6,8 +6,10 @@ sidebar_position: 7
 # `airs gateway`
 
 `airs gateway` (the TypeScript CLI's `aigateway`) manages and observes Prisma AIRS AI
-Gateway: workspaces and scopes, telemetry, the inventory and admin guardrails, writes,
-inference and the environment report.
+Gateway: telemetry, inventory, egress allowlists, admin guardrails, writes, inference and
+the environment report. Workspace and IAM scope management have been promoted to top-level
+[`airs workspaces` and `airs scopes`](./workspaces.md); `airs gateway workspaces` and
+`airs gateway scopes` remain as backwards-compatible aliases with a deprecation warning.
 
 ## Reads
 
@@ -22,8 +24,13 @@ airs gateway telemetry requests --workspace ws-main-a-349e0e --start 2026-10-01T
 airs gateway telemetry group-by model --workspace ws-main-a-349e0e --columns cost,total_tokens
 airs gateway telemetry logs list --workspace ws-main-a-349e0e --page-size 20 --current-page 1
 airs gateway configs list --workspace 16f7e90d-382a-4e78-b577-1b01eb5f8297
-airs gateway providers get 2c1e5f0a-7d43-4b8e-9a51-0f2d3c4b5a69 --output json
+airs gateway configs get <uuid> --workspace 16f7e90d-382a-4e78-b577-1b01eb5f8297
+airs gateway providers get 2c1e5f0a-7d43-4b8e-9a51-0f2d3c4b5a69 --workspace 16f7e90d-382a-4e78-b577-1b01eb5f8297 --output json
+airs gateway guardrails get <uuid> --workspace 16f7e90d-382a-4e78-b577-1b01eb5f8297
+airs gateway egress-allowlist list --output json
+airs gateway integrations list --tag env=prod
 airs gateway integrations providers                # the catalog slugs
+airs gateway mcp integrations list --tag team=secops
 airs gateway audit-logs list --days 1 --reveal-sensitive
 airs gateway organisations auth-settings get       # the selected tenant's TSG
 airs gateway admin-guardrails list --page-size 50 --current-page 0
@@ -119,8 +126,12 @@ airs gateway scopes bind ws_production_bx7qw0 --workspace ws-produc-985697
 airs gateway configs create --name routing --workspace <uuid> --file config.json --set config.retry.attempts=3
 airs gateway api-keys service create --name ci --scopes completions.write --type service --workspace <uuid> --secret-output ./ci-key.json
 airs gateway api-keys service rotate <id> --secret-output ./rotated.json
-airs gateway integrations create --ai-provider openai --name openai-prod --slug openai-prod --key-stdin < provider.key
+airs gateway integrations create --ai-provider openai --name openai-prod --slug openai-prod --tag env=prod --key-stdin < provider.key
+airs gateway integrations update <id> --clear-tags
 airs gateway integrations workspaces set <id> --workspace-binding ws-main-a-349e0e=true --preserve-existing
+airs gateway egress-allowlist create --host api.openai.com --description "OpenAI API"
+airs gateway egress-allowlist update <id> --clear-description
+airs gateway egress-allowlist delete <id> --force
 airs gateway deployments update <id> --rotate-auth true --secret-output ./edge-credentials.json
 airs gateway admin-guardrails mcp-servers sync <guardrail-id> --file mappings.json --force
 ```
@@ -223,6 +234,9 @@ airs gateway inference chat --file request.json --model openai__gpt-x --output j
 airs gateway inference responses "Hi" --stream                     # text as it arrives
 airs gateway inference responses "Hi" --stream --output json       # one event per line (JSONL)
 airs gateway inference embeddings "hello" --dimensions 256 --encoding float
+airs gateway inference messages "Summarise our retry policy" --max-tokens 256
+airs gateway inference count-tokens "How many tokens is this?" --output json
+airs gateway inference decisions --file decision.json --output json
 airs gateway report --workspace ws-main-a-349e0e --output-file ./gateway-daily.html
 airs gateway dashboard --workspace "Main A" --days 7 --strict --output-file - > weekly.html
 ```
