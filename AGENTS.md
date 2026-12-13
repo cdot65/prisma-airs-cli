@@ -4,7 +4,7 @@
 TypeScript `airs-cli`, which this repository held until 7.x; from 8.0 the repository holds
 only the Rust CLI, and nothing is compared against the TypeScript CLI any more (the
 TypeScript parity tests and reference build were removed on 2026-11-08). It is built on
-the `scm-sdk` crate, imported as `scm`, at the exact pin `=0.2.6` from crates.io
+the `scm-sdk` crate, imported as `scm`, at the exact pin `=0.4.0` from crates.io
 (DESIGN §15.25). The scope and the milestone order are recorded in
 [docs/MILESTONES.md](docs/MILESTONES.md).
 
@@ -105,3 +105,133 @@ title starts with `[Prisma AIRS CLI] `. Never put this project's work on any oth
 - Board activity alone authorizes no implementation, deploy, commit, push or message.
 
 Details: `docs/agents/issue-tracker.md`.
+
+---
+
+# Using the `airs` CLI
+
+`airs` (also invoked as `airs-cli` or `airs-cli-rs`) is the native Rust CLI for
+Palo Alto Networks Prisma AIRS, built on `scm-sdk` (`=0.4.0`). Full generated
+flag documentation lives in [docs-site/docs/reference/commands/](docs-site/docs/reference/commands/)
+and at https://cdot65.github.io/prisma-airs-cli/.
+
+## Agentic operating rules
+
+1. **Tenant files are the only configuration source.** Credentials and endpoints
+   live exclusively in `config.toml` and `tenants/<name>.toml` under
+   `AIRS_CLI_CONFIG_DIR`, `$XDG_CONFIG_HOME/airs-cli`, or `~/.config/airs-cli`.
+   Never export or rely on legacy `PANW_*` environment variables — the CLI ignores them.
+2. **Always check setup first.** Run `airs tenant list --output json` and
+   `airs doctor --output json` before live API calls. Use `--tenant <name>` for
+   one-off invocations instead of mutating the globally selected tenant.
+3. **Always request JSON for parsing.** Pass `--output json` (valid values are
+   `pretty`, `table`, `json` — there is no `yaml` or `csv` output flag).
+   `stdout` carries data only; `stderr` carries status lines (silenced by
+   `--quiet`) and errors.
+4. **Respect exit codes:** `0` = success, `1` = operational/API failure,
+   `2` = usage/argument validation error (checked before touching the tenant),
+   `130` / `143` = interrupted.
+5. **Observe the three credential planes:**
+   - **Management OAuth (`mgmt*`)**: profiles, topics, API keys, customer apps,
+     DLP, workspaces, scopes, Gateway control plane, Red Team, Model Security,
+     and Supply Chain.
+   - **Runtime scan (`airsApiKey` / `airsApiToken`, or named `--scanner <name>`)**:
+     `airs runtime scan`, `bulk-scan`, `resume-poll`.
+   - **Gateway inference key**: `airs gateway inference` (no SCM OAuth required).
+6. **Confirm destructive operations.** Destructive mutations (`delete`, `archive`,
+   `abort`, `cleanup`, `restore`) prompt interactively unless `--force` is passed.
+   Get explicit user confirmation before passing `--force`, and prefer read-only
+   inspection or `backup` commands first.
+7. **Handle secrets and scan verdicts fail-closed.** Never inspect raw tenant
+   TOML files for secret values; use `airs tenant read` (always redacted).
+   `airs runtime api-keys create` writes keys only to a new `0600` `--key-file`
+   and never prints them. Never treat unknown, failed, or timed-out scan results
+   as `allow`. Use `--debug` to capture redacted JSONL API traces when diagnosing errors.
+
+## Global flags
+
+Every subcommand accepts:
+
+- `--output <pretty|table|json>` — output format (default from tenant `defaultOutput` or `pretty`)
+- `--quiet` — suppress status/progress lines on stderr (data and errors still print)
+- `--debug` — write redacted API diagnostics to a private JSONL file
+- `--tenant <name>` — target a registered tenant for one invocation without switching
+
+## Top-level command map
+
+| Command | Purpose & key subcommands |
+|---|---|
+| `airs tenant` | Manage local tenant registrations (`list`, `read`, `get`, `path`, `create`, `set`, `unset`, `switch`, `delete`) and application-bound scanner bindings (`tenant scanners list\|set\|bind-default\|remove\|snapshots\|restore\|delete-snapshot`). |
+| `airs doctor` | Preflight check of selected tenant config, credentials, and API connectivity (`airs doctor --output json`). |
+| `airs workspaces` (alias `workspace`) | Top-level workspace management (`list`, `get`, `create`, `update`, `archive`). Talks to Workspace Service (`/airs/workspace/v1`, tenant setting `workspaceServiceEndpoint`) by default; pass `--plane data\|admin` for legacy Gateway workspace planes (`--all` merges active + archived on admin plane). |
+| `airs scopes` (alias `scope`) | Top-level SCM IAM scope management under `/iam/v1` (`list`, `get`, `create`, `bind`, `delete`). |
+| `airs gateway` | AI Gateway control plane, telemetry, and runtime inference: `configs`, `guardrails`, `providers`, `admin-guardrails`, `integrations`, `mcp`, `egress-allowlist`, `api-keys`, `deployments`, `organisations`, `plugins`, `telemetry`, `audit-logs`, `report`, and `inference` (`chat`, `responses`, `embeddings`, `messages`, `count-tokens`, `decisions`). Legacy `gateway workspaces` / `gateway scopes` are deprecated aliases of top-level `workspaces` / `scopes`. |
+| `airs runtime` | Runtime scanning (`scan`, `bulk-scan`, `resume-poll`), policy management (`profiles` CRUD + `backup`/`restore`/`cleanup`, `topics` CRUD + `apply`/`revert`/`eval`/`sample`), tenant assets (`api-keys`, `customer-apps`, `deployment-profiles`), telemetry (`scan-logs`, `dashboard`, `sessions`, `report`), optional MCP history (`history`, `jobs`, `receipts`, `schedules`, `sync`), and Enterprise DLP (`runtime dlp`). |
+| `airs redteam` | Adversarial scanning (`scan` with `STATIC`/`DYNAMIC`/`CUSTOM`, `list`, `status`, `report`, `abort`), targets & custom adapters (`targets`, `adapter`, `network-broker`), prompt sets (`prompt-sets`, `prompts`, `properties`), tenant setup (`categories`, `devices`, `eula`, `instances`, `languages`, `registry-credentials`). Accepts `--workspace <id>` (`x-workspace-id`). |
+| `airs model-security` | Model security (`groups`, `rules`, `rule-instances`, `scans`, `labels`, `models`, `install`, `pypi-auth`) and supply chain security (`artifact-scans`, `artifacts`, `supply-chain-groups` / `scsg`, `artifact-overrides`). |
+| `airs supplychain` | Experimental OAuth agent/skill scan telemetry (`scans`, `rules`, `stats`, `report`). Note: `supplychain report` writes HTML (`--output-file`) and rejects `--output`. |
+| `airs mcp` | Optional runtime MCP service client (`connections`, `login`, `logout`, `status`, `confirm`). |
+
+## Key workflows & caveats
+
+### 1. Workspace provisioning (3-step flow)
+
+`airs workspaces create --name <name>` automatically orchestrates the required
+3-step sequence and rolls back the IAM scope if workspace creation fails:
+
+1. Creates an IAM scope (`ws_<name>_<suffix>` or `--scope-name <scope>`).
+2. Creates the workspace bound to that scope.
+3. Binds the IAM scope to the created workspace and verifies the record.
+
+To bind a pre-existing scope instead of creating one, pass `--scope-name <scope> --existing-scope`.
+For manual step-by-step control, use `airs scopes create`, `airs workspaces create --existing-scope`,
+and `airs scopes bind <scope> --workspace <ref>`. Archiving is a soft delete on the
+Gateway admin plane: `airs workspaces archive <ref> --force`.
+
+### 2. Workspace scoping on Gateway & Red Team
+
+- Gateway workspace resources (`airs gateway configs`, `guardrails`, `providers`)
+  require `--workspace <uuid>` on data-plane operations.
+- Red Team commands accept `airs redteam --workspace <id> ...` (sent as `x-workspace-id`).
+- If a call returns `403` due to missing workspace permissions, inspect scopes with
+  `airs scopes list --output json` and `airs workspaces list --output json`.
+
+### 3. Runtime scanning, profiles & topics
+
+- **Always scan by profile name, never by UUID**, so scans resolve to the latest
+  profile revision: `airs runtime scan --profile "<name>" --output json -- "prompt text"`.
+  Use `--` before prompts starting with `-`.
+- `airs runtime profiles update` performs read-modify-write (only changed flags
+  are modified). Back up before bulk edits with `airs runtime profiles backup`.
+- Custom topics cannot be deleted while referenced by any profile revision; use
+  `airs runtime topics revert` or remove the reference first.
+
+### 4. Enterprise DLP (`airs runtime dlp`)
+
+14 subcommands: `filtering-profiles`, `patterns`, `profiles`, `dictionaries`,
+`peripherals`, `ocr`, `endpoint-policies`, `document-types`, `edm-datasets`,
+`reports`, `incidents` (`/v4/api/incidents`), `legacy-incidents` (deprecated),
+`backup`, and `restore` (staged `dictionaries -> patterns -> profiles`).
+
+- `filtering-profiles`: read and full `replace` only (no create, patch, or delete).
+- `profiles`: no `DELETE` route exists in the DLP API.
+- `dictionaries` and `document-types`: use multipart file upload (`--file`).
+- Merge-patch commands (`patch`): `--set k=v` and `--clear key` are mutually
+  exclusive with `--body-file`; never pass `--set k=null` (use `--clear key`).
+
+### 5. Gateway integrations, MCP tags & egress allowlist
+
+- `airs gateway integrations` and `airs gateway mcp` support repeatable
+  `--tag <tag>`, `--clear-tags`, and tag-filtered `list`.
+- `airs gateway egress-allowlist` manages organisation egress domains on the admin plane.
+- `airs gateway inference` supports OpenAI-compatible (`chat`, `responses`, `embeddings`),
+  Anthropic-compatible (`messages`, `count-tokens`), and typed `decisions` calls using
+  the separate inference key.
+
+### 6. Model Security supply chain
+
+- Manage supply-chain security groups with `airs model-security supply-chain-groups`
+  (alias `scsg`), scan artifacts with `artifact-scans`, inspect scanned inventory
+  with `artifacts`, and record trust decisions with `artifact-overrides`.
+- Run `airs <command> <subcommand> --help` whenever exact flag names or JSON
+  payload schemas are needed.

@@ -24,3 +24,59 @@ Layout:
 - `npm/`: the npm launcher package (`@cdot65/prisma-airs-cli`); `scripts/npm-package.sh` stages it from the release tarballs.
 - `docs-site/`: the Docusaurus site published at https://cdot65.github.io/prisma-airs-cli/.
 - `docs/research/`: the subsystem specs the design was derived from.
+
+## Using the `airs` CLI (quick reference)
+
+Full usage rules and caveats live in [AGENTS.md](AGENTS.md#using-the-airs-cli).
+Generated clap help for every command lives in
+[docs-site/docs/reference/commands/](docs-site/docs/reference/commands/) and at
+https://cdot65.github.io/prisma-airs-cli/.
+
+- **Config source**: tenant TOML files only (`~/.config/airs-cli/`, or
+  `AIRS_CLI_CONFIG_DIR` / `$XDG_CONFIG_HOME/airs-cli`). Never use `PANW_*` env vars.
+- **Global flags**: `--output pretty|table|json` (always use `--output json` for
+  parsing), `--quiet`, `--debug` (redacted JSONL trace), `--tenant <name>`.
+- **Exit codes**: `0` ok, `1` operational error, `2` usage/arg error, `130`/`143` signal.
+- **Safety**: inspect with `airs tenant read` (redacted), never read raw secret files;
+  confirm with the user before `--force` on deletes/archives/cleanups/restores.
+
+```sh
+# Preflight & tenant inspection
+airs tenant list --output json
+airs doctor --output json
+airs --tenant <name> doctor --output json
+
+# Workspaces & IAM scopes (Workspace Service default; 3-step IAM scope -> workspace -> bind)
+airs workspaces list --output json
+airs workspaces create --name Production --description "Production workloads" --output json
+airs workspaces get <id-or-slug> --plane admin --output json
+airs scopes list --output json
+
+# Runtime scanning, profiles, topics & Enterprise DLP
+airs runtime profiles list --output json
+airs runtime scan --profile "My Profile" --output json -- "prompt text"
+airs runtime topics eval --profile "My Profile" --prompts eval.csv --topic "<name>" --output json
+airs runtime dlp incidents query --time-range HOUR_24 --output json
+
+# AI Gateway (workspace-scoped data plane + admin plane + inference)
+airs gateway configs list --workspace <uuid> --output json
+airs gateway guardrails list --workspace <uuid> --output json
+airs gateway egress-allowlist list --output json
+airs gateway inference messages --model <model> --output json -- "hello"
+
+# AI Red Team (workspace-scoped via --workspace)
+airs redteam --workspace <id> targets list --output json
+airs redteam --workspace <id> scan --name "audit" --target <uuid> --type STATIC --output json
+
+# Model Security & supply chain
+airs model-security scans list --output json
+airs model-security scsg list --output json
+airs model-security artifact-scans list --output json
+airs model-security artifact-overrides list --output json
+
+# Experimental AI Supply Chain telemetry & optional MCP client
+airs supplychain scans list --output json
+airs mcp status --output json
+```
+
+For exact flags on any subcommand, run `airs <group> <subcommand> --help`.
