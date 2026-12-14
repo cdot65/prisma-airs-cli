@@ -59,9 +59,13 @@ airs --tenant prod doctor --output json
 
 ## 3. Workspaces (`airs workspaces`, alias `workspace`)
 
-Workspaces are top-level resources shared across AIRS products. By default, commands target
-the **Workspace Service** (`/airs/workspace/v1`, configurable via `workspaceServiceEndpoint`).
-Pass `--plane data` or `--plane admin` when you explicitly need legacy AI Gateway planes.
+Workspaces are top-level resources shared across AIRS products (Runtime Security, AI
+Gateway, and AI Red Team). Workspace-scoped `airs runtime` management commands (`profiles`,
+`topics` except `eval`/`sample`, `api-keys`, `customer-apps` except `consumption`,
+`exception-patterns`, and live `report`) accept `--workspace <id>` and default to
+`workspace_default` when omitted. By default, `airs workspaces` targets the **Workspace
+Service** (`/airs/workspace/v1`, configurable via `workspaceServiceEndpoint`). Pass
+`--plane data` or `--plane admin` when you explicitly need legacy AI Gateway planes.
 
 > Legacy `airs gateway workspaces` and `airs gateway scopes` are deprecated aliases that
 > forward here with a deprecation warning. Always prefer top-level `airs workspaces` and

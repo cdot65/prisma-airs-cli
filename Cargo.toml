@@ -19,7 +19,7 @@ all = { level = "warn", priority = -1 }
 [package]
 # The crate is `airs-cli`; the executable is `airs` (DESIGN §21.2).
 name = "airs-cli"
-version = "9.2.0"
+version = "9.3.0"
 description = "Native Rust CLI for Prisma AIRS (the airs command), built on the scm-sdk crate"
 edition.workspace = true
 rust-version.workspace = true
@@ -54,15 +54,14 @@ path = "src/lib.rs"
 
 [dependencies]
 # The shared runtime core (RUNTIME_MCP_CONTRACT §1): lockstep, exact version.
-airs-runtime-core = { path = "crates/airs-runtime-core", version = "=9.2.0" }
+airs-runtime-core = { path = "crates/airs-runtime-core", version = "=9.3.0" }
 # The optional runtime MCP client (RUNTIME_MCP_CONTRACT §7, M7): no SQLite, no server.
-airs-mcp-client = { path = "crates/airs-mcp-client", version = "=9.2.0" }
-# scm-sdk 0.4.0: split generated models per product family on top of the 0.3.0 December
-# 2026 spec adoption (official AI Gateway OpenAPI, Workspace Service, Red Team & Gateway
-# workspace scoping, Model Security supply chain, DLP expansion), 0.2.6 diagnostics, and
-# 0.2.5 MCP tags. Exact registry pin; `management` carries the profile operations. Never
-# enable `serde_json/preserve_order`.
-scm = { package = "scm-sdk", version = "=0.4.0", default-features = false, features = ["reqwest-transport", "scan", "management", "red-team", "dlp", "model-security", "gateway", "agentguard"] }
+airs-mcp-client = { path = "crates/airs-mcp-client", version = "=9.3.0" }
+# scm-sdk 0.5.0: AIRS Management workspace scoping (`x-workspace-id` with `workspace_default`
+# default) and `ExceptionPatternsClient` (`POST /v1/mgmt/exceptionpattern`), on top of 0.4.0
+# split generated models and the 0.3.0 December 2026 spec adoption. Exact registry pin;
+# `management` carries the profile operations. Never enable `serde_json/preserve_order`.
+scm = { package = "scm-sdk", version = "=0.5.0", default-features = false, features = ["reqwest-transport", "scan", "management", "red-team", "dlp", "model-security", "gateway", "agentguard"] }
 clap = { version = "4.5", features = ["derive"] }
 # The direct (never proxied) transport for plain-http loopback endpoints (src/clients.rs).
 # Same version and a subset of the features scm-sdk already enables, so feature
@@ -105,7 +104,7 @@ jsonwebtoken = { version = "=11.1.0", default-features = false, features = ["aws
 tokio = { version = "1.50", features = ["rt-multi-thread", "macros", "net", "time"] }
 base64 = "0.22"
 # The choice-187 rule checker and corpus for the CLI's tests (never in a release build).
-airs-runtime-core = { path = "crates/airs-runtime-core", version = "=9.2.0", features = ["test-support"] }
+airs-runtime-core = { path = "crates/airs-runtime-core", version = "=9.3.0", features = ["test-support"] }
 serde_json = "1.0"
 
 [lints]

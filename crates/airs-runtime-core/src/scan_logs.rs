@@ -40,6 +40,9 @@ pub struct CollectionOptions {
     pub max_pages: u64,
     pub max_events: u64,
     pub max_reports: u64,
+    /// Optional workspace identifier (`x-workspace-id`) for workspace-scoped management
+    /// configuration reads (`profiles`, `customer_apps`); `None` uses `workspace_default`.
+    pub workspace: Option<String>,
 }
 pub fn number(
     value: Option<&str>,

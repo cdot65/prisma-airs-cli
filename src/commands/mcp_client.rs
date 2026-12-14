@@ -475,10 +475,16 @@ pub fn plan_report(
     a: &RuntimeReportArgs,
     name: &str,
     format: Format,
+    parent_workspace: Option<&str>,
 ) -> Result<super::Plan, CliError> {
     if a.from_evidence.is_some() || a.review_file.is_some() {
         return Err(CliError::usage(
             "--from-evidence renders a saved snapshot locally and cannot be used with --mcp",
+        ));
+    }
+    if parent_workspace.is_some() || a.workspace.is_some() {
+        return Err(CliError::usage(
+            "--workspace cannot be used with --mcp; MCP archive reports do not query AIRS management directly",
         ));
     }
     if a.max_events.is_some()

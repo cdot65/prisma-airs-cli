@@ -486,6 +486,17 @@ impl ManagementClients {
         })
     }
 
+    /// Select the workspace sent as `x-workspace-id` on workspace-scoped management
+    /// subclients (`profiles`, `topics`, `api_keys`, `customer_apps`, `scan_logs`,
+    /// `exception_patterns`). Unscoped subclients (`dashboard`, `deployment_profiles`,
+    /// `dlp_profiles`, `oauth`, `dlp`) are unaffected.
+    pub fn with_workspace(mut self, workspace: &str) -> Result<Self, SetupError> {
+        self.management = self.management.with_workspace(workspace).map_err(|_| {
+            SetupError::sdk("AISEC_SDK_ERROR:The management client could not be configured")
+        })?;
+        Ok(self)
+    }
+
     /// Fetch the OAuth token explicitly so token failures are reported as such.
     /// `budget` is the duration `options` was created with (30 s without options).
     pub async fn authenticate(

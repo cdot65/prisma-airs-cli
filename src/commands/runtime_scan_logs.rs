@@ -110,6 +110,7 @@ pub fn plan(
                         "--max-events",
                     )?,
                     max_reports: 0,
+                    workspace: None,
                 },
                 filter,
                 all: args.all,

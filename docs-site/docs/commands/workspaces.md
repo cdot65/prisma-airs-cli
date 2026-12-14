@@ -6,8 +6,8 @@ sidebar_position: 8
 # `airs workspaces` and `airs scopes`
 
 `airs workspaces` (alias `workspace`) and `airs scopes` (alias `scope`) manage Prisma AIRS
-workspaces and IAM scopes as top-level resources shared across AIRS products (AI Gateway,
-Red Team, and Workspace Service).
+workspaces and IAM scopes as top-level resources shared across AIRS products (Runtime
+Security, AI Gateway, Red Team, and Workspace Service).
 
 The legacy paths `airs gateway workspaces` and `airs gateway scopes` remain available as
 backwards-compatible aliases and emit a deprecation warning pointing to the top-level

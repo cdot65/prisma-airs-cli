@@ -76,6 +76,8 @@ pub enum Rx {
     CustomerAppUpdate,
     /// `DELETE <mgmt>/customerapp?app_name=&updated_by=`.
     CustomerAppDelete,
+    /// `POST <mgmt>/exceptionpattern`.
+    ExceptionPatternCreate,
 }
 
 impl Rx {
@@ -103,6 +105,7 @@ impl Rx {
             Rx::ApiKeyDelete => "rx-api-key-delete",
             Rx::CustomerAppUpdate => "rx-customer-app-update",
             Rx::CustomerAppDelete => "rx-customer-app-delete",
+            Rx::ExceptionPatternCreate => "rx-exception-pattern-create",
         }
     }
 
@@ -116,6 +119,7 @@ impl Rx {
                 | Rx::ApiKeyDelete
                 | Rx::CustomerAppUpdate
                 | Rx::CustomerAppDelete
+                | Rx::ExceptionPatternCreate
         )
     }
 
@@ -133,6 +137,7 @@ impl Rx {
                 | Rx::ApiKeyDelete
                 | Rx::CustomerAppUpdate
                 | Rx::CustomerAppDelete
+                | Rx::ExceptionPatternCreate
         )
     }
 
@@ -160,6 +165,7 @@ impl Rx {
                 }
                 ("PUT", ["customerapp"]) => Some((Rx::CustomerAppUpdate, None)),
                 ("DELETE", ["customerapp"]) => Some((Rx::CustomerAppDelete, None)),
+                ("POST", ["exceptionpattern"]) => Some((Rx::ExceptionPatternCreate, None)),
                 _ => None,
             };
         }
@@ -238,6 +244,8 @@ pub struct RuntimeData {
     /// The `DELETE customerapp` answer (default `{"message": "customer app and associated
     /// keys successfully deleted"}`).
     pub app_delete_answer: Option<Value>,
+    /// Exception patterns created by `POST /v1/mgmt/exceptionpattern`.
+    pub exception_patterns: Vec<Value>,
 }
 
 impl RuntimeData {
@@ -511,6 +519,48 @@ fn write(data: &mut RuntimeData, route: Rx, request: &RecordedRequest, tsg: &str
             );
             Planned::json(200, &answer)
         }
+        Rx::ExceptionPatternCreate => {
+            let Some(Value::Object(body)) = body else {
+                return Planned::json(400, &json!({"message": "invalid body"}));
+            };
+            if !["label", "pattern", "match_type"]
+                .iter()
+                .all(|key| string_field(&body, key))
+            {
+                return Planned::json(400, &json!({"message": "missing required fields"}));
+            }
+            let seq = (data.exception_patterns.len() as u64) + 1;
+            let id = format!("00000000-0000-4000-8000-{:012x}", 0xe000 + seq);
+            let mut record = Map::new();
+            record.insert("pattern_id".to_owned(), json!(id));
+            record.insert("label".to_owned(), body["label"].clone());
+            record.insert("pattern".to_owned(), body["pattern"].clone());
+            if let Some(description) = body.get("description") {
+                record.insert("description".to_owned(), description.clone());
+            }
+            record.insert("match_type".to_owned(), body["match_type"].clone());
+            let actor = body
+                .get("performed_by")
+                .and_then(Value::as_str)
+                .unwrap_or("api@example.test");
+            record.insert("created_by".to_owned(), json!(actor));
+            record.insert("created_ts".to_owned(), json!("2026-12-14T00:00:00Z"));
+            record.insert("updated_by".to_owned(), json!(actor));
+            record.insert("last_modified_ts".to_owned(), json!("2026-12-14T00:00:00Z"));
+            record.insert("used_by".to_owned(), json!([]));
+            record.insert("used_by_profiles".to_owned(), json!(0));
+            for (key, value) in body {
+                if !matches!(
+                    key.as_str(),
+                    "label" | "pattern" | "description" | "match_type" | "performed_by"
+                ) {
+                    record.insert(key, value);
+                }
+            }
+            let answer = Value::Object(record);
+            data.exception_patterns.push(answer.clone());
+            Planned::json(200, &answer)
+        }
         _ => Planned::empty_json(404),
     }
 }
@@ -631,7 +681,8 @@ pub(crate) fn answer(data: &mut RuntimeData, route: Rx, request: &RecordedReques
         | Rx::ApiKeyRegenerate
         | Rx::ApiKeyDelete
         | Rx::CustomerAppUpdate
-        | Rx::CustomerAppDelete => Planned::empty_json(404),
+        | Rx::CustomerAppDelete
+        | Rx::ExceptionPatternCreate => Planned::empty_json(404),
         Rx::ScanContent => Planned::json(
             200,
             &fx::scan_content(
@@ -689,6 +740,11 @@ mod tests {
                 "DELETE",
                 "/aisec/v1/mgmt/customerapp",
                 Some(Rx::CustomerAppDelete),
+            ),
+            (
+                "POST",
+                "/aisec/v1/mgmt/exceptionpattern",
+                Some(Rx::ExceptionPatternCreate),
             ),
             ("GET", "/aisec/v1/mgmt/profiles/tsg/100", None),
             (

@@ -29,13 +29,22 @@ airs runtime bulk-scan --profile "My Profile" --file prompts.txt --batch-size 25
 airs runtime resume-poll <checkpointFile> --output-file results-2.csv --output json
 ```
 
-## 2. Security profiles (`airs runtime profiles`)
+## 2. Workspace scoping & security profiles (`airs runtime profiles`)
+
+Workspace-scoped AIRS management commands (`profiles`, `topics` except `eval`/`sample`,
+`api-keys`, `customer-apps` except `consumption`, `exception-patterns create`, and live
+`report` configuration reads) accept `--workspace <id>` (before or after the subcommand)
+and default to `workspace_default` when omitted. Unscoped commands (`dashboard`,
+`sessions`, `deployment-profiles`, `dlp`, `scan`, `bulk-scan`, `resume-poll`, `scan-logs`,
+`customer-apps consumption`, `topics eval|sample`, MCP history, offline/MCP `report`)
+reject `--workspace` with exit `2` and never send `x-workspace-id`.
 
 Supports both **legacy** and **directional** (`--direction prompt|response|tool-call|tool-response`)
 profiles. See [workflows.md](workflows.md#2-directional-security-profiles) for directional rules.
 
 ```bash
 airs runtime profiles list --all --output json
+airs runtime profiles list --workspace ws_example_abc123 --all --output json
 airs runtime profiles get "<name-or-uuid>" --output json
 airs runtime profiles get "<name-or-uuid>" --all-versions --output json
 
@@ -93,7 +102,23 @@ airs runtime topics delete <topicId> --force --updated-by secops@example.com
 > Topics cannot be deleted while referenced by any profile revision (including older revisions).
 > Detach or run `airs runtime profiles cleanup` before `topics delete`.
 
-## 4. Runtime assets, logs, sessions & Signal Brief report
+## 4. Exception patterns (`airs runtime exception-patterns`)
+
+Workspace-scoped (`--workspace <id>`, default `workspace_default`). Supply either inline
+flags (`--label`, `--pattern`, `--match-type`, plus optional `--description` /
+`--performed-by`) or `--config <path>`, never both. Non-retried `POST` — ambiguous failures
+exit `1` with `Outcome unknown`.
+
+```bash
+airs runtime exception-patterns create \
+  --label "Internal Jira" --pattern "PROJ-" --match-type exact --output json
+airs runtime exception-patterns create --workspace ws_example_abc123 \
+  --label "Allowlist" --pattern "safe-token" --match-type exact \
+  --description "Known safe token" --performed-by secops@example.com --output json
+airs runtime exception-patterns create --config exception-pattern.json --output json
+```
+
+## 5. Runtime assets, logs, sessions & Signal Brief report
 
 ```bash
 # API keys (`--key-file` writes a new 0600 file and never overwrites; keys never print)
@@ -120,15 +145,16 @@ airs runtime sessions list --interval 1 --unit day --all --output json
 airs runtime sessions get --session-id <sessionId> --app-id <appId> --app-name <appName> --output json
 airs runtime sessions scan-content --scan-id <scanUuid> --scan-sub-req-id 0 --output-file scan.json
 
-# Signal Brief report (HTML-only: REFUSES --output and --debug!)
+# Signal Brief report (HTML-only: REFUSES --output and --debug!; optional --workspace for live reads)
 airs runtime report --interval 24 --unit hours --output-file ./airs-daily.html
+airs runtime report --workspace ws_example_abc123 --interval 24 --unit hours --output-file ./ws-daily.html
 airs runtime report --bundle-dir ./brief-review       # emits report.html, evidence.json, review.md
 ```
 
 See [workflows.md](workflows.md#1-signal-brief-coding-agent-review-loop) for the full offline
 Signal Brief agent-review round trip (`--bundle-dir` → annotate `review.md` → `--from-evidence` + `--review-file`).
 
-## 5. Enterprise DLP (`airs runtime dlp`)
+## 6. Enterprise DLP (`airs runtime dlp`)
 
 Requires management OAuth (`mgmt*`). Custom records only by default (`--include-predefined`
 shows PANW-shipped rows; predefined/parent-managed records cannot be modified or deleted).
@@ -165,7 +191,7 @@ airs runtime dlp restore dlp-backup.json --expect-tsg <tsg> --on-conflict reconc
 > **DLP merge-patch rules:** `--set k=v` and `--clear key` are mutually exclusive with
 > `--body-file`. Never pass `--set k=null` — use `--clear key`.
 
-## 6. Optional runtime MCP service (`airs mcp` & `runtime history|jobs|receipts|schedules|sync`)
+## 7. Optional runtime MCP service (`airs mcp` & `runtime history|jobs|receipts|schedules|sync`)
 
 ```bash
 airs mcp connections list --output json

@@ -4,7 +4,7 @@
 TypeScript `airs-cli`, which this repository held until 7.x; from 8.0 the repository holds
 only the Rust CLI, and nothing is compared against the TypeScript CLI any more (the
 TypeScript parity tests and reference build were removed on 2026-11-08). It is built on
-the `scm-sdk` crate, imported as `scm`, at the exact pin `=0.4.0` from crates.io
+the `scm-sdk` crate, imported as `scm`, at the exact pin `=0.5.0` from crates.io
 (DESIGN §15.25). The scope and the milestone order are recorded in
 [docs/MILESTONES.md](docs/MILESTONES.md).
 
@@ -111,7 +111,7 @@ Details: `docs/agents/issue-tracker.md`.
 # Using the `airs` CLI
 
 `airs` (also invoked as `airs-cli` or `airs-cli-rs`) is the native Rust CLI for
-Palo Alto Networks Prisma AIRS, built on `scm-sdk` (`=0.4.0`). Full generated
+Palo Alto Networks Prisma AIRS, built on `scm-sdk` (`=0.5.0`). Full generated
 flag documentation lives in [docs-site/docs/reference/commands/](docs-site/docs/reference/commands/)
 and at https://cdot65.github.io/prisma-airs-cli/.
 
@@ -166,7 +166,7 @@ Every subcommand accepts:
 | `airs workspaces` (alias `workspace`) | Top-level workspace management (`list`, `get`, `create`, `update`, `archive`). Talks to Workspace Service (`/airs/workspace/v1`, tenant setting `workspaceServiceEndpoint`) by default; pass `--plane data\|admin` for legacy Gateway workspace planes (`--all` merges active + archived on admin plane). |
 | `airs scopes` (alias `scope`) | Top-level SCM IAM scope management under `/iam/v1` (`list`, `get`, `create`, `bind`, `delete`). |
 | `airs gateway` | AI Gateway control plane, telemetry, and runtime inference: `configs`, `guardrails`, `providers`, `admin-guardrails`, `integrations`, `mcp`, `egress-allowlist`, `api-keys`, `deployments`, `organisations`, `plugins`, `telemetry`, `audit-logs`, `report`, and `inference` (`chat`, `responses`, `embeddings`, `messages`, `count-tokens`, `decisions`). Legacy `gateway workspaces` / `gateway scopes` are deprecated aliases of top-level `workspaces` / `scopes`. |
-| `airs runtime` | Runtime scanning (`scan`, `bulk-scan`, `resume-poll`), policy management (`profiles` CRUD + `backup`/`restore`/`cleanup`, `topics` CRUD + `apply`/`revert`/`eval`/`sample`), tenant assets (`api-keys`, `customer-apps`, `deployment-profiles`), telemetry (`scan-logs`, `dashboard`, `sessions`, `report`), optional MCP history (`history`, `jobs`, `receipts`, `schedules`, `sync`), and Enterprise DLP (`runtime dlp`). |
+| `airs runtime` | Runtime scanning (`scan`, `bulk-scan`, `resume-poll`), workspace-scoped policy & asset management (`profiles` CRUD + `backup`/`restore`/`cleanup`, `topics` CRUD + `apply`/`revert`/`eval`/`sample`, `exception-patterns create`, `api-keys`, `customer-apps`), tenant-scoped inventory & telemetry (`deployment-profiles`, `scan-logs`, `dashboard`, `sessions`, `report`), optional MCP history (`history`, `jobs`, `receipts`, `schedules`, `sync`), and Enterprise DLP (`runtime dlp`). |
 | `airs redteam` | Adversarial scanning (`scan` with `STATIC`/`DYNAMIC`/`CUSTOM`, `list`, `status`, `report`, `abort`), targets & custom adapters (`targets`, `adapter`, `network-broker`), prompt sets (`prompt-sets`, `prompts`, `properties`), tenant setup (`categories`, `devices`, `eula`, `instances`, `languages`, `registry-credentials`). Accepts `--workspace <id>` (`x-workspace-id`). |
 | `airs model-security` | Model security (`groups`, `rules`, `rule-instances`, `scans`, `labels`, `models`, `install`, `pypi-auth`) and supply chain security (`artifact-scans`, `artifacts`, `supply-chain-groups` / `scsg`, `artifact-overrides`). |
 | `airs supplychain` | Experimental OAuth agent/skill scan telemetry (`scans`, `rules`, `stats`, `report`). Note: `supplychain report` writes HTML (`--output-file`) and rejects `--output`. |
@@ -188,11 +188,18 @@ For manual step-by-step control, use `airs scopes create`, `airs workspaces crea
 and `airs scopes bind <scope> --workspace <ref>`. Archiving is a soft delete on the
 Gateway admin plane: `airs workspaces archive <ref> --force`.
 
-### 2. Workspace scoping on Gateway & Red Team
+### 2. Workspace scoping on Gateway, Red Team & Runtime
 
 - Gateway workspace resources (`airs gateway configs`, `guardrails`, `providers`)
   require `--workspace <uuid>` on data-plane operations.
 - Red Team commands accept `airs redteam --workspace <id> ...` (sent as `x-workspace-id`).
+- Workspace-scoped Runtime management commands (`profiles`, `topics` except `eval`/`sample`,
+  `api-keys`, `customer-apps` except `consumption`, `exception-patterns create`, and live
+  `report`) accept `--workspace <id>` (before or after the subcommand) and default to
+  `workspace_default` when omitted. Unscoped commands (`dashboard`, `sessions`,
+  `deployment-profiles`, `dlp`, `scan`, `bulk-scan`, `resume-poll`, `scan-logs`,
+  `customer-apps consumption`, `topics eval|sample`, `report --from-evidence|--mcp`)
+  reject `--workspace` with exit code `2` and never send `x-workspace-id`.
 - If a call returns `403` due to missing workspace permissions, inspect scopes with
   `airs scopes list --output json` and `airs workspaces list --output json`.
 

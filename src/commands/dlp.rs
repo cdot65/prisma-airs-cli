@@ -1117,6 +1117,7 @@ mod tests {
         let cli = Cli::from_arg_matches(&matches).unwrap();
         let Some(crate::cli::TopCommand::Runtime(crate::cli::RuntimeGroup {
             command: Some(crate::cli::RuntimeCommand::Dlp(group)),
+            ..
         })) = &cli.command
         else {
             panic!("a DLP command");

@@ -284,6 +284,7 @@ async fn run_sync(run: &mut Run, args: &Args) -> Result<Done, CliError> {
         } else {
             0
         },
+        workspace: None,
     };
     run.secrets.guard_local_output();
     let tenant = load_tenant(args.value("--tenant"))?;

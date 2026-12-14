@@ -124,6 +124,7 @@ fn finish(
 
 /// One raw key POST (G26): the SDK's path and body schema, sent with `send_json` so the
 /// key is read before the rest of the answer is validated; never re-sent by the SDK.
+/// Mirrors `scm-sdk`'s workspace-scoped management header (`x-workspace-id`).
 async fn post_key(
     invocation: &Invocation,
     clients: &crate::clients::ManagementClients,
@@ -131,10 +132,12 @@ async fn post_key(
     request: impl Fn() -> scm::Result<scm::RawRequest>,
 ) -> Result<serde_json::Value, CliError> {
     let client = clients.management.client();
+    let workspace = clients.management.workspace_id();
     w::send(invocation, write.change(), write.hint(), async || {
+        let req = request()?.header("x-workspace-id", workspace)?;
         client
             .send_json::<serde_json::Value>(
-                request()?,
+                req,
                 Some(&runtime::request_options(SINGLE_REQUEST_BUDGET)?),
             )
             .await

@@ -215,7 +215,11 @@ mod records {
         assert_eq!(page["request"]["headers"]["service-name"], "api");
         assert_eq!(
             page["request"]["headers"]["user-agent"],
-            "PAN-AIRS/0.4.0-rust-sdk"
+            "PAN-AIRS/0.5.0-rust-sdk"
+        );
+        assert_eq!(
+            page["request"]["headers"]["x-workspace-id"], "***",
+            "x-workspace-id is sent on scoped management requests and masked in debug logs"
         );
         assert_eq!(
             page["response"]["headers"]["content-type"],

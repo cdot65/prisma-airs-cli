@@ -685,6 +685,7 @@ mod tests {
             force,
             updated_by: updated_by.map(str::to_owned),
             dry_run,
+            workspace: Default::default(),
         }
     }
 

@@ -52,8 +52,10 @@ airs workspaces create --name Production --description "Production workloads" --
 airs workspaces get <id-or-slug> --plane admin --output json
 airs scopes list --output json
 
-# Runtime scanning, profiles, topics & Enterprise DLP
+# Runtime scanning, workspace-scoped profiles/topics/exception patterns & Enterprise DLP
 airs runtime profiles list --output json
+airs runtime profiles list --workspace ws_example_abc123 --output json
+airs runtime exception-patterns create --label "Internal Ticket" --pattern "PROJ-" --match-type exact --output json
 airs runtime scan --profile "My Profile" --output json -- "prompt text"
 airs runtime topics eval --profile "My Profile" --prompts eval.csv --topic "<name>" --output json
 airs runtime dlp incidents query --time-range HOUR_24 --output json

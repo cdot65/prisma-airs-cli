@@ -409,6 +409,7 @@ pub const LEAF_OUTPUT: &[(&[&str], FormatPolicy)] = &[
         &["runtime", "customer-apps", "delete"],
         FormatPolicy::NoData,
     ),
+    (&["runtime", "exception-patterns", "create"], RENDERS),
     (&["runtime", "report"], FormatPolicy::HtmlReport),
     (&["runtime", "dashboard", "applications"], TENANT_DEFAULT),
     (&["runtime", "dashboard", "application"], TENANT_DEFAULT),
@@ -1247,8 +1248,20 @@ pub struct ScannerSnapshotArgs {
     pub force: bool,
 }
 
+/// Optional workspace identifier for workspace-scoped AIRS management commands
+/// (`x-workspace-id`; omitting `--workspace` targets `workspace_default`).
+#[derive(Args, Clone, Default)]
+pub struct RuntimeWorkspaceArg {
+    /// Workspace identifier (sent as x-workspace-id; default: workspace_default)
+    #[arg(long, value_name = "id", allow_hyphen_values = true)]
+    pub workspace: Option<String>,
+}
+
 #[derive(Args)]
 pub struct RuntimeGroup {
+    /// Workspace identifier for workspace-scoped runtime management commands (sent as x-workspace-id; default: workspace_default)
+    #[arg(long, value_name = "id", allow_hyphen_values = true)]
+    pub workspace: Option<String>,
     #[command(subcommand)]
     pub command: Option<RuntimeCommand>,
 }
@@ -1269,6 +1282,8 @@ pub enum RuntimeCommand {
     DeploymentProfiles(DeploymentProfilesGroup),
     /// DLP management (filtering-profiles, patterns, profiles, dictionaries, backup/restore)
     Dlp(DlpGroup),
+    /// Manage AIRS exception patterns
+    ExceptionPatterns(ExceptionPatternsGroup),
     /// Persistent runtime history on the optional MCP service (--mcp CONNECTION)
     History(McpHistoryGroup),
     /// Jobs on the optional MCP service (--mcp CONNECTION)
@@ -1297,9 +1312,61 @@ pub enum RuntimeCommand {
     Topics(TopicsGroup),
 }
 
+const EXCEPTION_PATTERNS_CREATE_EXAMPLES: &str = "Examples:
+  $ airs runtime exception-patterns create --label \"Internal Jira\" --pattern \"PROJ-\" --match-type exact
+  $ airs runtime exception-patterns create --workspace ws_example_abc123 --label \"Allowlist\" --pattern \"safe-token\" --match-type exact --description \"Known safe token\" --performed-by secops@example.com --output json
+  $ airs runtime exception-patterns create --config ./exception-pattern.json --output json";
+
+/// `runtime exception-patterns` (`scm-sdk 0.5.0`).
+#[derive(Args)]
+pub struct ExceptionPatternsGroup {
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
+    #[command(subcommand)]
+    pub command: Option<ExceptionPatternsCommand>,
+}
+
+#[derive(Subcommand)]
+pub enum ExceptionPatternsCommand {
+    /// Create a new exception pattern
+    #[command(after_help = EXCEPTION_PATTERNS_CREATE_EXAMPLES)]
+    Create(ExceptionPatternCreateArgs),
+}
+
+/// `runtime exception-patterns create` (`POST /v1/mgmt/exceptionpattern`).
+#[derive(Args, Clone)]
+pub struct ExceptionPatternCreateArgs {
+    /// JSON file with exception pattern payload; exclusive with inline flags
+    #[arg(long, value_name = "path", value_parser = clap::value_parser!(OsString))]
+    pub config: Option<OsString>,
+    /// Human-readable label (required unless --config is supplied)
+    #[arg(long, value_name = "text", allow_hyphen_values = true)]
+    pub label: Option<String>,
+    /// Exception pattern expression/value (required unless --config is supplied)
+    #[arg(long, value_name = "text", allow_hyphen_values = true)]
+    pub pattern: Option<String>,
+    /// Pattern match type, e.g. exact (required unless --config is supplied)
+    #[arg(long = "match-type", value_name = "type", allow_hyphen_values = true)]
+    pub match_type: Option<String>,
+    /// Optional human-readable description
+    #[arg(long, value_name = "text", allow_hyphen_values = true)]
+    pub description: Option<String>,
+    /// Optional audit actor identifier (performed_by)
+    #[arg(
+        long = "performed-by",
+        value_name = "actor",
+        allow_hyphen_values = true
+    )]
+    pub performed_by: Option<String>,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
+}
+
 /// `runtime api-keys` (DESIGN §18.2).
 #[derive(Args)]
 pub struct ApiKeysGroup {
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
     #[command(subcommand)]
     pub command: Option<ApiKeysCommand>,
 }
@@ -1329,6 +1396,8 @@ pub struct ApiKeyCreateArgs {
     pub config: OsString,
     #[arg(long = "key-file", value_name = "path", required = true, help = KEY_FILE_HELP, value_parser = clap::value_parser!(OsString))]
     pub key_file: OsString,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
 }
 
 /// `api-keys regenerate <apiKeyId>` (§18.5).
@@ -1350,6 +1419,8 @@ pub struct ApiKeyRegenerateArgs {
     /// Skip the confirmation prompt
     #[arg(long)]
     pub force: bool,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
 }
 
 /// `api-keys delete|rm <apiKeyName>` (§18.6).
@@ -1368,6 +1439,8 @@ pub struct ApiKeyDeleteArgs {
     /// Skip the confirmation prompt
     #[arg(long)]
     pub force: bool,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
 }
 
 /// The offset-cursor list flags of `api-keys list` and `customer-apps list` (§7.1 rules).
@@ -1375,11 +1448,15 @@ pub struct ApiKeyDeleteArgs {
 pub struct RxListArgs {
     #[command(flatten)]
     pub paging: ListFlags,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
 }
 
 /// `runtime customer-apps` (DESIGN §18.2).
 #[derive(Args)]
 pub struct CustomerAppsGroup {
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
     #[command(subcommand)]
     pub command: Option<CustomerAppsCommand>,
 }
@@ -1413,6 +1490,8 @@ pub struct CustomerAppUpdateArgs {
     /// Skip the confirmation prompt
     #[arg(long)]
     pub force: bool,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
 }
 
 /// `customer-apps delete|rm <appName>` (§18.8).
@@ -1431,6 +1510,8 @@ pub struct CustomerAppDeleteArgs {
     /// Skip the confirmation prompt
     #[arg(long)]
     pub force: bool,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
 }
 
 /// The `runtime report` examples (TS, the Markdown example dropped, D155).
@@ -1495,12 +1576,17 @@ pub struct RuntimeReportArgs {
     /// With --mcp: wait for the report (the default)
     #[arg(long, requires = "mcp")]
     pub wait: bool,
+    /// Workspace identifier for live profile and registered-app reads (sent as x-workspace-id; default: workspace_default)
+    #[arg(long, value_name = "id", allow_hyphen_values = true)]
+    pub workspace: Option<String>,
 }
 
 #[derive(Args)]
 pub struct CustomerAppGetArgs {
     #[arg(value_name = "appName", allow_hyphen_values = true)]
     pub app_name: String,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
 }
 
 #[derive(Args)]
@@ -3084,6 +3170,8 @@ pub struct ResumePollArgs {
 
 #[derive(Args)]
 pub struct ProfilesGroup {
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
     #[command(subcommand)]
     pub command: Option<ProfilesCommand>,
 }
@@ -3146,6 +3234,8 @@ pub struct ProfileBackupArgs {
     /// New private backup file; defaults to the current directory
     #[arg(long = "output-file", value_name = "path", allow_hyphen_values = true, value_parser = clap::value_parser!(OsString))]
     pub output_file: Option<OsString>,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
 }
 
 /// `runtime profiles restore <file>` (DESIGN §18.16, D216, D217). Options in
@@ -3193,10 +3283,14 @@ pub struct ProfileRestoreArgs {
         allow_hyphen_values = true
     )]
     pub on_missing_dlp: Option<String>,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
 }
 
 #[derive(Args)]
 pub struct TopicsGroup {
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
     #[command(subcommand)]
     pub command: Option<TopicsCommand>,
 }
@@ -3258,6 +3352,8 @@ pub struct TopicApplyArgs {
     /// Deprecated alias of --output (hidden; DESIGN §13.1)
     #[arg(long, value_name = "format", hide = true, allow_hyphen_values = true)]
     pub format: Option<String>,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
 }
 
 /// `runtime topics revert` (DESIGN §13.9).
@@ -3285,6 +3381,8 @@ pub struct TopicRevertArgs {
     /// Deprecated alias of --output (hidden; DESIGN §13.1)
     #[arg(long, value_name = "format", hide = true, allow_hyphen_values = true)]
     pub format: Option<String>,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
 }
 
 /// `runtime topics eval` (DESIGN §13.10).
@@ -3343,6 +3441,8 @@ pub struct TopicCreateArgs {
     /// Deprecated alias of --output (hidden; DESIGN §13.1)
     #[arg(long, value_name = "format", hide = true, allow_hyphen_values = true)]
     pub format: Option<String>,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
 }
 
 /// `runtime topics update <topicId> --config <path>` (DESIGN §13.6).
@@ -3354,6 +3454,8 @@ pub struct TopicUpdateArgs {
     /// JSON file with topic updates
     #[arg(long, value_name = "path", required = true, value_parser = clap::value_parser!(std::ffi::OsString))]
     pub config: std::ffi::OsString,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
 }
 
 /// `runtime topics delete|rm <topicId>` (DESIGN §13.7).
@@ -3368,6 +3470,8 @@ pub struct TopicDeleteArgs {
     /// Email of user performing force deletion
     #[arg(long = "updated-by", value_name = "email", allow_hyphen_values = true)]
     pub updated_by: Option<String>,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
 }
 
 /// The policy flags of `runtime profiles create|update` (DESIGN §13.1, TS T§9.1).
@@ -3529,6 +3633,8 @@ pub struct ProfileCreateArgs {
     /// Complete JSON profile configuration; exclusive with write flags
     #[arg(long, value_name = "path", value_parser = clap::value_parser!(std::ffi::OsString))]
     pub config: Option<std::ffi::OsString>,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
 }
 
 /// `runtime profiles update <nameOrId>` (DESIGN §13.13, §13.17).
@@ -3561,6 +3667,8 @@ pub struct ProfileUpdateArgs {
     /// Complete JSON replacement; exclusive with write flags
     #[arg(long, value_name = "path", value_parser = clap::value_parser!(std::ffi::OsString))]
     pub config: Option<std::ffi::OsString>,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
 }
 
 /// `runtime profiles delete|rm <nameOrId>` (DESIGN §13.14).
@@ -3575,6 +3683,8 @@ pub struct ProfileDeleteArgs {
     /// Email of user performing force deletion
     #[arg(long = "updated-by", value_name = "email", allow_hyphen_values = true)]
     pub updated_by: Option<String>,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
 }
 
 /// `runtime profiles cleanup` (DESIGN §13.15).
@@ -3589,6 +3699,8 @@ pub struct ProfileCleanupArgs {
     /// Show what would be deleted and delete nothing
     #[arg(long = "dry-run")]
     pub dry_run: bool,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
 }
 
 /// Paging flags shared by both list commands; values are validated by `pagination`.
@@ -3615,6 +3727,8 @@ pub struct ProfileListArgs {
     /// Include every profile revision
     #[arg(long)]
     pub all_versions: bool,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
 }
 
 #[derive(Args)]
@@ -3624,6 +3738,8 @@ pub struct TopicListArgs {
     /// Include every topic revision
     #[arg(long)]
     pub all_versions: bool,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
 }
 
 /// Lookup flags shared by both get commands.
@@ -3644,12 +3760,16 @@ pub struct GetFlags {
 pub struct ProfileGetArgs {
     #[command(flatten)]
     pub lookup: GetFlags,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
 }
 
 #[derive(Args)]
 pub struct TopicGetArgs {
     #[command(flatten)]
     pub lookup: GetFlags,
+    #[command(flatten)]
+    pub workspace: RuntimeWorkspaceArg,
 }
 
 #[derive(Args, Clone)]
@@ -8289,6 +8409,7 @@ mod tests {
         .unwrap();
         let Some(TopCommand::Runtime(RuntimeGroup {
             command: Some(RuntimeCommand::Scan(scan)),
+            ..
         })) = cli.command
         else {
             panic!("expected scan");
@@ -8301,7 +8422,9 @@ mod tests {
             command:
                 Some(RuntimeCommand::Topics(TopicsGroup {
                     command: Some(TopicsCommand::List(list)),
+                    ..
                 })),
+            ..
         })) = cli.command
         else {
             panic!("expected topics list");
@@ -8396,7 +8519,11 @@ mod tests {
         assert!(matches!(
             cli.command,
             Some(TopCommand::Runtime(RuntimeGroup {
-                command: Some(RuntimeCommand::Profiles(ProfilesGroup { command: None }))
+                command: Some(RuntimeCommand::Profiles(ProfilesGroup {
+                    command: None,
+                    ..
+                })),
+                ..
             }))
         ));
         assert!(parse(&["airs", "--quiet"]).unwrap().command.is_none());
@@ -8602,6 +8729,9 @@ mod tests {
                     }
                     ["runtime", "customer-apps", "update"] => {
                         &["x", "--config", "c.json", "--force"][..]
+                    }
+                    ["runtime", "exception-patterns", "create"] => {
+                        &["--label", "l", "--pattern", "p", "--match-type", "exact"][..]
                     }
                     ["runtime", "report"] => &[][..],
                     [

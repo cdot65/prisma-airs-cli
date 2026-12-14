@@ -788,6 +788,7 @@ mod tests {
         match crate::cli::Cli::from_arg_matches(&matches).unwrap().command {
             Some(crate::cli::TopCommand::Runtime(crate::cli::RuntimeGroup {
                 command: Some(crate::cli::RuntimeCommand::BulkScan(args)),
+                ..
             })) => args,
             _ => panic!("bulk-scan"),
         }
@@ -981,6 +982,7 @@ mod tests {
             .unwrap();
         let Some(crate::cli::TopCommand::Runtime(crate::cli::RuntimeGroup {
             command: Some(crate::cli::RuntimeCommand::ResumePoll(args)),
+            ..
         })) = crate::cli::Cli::from_arg_matches(&matches).unwrap().command
         else {
             panic!("resume-poll")

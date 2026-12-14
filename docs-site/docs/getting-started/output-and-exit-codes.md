@@ -16,7 +16,7 @@ Every command accepts these flags, before or after the subcommand (the last one 
 | `--quiet` | Suppress status lines, banners and headings. Data and errors still print. |
 | `--debug` | Write redacted API diagnostics to a private JSONL file ([below](#the-debug-log)). Accepted and ignored by `tenant` commands. |
 | `--tenant <name>` | Use this registered tenant for one invocation without changing the selection. Refused by the commands that change tenants, which take the name as an argument. |
-| `-V`, `--version` | Print the bare version, such as `9.2.0`. |
+| `-V`, `--version` | Print the bare version, such as `9.3.0`. |
 | `-h`, `--help` | Print help. Every command's help is also in the [command reference](../reference/commands/index.md). |
 
 A positional value that starts with `-` needs `--` before it
@@ -69,7 +69,7 @@ hidden by `--quiet`). Each line is one HTTP attempt (token requests, retries and
 included):
 
 ```json
-{"timestamp":"2026-10-17T11:03:44.500Z","durationMs":6,"operation":"airs.management.profiles.list","request":{"method":"GET","url":"https://api.apps.paloaltonetworks.com/aisec/v1/mgmt/profiles/tsg/100","headers":{"authorization":"***","service-name":"api","user-agent":"PAN-AIRS/0.4.0-rust-sdk"}},"response":{"status":200,"statusText":"OK","headers":{"content-type":"application/json"}}}
+{"timestamp":"2026-10-17T11:03:44.500Z","durationMs":6,"operation":"airs.management.profiles.list","request":{"method":"GET","url":"https://api.apps.paloaltonetworks.com/aisec/v1/mgmt/profiles/tsg/100","headers":{"authorization":"***","service-name":"api","user-agent":"PAN-AIRS/0.5.0-rust-sdk","x-workspace-id":"***"}},"response":{"status":200,"statusText":"OK","headers":{"content-type":"application/json"}}}
 ```
 
 Header values outside a short allow-list (`content-type`, `user-agent`, `date`,

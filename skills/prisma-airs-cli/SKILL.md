@@ -77,7 +77,7 @@ Load only the reference matching the task:
 | Domain | Commands & topics covered | Reference |
 |--------|---------------------------|-----------|
 | Tenants, Diagnostics, Workspaces & Scopes | `tenant`, `tenant scanners`, `doctor`, `workspaces` (3-step create & planes), `scopes` | [tenants-and-workspaces.md](references/tenants-and-workspaces.md) |
-| Runtime Security, DLP & Optional MCP | `runtime scan\|bulk-scan\|resume-poll`, `profiles`, `topics`, `api-keys`, `customer-apps`, `scan-logs`, `dashboard`, `sessions`, `report`, `runtime dlp` (14 families), `mcp` | [runtime-and-dlp.md](references/runtime-and-dlp.md) |
+| Runtime Security, DLP & Optional MCP | `runtime scan\|bulk-scan\|resume-poll`, workspace-scoped `profiles`, `topics`, `exception-patterns`, `api-keys`, `customer-apps`, `report`, plus `scan-logs`, `dashboard`, `sessions`, `runtime dlp` (14 families), `mcp` | [runtime-and-dlp.md](references/runtime-and-dlp.md) |
 | AI Gateway | `gateway configs\|guardrails\|providers`, `admin-guardrails`, `integrations`, `mcp`, `egress-allowlist`, `api-keys service\|user`, `deployments`, `organisations`, `plugins`, `telemetry`, `audit-logs`, `report`, `inference` | [gateway.md](references/gateway.md) |
 | Red Team, Model Security & Supply Chain | `redteam` (`--workspace`, scans, targets, adapters, prompt sets), `model-security` (groups, rules, scans, `scsg`, `artifact-scans`, `artifacts`, `artifact-overrides`, `pypi-auth`, `install`), `supplychain` | [redteam-and-modelsec.md](references/redteam-and-modelsec.md) |
 | Playbooks & Triage Workflows | Signal Brief coding-agent review loop, directional profiles, dry-run/cross-tenant backup & restore, Gateway `--dry-run`, error triage & secret hygiene | [workflows.md](references/workflows.md) |

@@ -13,11 +13,11 @@ use super::report_command::ReportDestination;
 use super::runtime_apps::UpdatePlan;
 use super::runtime_keys::RegeneratePlan;
 use super::runtime_report::RuntimeReportPlan;
-use super::{Invocation, Plan};
+use super::{Invocation, Plan, merge_runtime_workspace, refuse_runtime_workspace, scoped_runtime};
 use crate::cli::{
     ApiKeysCommand, CustomerAppsCommand, DashboardCommand, DashboardPageArgs, DashboardWindowArgs,
-    DashboardWindowDaysArgs, DeploymentProfilesCommand, ProfilesCommand, RuntimeCommand,
-    ScanIdentityArgs, SessionIdentityArgs, SessionsCommand,
+    DashboardWindowDaysArgs, DeploymentProfilesCommand, ExceptionPatternsCommand, ProfilesCommand,
+    RuntimeCommand, ScanIdentityArgs, ScanLogsCommand, SessionIdentityArgs, SessionsCommand,
 };
 use crate::clients::{ManagementClients, Planes};
 use crate::error::{CliError, InterruptContext};
@@ -149,6 +149,8 @@ pub enum RxPlan {
         updated_by: String,
         force: bool,
     },
+    /// `runtime exception-patterns create` (`scm-sdk 0.5.0`).
+    ExceptionPatternCreate(Box<super::runtime_exception_patterns::CreatePlan>),
     Report(Box<RuntimeReportPlan>),
     /// `runtime profiles backup [profile]` (§18.15).
     ProfilesBackup(Box<super::profile_backup::BackupPlan>),
@@ -165,7 +167,8 @@ impl RxPlan {
             | Self::KeysRegenerate(_)
             | Self::KeysDelete { .. }
             | Self::AppsUpdate(_)
-            | Self::AppsDelete { .. } => InterruptContext::NothingChanged,
+            | Self::AppsDelete { .. }
+            | Self::ExceptionPatternCreate(_) => InterruptContext::NothingChanged,
             Self::Report(_) => {
                 InterruptContext::Context(super::report_command::NO_REPORT.to_owned())
             }
@@ -200,11 +203,13 @@ pub fn is_runtime_extras(command: &RuntimeCommand) -> bool {
             | RuntimeCommand::CustomerApps(_)
             | RuntimeCommand::Dashboard(_)
             | RuntimeCommand::DeploymentProfiles(_)
+            | RuntimeCommand::ExceptionPatterns(_)
             | RuntimeCommand::Report(_)
             | RuntimeCommand::ScanLogs(_)
             | RuntimeCommand::Sessions(_)
             | RuntimeCommand::Profiles(crate::cli::ProfilesGroup {
                 command: Some(ProfilesCommand::Backup(_) | ProfilesCommand::Restore(_)),
+                ..
             })
     )
 }
@@ -266,6 +271,7 @@ fn plan_report(
     args: &crate::cli::RuntimeReportArgs,
     explicit: Option<Format>,
     debug: bool,
+    workspace: Option<String>,
 ) -> Result<RuntimeReportPlan, CliError> {
     if debug {
         return Err(CliError::usage(
@@ -286,7 +292,8 @@ fn plan_report(
             || !args.app_ids.is_empty()
             || args.budget.timeout.is_some()
             || args.budget.concurrency.is_some()
-            || args.budget.max_requests.is_some())
+            || args.budget.max_requests.is_some()
+            || workspace.is_some())
     {
         return Err(CliError::usage(
             "--from-evidence cannot be combined with live collection options",
@@ -365,6 +372,7 @@ fn plan_report(
                     10,
                     "--max-reports",
                 )?,
+                workspace,
             }
         },
     })
@@ -489,286 +497,443 @@ pub fn plan(
     command: &RuntimeCommand,
     explicit: Option<&str>,
     debug: bool,
+    parent_ws: Option<&str>,
 ) -> Result<Plan, CliError> {
     let format = output::validate_explicit(explicit)?;
+    let mut workspace: Option<String> = None;
     let plan = match command {
-        RuntimeCommand::Report(args) => RxPlan::Report(Box::new(plan_report(args, format, debug)?)),
-        RuntimeCommand::Profiles(group) => match &group.command {
-            Some(ProfilesCommand::Backup(args)) => {
-                RxPlan::ProfilesBackup(Box::new(super::profile_backup::plan(args, format, debug)?))
+        RuntimeCommand::Report(args) => {
+            let ws = merge_runtime_workspace(&[parent_ws, args.workspace.as_deref()])?;
+            RxPlan::Report(Box::new(plan_report(args, format, debug, ws)?))
+        }
+        RuntimeCommand::Profiles(group) => {
+            let group_ws = group.workspace.workspace.as_deref();
+            match &group.command {
+                Some(ProfilesCommand::Backup(args)) => {
+                    workspace = merge_runtime_workspace(&[
+                        parent_ws,
+                        group_ws,
+                        args.workspace.workspace.as_deref(),
+                    ])?;
+                    RxPlan::ProfilesBackup(Box::new(super::profile_backup::plan(
+                        args, format, debug,
+                    )?))
+                }
+                Some(ProfilesCommand::Restore(args)) => {
+                    workspace = merge_runtime_workspace(&[
+                        parent_ws,
+                        group_ws,
+                        args.workspace.workspace.as_deref(),
+                    ])?;
+                    RxPlan::ProfilesRestore(Box::new(super::profile_restore::plan(
+                        args, format, debug,
+                    )?))
+                }
+                _ => unreachable!("planned by commands::plan"),
             }
-            Some(ProfilesCommand::Restore(args)) => RxPlan::ProfilesRestore(Box::new(
-                super::profile_restore::plan(args, format, debug)?,
-            )),
-            _ => unreachable!("planned by commands::plan"),
-        },
-        RuntimeCommand::ApiKeys(group) => match &group.command {
-            None => return Ok(Plan::GroupHelp(&["runtime", "api-keys"])),
-            Some(ApiKeysCommand::List(args)) => RxPlan::KeysList {
-                params: pagination::parse_list(&args.paging, false)?,
-                format,
-            },
-            Some(ApiKeysCommand::Create(args)) => RxPlan::KeysCreate {
-                config: args.config.clone(),
-                key_file: keys::plan_key_file(&args.key_file)?,
-                format,
-            },
-            Some(ApiKeysCommand::Regenerate(args)) => {
-                RxPlan::KeysRegenerate(Box::new(plan_regenerate(args, format)?))
-            }
-            Some(ApiKeysCommand::Delete(args)) => {
-                crate::segment::check_segment("API key name", &args.api_key_name)?;
-                let updated_by = runtime::updated_by(&args.updated_by)?;
-                super::runtime_write::gate(
-                    args.force,
-                    &format!("delete API key {}", args.api_key_name),
-                )?;
-                RxPlan::KeysDelete {
-                    name: args.api_key_name.clone(),
-                    updated_by,
-                    force: args.force,
+        }
+        RuntimeCommand::ExceptionPatterns(group) => {
+            let group_ws = group.workspace.workspace.as_deref();
+            match &group.command {
+                None => {
+                    merge_runtime_workspace(&[parent_ws, group_ws])?;
+                    return Ok(Plan::GroupHelp(&["runtime", "exception-patterns"]));
+                }
+                Some(ExceptionPatternsCommand::Create(args)) => {
+                    workspace = merge_runtime_workspace(&[
+                        parent_ws,
+                        group_ws,
+                        args.workspace.workspace.as_deref(),
+                    ])?;
+                    RxPlan::ExceptionPatternCreate(Box::new(
+                        super::runtime_exception_patterns::plan_create(args, format)?,
+                    ))
                 }
             }
-        },
-        RuntimeCommand::CustomerApps(group) => match &group.command {
-            None => return Ok(Plan::GroupHelp(&["runtime", "customer-apps"])),
-            Some(CustomerAppsCommand::List(args)) => RxPlan::AppsList {
-                params: pagination::parse_list(&args.paging, false)?,
-                format,
-            },
-            Some(CustomerAppsCommand::Get(args)) => RxPlan::AppsGet {
-                name: runtime::non_blank(
-                    &args.app_name,
-                    "Customer app name must not be empty",
-                    "appName",
-                )?,
-                format,
-            },
-            Some(CustomerAppsCommand::Update(args)) => {
-                let id =
-                    runtime::non_blank(&args.app_id, "Customer app id must not be empty", "appId")?;
-                super::runtime_write::gate(args.force, &format!("replace customer app {id}"))?;
-                RxPlan::AppsUpdate(Box::new(UpdatePlan {
-                    id,
-                    config: args.config.clone(),
-                    force: args.force,
-                    format,
-                }))
-            }
-            Some(CustomerAppsCommand::Delete(args)) => {
-                let name = runtime::non_blank(
-                    &args.app_name,
-                    "Customer app name must not be empty",
-                    "appName",
-                )?;
-                let updated_by = runtime::updated_by(&args.updated_by)?;
-                super::runtime_write::gate(args.force, &format!("delete customer app {name}"))?;
-                RxPlan::AppsDelete {
-                    name,
-                    updated_by,
-                    force: args.force,
+        }
+        RuntimeCommand::ApiKeys(group) => {
+            let group_ws = group.workspace.workspace.as_deref();
+            match &group.command {
+                None => {
+                    merge_runtime_workspace(&[parent_ws, group_ws])?;
+                    return Ok(Plan::GroupHelp(&["runtime", "api-keys"]));
+                }
+                Some(ApiKeysCommand::List(args)) => {
+                    workspace = merge_runtime_workspace(&[
+                        parent_ws,
+                        group_ws,
+                        args.workspace.workspace.as_deref(),
+                    ])?;
+                    RxPlan::KeysList {
+                        params: pagination::parse_list(&args.paging, false)?,
+                        format,
+                    }
+                }
+                Some(ApiKeysCommand::Create(args)) => {
+                    workspace = merge_runtime_workspace(&[
+                        parent_ws,
+                        group_ws,
+                        args.workspace.workspace.as_deref(),
+                    ])?;
+                    RxPlan::KeysCreate {
+                        config: args.config.clone(),
+                        key_file: keys::plan_key_file(&args.key_file)?,
+                        format,
+                    }
+                }
+                Some(ApiKeysCommand::Regenerate(args)) => {
+                    workspace = merge_runtime_workspace(&[
+                        parent_ws,
+                        group_ws,
+                        args.workspace.workspace.as_deref(),
+                    ])?;
+                    RxPlan::KeysRegenerate(Box::new(plan_regenerate(args, format)?))
+                }
+                Some(ApiKeysCommand::Delete(args)) => {
+                    workspace = merge_runtime_workspace(&[
+                        parent_ws,
+                        group_ws,
+                        args.workspace.workspace.as_deref(),
+                    ])?;
+                    crate::segment::check_segment("API key name", &args.api_key_name)?;
+                    let updated_by = runtime::updated_by(&args.updated_by)?;
+                    super::runtime_write::gate(
+                        args.force,
+                        &format!("delete API key {}", args.api_key_name),
+                    )?;
+                    RxPlan::KeysDelete {
+                        name: args.api_key_name.clone(),
+                        updated_by,
+                        force: args.force,
+                    }
                 }
             }
-            Some(CustomerAppsCommand::Consumption(args)) => {
-                let interval = runtime::time_interval(args.time_interval.as_deref())?;
-                let app = args
-                    .app_name
-                    .as_deref()
-                    .map(|name| {
-                        runtime::non_blank(
-                            name,
-                            "appName must not be empty; omit it to report every dashboard application",
+        }
+        RuntimeCommand::CustomerApps(group) => {
+            let group_ws = group.workspace.workspace.as_deref();
+            match &group.command {
+                None => {
+                    merge_runtime_workspace(&[parent_ws, group_ws])?;
+                    return Ok(Plan::GroupHelp(&["runtime", "customer-apps"]));
+                }
+                Some(CustomerAppsCommand::List(args)) => {
+                    workspace = merge_runtime_workspace(&[
+                        parent_ws,
+                        group_ws,
+                        args.workspace.workspace.as_deref(),
+                    ])?;
+                    RxPlan::AppsList {
+                        params: pagination::parse_list(&args.paging, false)?,
+                        format,
+                    }
+                }
+                Some(CustomerAppsCommand::Get(args)) => {
+                    workspace = merge_runtime_workspace(&[
+                        parent_ws,
+                        group_ws,
+                        args.workspace.workspace.as_deref(),
+                    ])?;
+                    RxPlan::AppsGet {
+                        name: runtime::non_blank(
+                            &args.app_name,
+                            "Customer app name must not be empty",
                             "appName",
-                        )
-                    })
-                    .transpose()?;
-                RxPlan::Consumption {
-                    app,
-                    interval,
-                    format,
+                        )?,
+                        format,
+                    }
+                }
+                Some(CustomerAppsCommand::Update(args)) => {
+                    workspace = merge_runtime_workspace(&[
+                        parent_ws,
+                        group_ws,
+                        args.workspace.workspace.as_deref(),
+                    ])?;
+                    let id = runtime::non_blank(
+                        &args.app_id,
+                        "Customer app id must not be empty",
+                        "appId",
+                    )?;
+                    super::runtime_write::gate(args.force, &format!("replace customer app {id}"))?;
+                    RxPlan::AppsUpdate(Box::new(UpdatePlan {
+                        id,
+                        config: args.config.clone(),
+                        force: args.force,
+                        format,
+                    }))
+                }
+                Some(CustomerAppsCommand::Delete(args)) => {
+                    workspace = merge_runtime_workspace(&[
+                        parent_ws,
+                        group_ws,
+                        args.workspace.workspace.as_deref(),
+                    ])?;
+                    let name = runtime::non_blank(
+                        &args.app_name,
+                        "Customer app name must not be empty",
+                        "appName",
+                    )?;
+                    let updated_by = runtime::updated_by(&args.updated_by)?;
+                    super::runtime_write::gate(args.force, &format!("delete customer app {name}"))?;
+                    RxPlan::AppsDelete {
+                        name,
+                        updated_by,
+                        force: args.force,
+                    }
+                }
+                Some(CustomerAppsCommand::Consumption(args)) => {
+                    refuse_runtime_workspace(
+                        parent_ws.or(group_ws),
+                        "runtime customer-apps consumption",
+                        "consumption queries the tenant-scoped SCM dashboard rather than workspace-scoped management",
+                    )?;
+                    let interval = runtime::time_interval(args.time_interval.as_deref())?;
+                    let app = args
+                        .app_name
+                        .as_deref()
+                        .map(|name| {
+                            runtime::non_blank(
+                                name,
+                                "appName must not be empty; omit it to report every dashboard application",
+                                "appName",
+                            )
+                        })
+                        .transpose()?;
+                    RxPlan::Consumption {
+                        app,
+                        interval,
+                        format,
+                    }
                 }
             }
-        },
-        RuntimeCommand::DeploymentProfiles(group) => match &group.command {
-            None => return Ok(Plan::GroupHelp(&["runtime", "deployment-profiles"])),
-            Some(DeploymentProfilesCommand::List(args)) => RxPlan::DeploymentProfiles {
-                unactivated: args.unactivated,
-                format,
-            },
-        },
+        }
+        RuntimeCommand::DeploymentProfiles(group) => {
+            refuse_runtime_workspace(
+                parent_ws,
+                "runtime deployment-profiles",
+                "deployment profiles are tenant-scoped rather than workspace-scoped",
+            )?;
+            match &group.command {
+                None => return Ok(Plan::GroupHelp(&["runtime", "deployment-profiles"])),
+                Some(DeploymentProfilesCommand::List(args)) => RxPlan::DeploymentProfiles {
+                    unactivated: args.unactivated,
+                    format,
+                },
+            }
+        }
         RuntimeCommand::ScanLogs(group) => match &group.command {
-            None => return Ok(Plan::GroupHelp(&["runtime", "scan-logs"])),
-            Some(command) => RxPlan::ScanLogs(Box::new(super::runtime_scan_logs::plan(
-                command, format, debug,
-            )?)),
-        },
-        RuntimeCommand::Dashboard(group) => match &group.command {
-            None => return Ok(Plan::GroupHelp(&["runtime", "dashboard"])),
-            Some(DashboardCommand::Applications(args)) => {
-                // The vocabulary check leaves only TS's interval test (`rd.ts:166`).
-                let (interval, unit) = window(
-                    args.interval.as_ref(),
-                    args.unit.as_ref(),
-                    ("1", "day"),
-                    APPLICATION_UNITS,
+            None => {
+                refuse_runtime_workspace(
+                    parent_ws,
+                    "runtime scan-logs",
+                    "scan-logs commands are not workspace-scoped",
                 )?;
-                if ![1, 7, 30, 60].contains(&interval) {
-                    return Err(CliError::usage(
-                        "Application overview supports interval 1/7/30/60 and unit day/days/hour",
-                    ));
-                }
-                let (limit, offset) = page(&args.page)?;
-                RxPlan::Dashboard {
-                    read: DashRead::Applications {
-                        interval,
-                        unit,
-                        limit,
-                        offset,
-                    },
-                    format,
-                }
+                return Ok(Plan::GroupHelp(&["runtime", "scan-logs"]));
             }
-            Some(
-                DashboardCommand::Application(args) | DashboardCommand::ApplicationViolations(args),
-            ) => {
-                let violations = matches!(
-                    group.command,
-                    Some(DashboardCommand::ApplicationViolations(_))
-                );
-                // The vocabulary is `days` alone, so TS's unit test (`rd.ts:195`) cannot
-                // fail after it; the unit is not sent (`time_unit=days`, §18.12).
-                let window = Window::new(
-                    args.interval.as_ref(),
-                    args.unit.as_ref(),
-                    ("30", "days"),
-                    DETAIL_UNITS,
-                )?;
-                let interval = runtime::dash_integer(window.interval, "--interval", 1)?;
-                if ![7, 30, 60].contains(&interval) {
-                    return Err(CliError::usage(
-                        "Application detail requires 7, 30, or 60 days",
-                    ));
+            Some(command) => {
+                match command {
+                    ScanLogsCommand::Query(_) => refuse_runtime_workspace(
+                        parent_ws,
+                        "runtime scan-logs query",
+                        "scan-logs query uses tenant-scoped dashboard sessions and scanner lookups rather than workspace-scoped management",
+                    )?,
+                    ScanLogsCommand::Results(_) | ScanLogsCommand::Reports(_) => {
+                        refuse_runtime_workspace(
+                            parent_ws,
+                            "runtime scan-logs",
+                            "scan-logs results and reports use the scanner API-key plane rather than workspace-scoped management",
+                        )?
+                    }
                 }
-                RxPlan::Dashboard {
-                    read: DashRead::Application {
-                        violations,
-                        app_id: required(args.app_id.as_ref(), "--app-id")?,
-                        app_name: required(args.app_name.as_ref(), "--app-name")?,
-                        interval,
-                    },
-                    format,
-                }
-            }
-            Some(DashboardCommand::TopApplications(args)) => {
-                let (interval, unit) = day_window(args);
-                time_read(
-                    TimeRead::TopApplications,
-                    interval,
-                    unit,
-                    ("1", "day"),
-                    format,
-                )?
-            }
-            Some(DashboardCommand::ViolationsTrend(args)) => {
-                let (interval, unit) = day_window(args);
-                time_read(
-                    TimeRead::ViolationsTrend,
-                    interval,
-                    unit,
-                    ("1", "day"),
-                    format,
-                )?
-            }
-            Some(DashboardCommand::AppsList(args)) => {
-                let (interval, unit) = days_window(args);
-                time_read(TimeRead::AppsList, interval, unit, ("30", "days"), format)?
+                RxPlan::ScanLogs(Box::new(super::runtime_scan_logs::plan(
+                    command, format, debug,
+                )?))
             }
         },
-        RuntimeCommand::Sessions(group) => match &group.command {
-            None => return Ok(Plan::GroupHelp(&["runtime", "sessions"])),
-            Some(SessionsCommand::Chart(args)) => {
-                let (interval, unit) = day_window(args);
-                time_read(
-                    TimeRead::SessionsChart,
-                    interval,
-                    unit,
-                    ("1", "day"),
-                    format,
-                )?
-            }
-            Some(SessionsCommand::List(args)) => {
-                let (interval, unit) = window(
-                    args.window.interval.as_ref(),
-                    args.window.unit.as_ref(),
-                    ("1", "day"),
-                    TIME_UNITS,
-                )?;
-                let (limit, offset) = page(&args.page)?;
-                let max = runtime::dash_integer(or(args.max.as_ref(), "10000"), "--max", 0)?;
-                RxPlan::SessionsList {
-                    list: SessionsList {
+        RuntimeCommand::Dashboard(group) => {
+            refuse_runtime_workspace(
+                parent_ws,
+                "runtime dashboard",
+                "dashboard commands are tenant-scoped rather than workspace-scoped",
+            )?;
+            match &group.command {
+                None => return Ok(Plan::GroupHelp(&["runtime", "dashboard"])),
+                Some(DashboardCommand::Applications(args)) => {
+                    // The vocabulary check leaves only TS's interval test (`rd.ts:166`).
+                    let (interval, unit) = window(
+                        args.interval.as_ref(),
+                        args.unit.as_ref(),
+                        ("1", "day"),
+                        APPLICATION_UNITS,
+                    )?;
+                    if ![1, 7, 30, 60].contains(&interval) {
+                        return Err(CliError::usage(
+                            "Application overview supports interval 1/7/30/60 and unit day/days/hour",
+                        ));
+                    }
+                    let (limit, offset) = page(&args.page)?;
+                    RxPlan::Dashboard {
+                        read: DashRead::Applications {
+                            interval,
+                            unit,
+                            limit,
+                            offset,
+                        },
+                        format,
+                    }
+                }
+                Some(
+                    DashboardCommand::Application(args)
+                    | DashboardCommand::ApplicationViolations(args),
+                ) => {
+                    let violations = matches!(
+                        group.command,
+                        Some(DashboardCommand::ApplicationViolations(_))
+                    );
+                    // The vocabulary is `days` alone, so TS's unit test (`rd.ts:195`) cannot
+                    // fail after it; the unit is not sent (`time_unit=days`, §18.12).
+                    let window = Window::new(
+                        args.interval.as_ref(),
+                        args.unit.as_ref(),
+                        ("30", "days"),
+                        DETAIL_UNITS,
+                    )?;
+                    let interval = runtime::dash_integer(window.interval, "--interval", 1)?;
+                    if ![7, 30, 60].contains(&interval) {
+                        return Err(CliError::usage(
+                            "Application detail requires 7, 30, or 60 days",
+                        ));
+                    }
+                    RxPlan::Dashboard {
+                        read: DashRead::Application {
+                            violations,
+                            app_id: required(args.app_id.as_ref(), "--app-id")?,
+                            app_name: required(args.app_name.as_ref(), "--app-name")?,
+                            interval,
+                        },
+                        format,
+                    }
+                }
+                Some(DashboardCommand::TopApplications(args)) => {
+                    let (interval, unit) = day_window(args);
+                    time_read(
+                        TimeRead::TopApplications,
                         interval,
                         unit,
-                        limit,
-                        offset,
-                        all: args.all,
-                        max,
-                    },
-                    format,
+                        ("1", "day"),
+                        format,
+                    )?
+                }
+                Some(DashboardCommand::ViolationsTrend(args)) => {
+                    let (interval, unit) = day_window(args);
+                    time_read(
+                        TimeRead::ViolationsTrend,
+                        interval,
+                        unit,
+                        ("1", "day"),
+                        format,
+                    )?
+                }
+                Some(DashboardCommand::AppsList(args)) => {
+                    let (interval, unit) = days_window(args);
+                    time_read(TimeRead::AppsList, interval, unit, ("30", "days"), format)?
                 }
             }
-            Some(SessionsCommand::Get(args)) => {
-                let identity = identity(&args.identity)?;
-                let (limit, offset) = page(&args.page)?;
-                RxPlan::Dashboard {
-                    read: DashRead::Session {
-                        identity,
-                        limit,
-                        offset,
-                    },
-                    format,
+        }
+        RuntimeCommand::Sessions(group) => {
+            refuse_runtime_workspace(
+                parent_ws,
+                "runtime sessions",
+                "session commands are tenant-scoped rather than workspace-scoped",
+            )?;
+            match &group.command {
+                None => return Ok(Plan::GroupHelp(&["runtime", "sessions"])),
+                Some(SessionsCommand::Chart(args)) => {
+                    let (interval, unit) = day_window(args);
+                    time_read(
+                        TimeRead::SessionsChart,
+                        interval,
+                        unit,
+                        ("1", "day"),
+                        format,
+                    )?
                 }
-            }
-            Some(SessionsCommand::Transaction(args)) => {
-                let identity = identity(&args.identity)?;
-                let (scan_id, sub_request) = scan(&args.scan)?;
-                RxPlan::Dashboard {
-                    read: DashRead::Transaction {
-                        identity,
+                Some(SessionsCommand::List(args)) => {
+                    let (interval, unit) = window(
+                        args.window.interval.as_ref(),
+                        args.window.unit.as_ref(),
+                        ("1", "day"),
+                        TIME_UNITS,
+                    )?;
+                    let (limit, offset) = page(&args.page)?;
+                    let max = runtime::dash_integer(or(args.max.as_ref(), "10000"), "--max", 0)?;
+                    RxPlan::SessionsList {
+                        list: SessionsList {
+                            interval,
+                            unit,
+                            limit,
+                            offset,
+                            all: args.all,
+                            max,
+                        },
+                        format,
+                    }
+                }
+                Some(SessionsCommand::Get(args)) => {
+                    let identity = identity(&args.identity)?;
+                    let (limit, offset) = page(&args.page)?;
+                    RxPlan::Dashboard {
+                        read: DashRead::Session {
+                            identity,
+                            limit,
+                            offset,
+                        },
+                        format,
+                    }
+                }
+                Some(SessionsCommand::Transaction(args)) => {
+                    let identity = identity(&args.identity)?;
+                    let (scan_id, sub_request) = scan(&args.scan)?;
+                    RxPlan::Dashboard {
+                        read: DashRead::Transaction {
+                            identity,
+                            scan_id,
+                            sub_request,
+                        },
+                        format,
+                    }
+                }
+                Some(SessionsCommand::ScanContent(args)) => {
+                    let (scan_id, sub_request) = scan(&args.scan)?;
+                    // TS: `Boolean(showContent) === Boolean(outputFile)`, so `--output-file ''`
+                    // counts as absent.
+                    let file = args.output_file.as_ref().filter(|path| !path.is_empty());
+                    if args.show_content == file.is_some() {
+                        return Err(CliError::usage(
+                            "Scan content requires exactly one of --show-content or --output-file <new-path>",
+                        ));
+                    }
+                    if let Some(path) = file
+                        && path
+                            .to_str()
+                            .is_some_and(|text| crate::tenant::config::js_trim(text).is_empty())
+                    {
+                        return Err(CliError::usage("--output-file is required"));
+                    }
+                    RxPlan::ScanContent {
                         scan_id,
                         sub_request,
-                    },
-                    format,
+                        file: file.map(PathBuf::from),
+                        format,
+                    }
                 }
             }
-            Some(SessionsCommand::ScanContent(args)) => {
-                let (scan_id, sub_request) = scan(&args.scan)?;
-                // TS: `Boolean(showContent) === Boolean(outputFile)`, so `--output-file ''`
-                // counts as absent.
-                let file = args.output_file.as_ref().filter(|path| !path.is_empty());
-                if args.show_content == file.is_some() {
-                    return Err(CliError::usage(
-                        "Scan content requires exactly one of --show-content or --output-file <new-path>",
-                    ));
-                }
-                if let Some(path) = file
-                    && path
-                        .to_str()
-                        .is_some_and(|text| crate::tenant::config::js_trim(text).is_empty())
-                {
-                    return Err(CliError::usage("--output-file is required"));
-                }
-                RxPlan::ScanContent {
-                    scan_id,
-                    sub_request,
-                    file: file.map(PathBuf::from),
-                    format,
-                }
-            }
-        },
+        }
         _ => unreachable!("planned by commands::plan"),
     };
-    Ok(Plan::RuntimeExtras(Box::new(plan)))
+    Ok(scoped_runtime(
+        Plan::RuntimeExtras(Box::new(plan)),
+        workspace,
+    ))
 }
 
 /// Run an M6d plan.
@@ -817,6 +982,9 @@ pub async fn dispatch(invocation: &mut Invocation, plan: RxPlan) -> Result<(), C
             updated_by,
             force,
         } => apps::delete(invocation, &name, &updated_by, force).await,
+        RxPlan::ExceptionPatternCreate(plan) => {
+            super::runtime_exception_patterns::create(invocation, &plan).await
+        }
         RxPlan::Report(plan) => super::runtime_report::run(invocation, &plan).await,
         RxPlan::ProfilesBackup(plan) => super::profile_backup::run(invocation, &plan).await,
         RxPlan::ProfilesRestore(plan) => super::profile_restore::run(invocation, &plan).await,
@@ -882,13 +1050,14 @@ impl Invocation {
         planes: Planes,
     ) -> Result<Connected, CliError> {
         let config = &tenant.context.config;
-        let clients = ManagementClients::build_for(
+        let mut clients = ManagementClients::build_for(
             config,
             &self.session,
             &self.secrets,
             self.debug.as_ref(),
             planes,
         )?;
+        clients.management = self.scope_management(clients.management)?;
         Ok(Connected {
             clients,
             default_output: config.default_output().map(str::to_owned),

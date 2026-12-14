@@ -233,6 +233,61 @@ pub fn render_api_key_detail(
     }
 }
 
+/// `runtime exception-patterns create` (`scm-sdk 0.5.0`): lossless JSON object,
+/// `Key │ Value` table, or pretty detail block.
+pub fn render_exception_pattern(
+    out: &mut Output,
+    pattern: &OValue,
+    format: Format,
+) -> Result<(), CliError> {
+    match format {
+        Format::Json => out.json(pattern),
+        Format::Table => {
+            out.data_line(&key_value_table(pattern));
+            Ok(())
+        }
+        Format::Pretty => {
+            banner(out);
+            pretty::section(out, "Exception Pattern:");
+            const KNOWN: &[(&str, &str)] = &[
+                ("pattern_id", "ID"),
+                ("label", "Label"),
+                ("pattern", "Pattern"),
+                ("match_type", "Match type"),
+                ("description", "Description"),
+                ("created_by", "Created by"),
+                ("created_ts", "Created"),
+                ("updated_by", "Updated by"),
+                ("last_modified_ts", "Last modified"),
+                ("used_by_profiles", "Used by profiles"),
+                ("used_by", "Used by"),
+            ];
+            let mut pairs: Vec<(String, String)> = Vec::new();
+            for &(key, label) in KNOWN {
+                if let Some(value) = pattern.get(key)
+                    && *value != OValue::Null
+                {
+                    pairs.push((label.to_owned(), shown_value(Some(value))));
+                }
+            }
+            if let Some(entries) = pattern.as_object() {
+                for (key, value) in entries {
+                    if !KNOWN.iter().any(|(known, _)| *known == key.as_str())
+                        && *value != OValue::Null
+                    {
+                        pairs.push((terminal_safe(key).into_owned(), shown_value(Some(value))));
+                    }
+                }
+            }
+            let borrowed: Vec<(&str, String)> =
+                pairs.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
+            pretty::key_value(out, &borrowed);
+            out.data("\n");
+            Ok(())
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Customer apps (§18.7)
 // ---------------------------------------------------------------------------

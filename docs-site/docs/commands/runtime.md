@@ -5,14 +5,34 @@ sidebar_position: 3
 
 # `airs runtime`
 
-`airs runtime` covers Prisma AIRS Runtime Security: security profiles and custom topics,
-prompt scans and bulk scans, API keys, customer applications, deployment profiles, the
-dashboards and sessions, the environment report, and profile backup and restore. DLP lives
-under [`runtime dlp`](./runtime-dlp.md).
+`airs runtime` covers Prisma AIRS Runtime Security: security profiles, custom topics,
+exception patterns, prompt scans and bulk scans, API keys, customer applications,
+deployment profiles, the dashboards and sessions, the environment report, and profile
+backup and restore. DLP lives under [`runtime dlp`](./runtime-dlp.md).
 
 Management commands authenticate with the tenant's OAuth credentials (`mgmtClientId`,
 `mgmtClientSecret`, `mgmtTsgId`); `scan`, `bulk-scan`, `resume-poll` and `topics eval` use
 its `airsApiKey` or `airsApiToken` ([credential planes](../getting-started/configuration.md#two-credential-planes)).
+
+## Workspace scoping (`--workspace`)
+
+Workspace-scoped AIRS management commands (`profiles`, `topics` except `eval`/`sample`,
+`api-keys`, `customer-apps` except `consumption`, `exception-patterns create`, and live
+`report` profile/registered-app reads) always send `x-workspace-id`, defaulting to
+`workspace_default` when `--workspace` is omitted. Pass `--workspace <id>` (1–256
+printable ASCII characters with no whitespace, such as `ws_example_abc123`) before or
+after the subcommand:
+
+```sh
+airs runtime profiles list --workspace ws_example_abc123
+airs runtime --workspace ws_example_abc123 topics apply --profile prod-guard --name "Financial Advice"
+```
+
+Unscoped commands (`dashboard`, `sessions`, `deployment-profiles`, `dlp`, `scan`,
+`bulk-scan`, `resume-poll`, `scan-logs`, `customer-apps consumption`, `topics eval`,
+`topics sample`, MCP history commands, and offline/MCP `report`) never send
+`x-workspace-id` and reject `--workspace` locally (exit 2). The `x-workspace-id` value is
+always masked as `***` in `--debug` logs.
 
 ## Profiles and topics
 
@@ -194,6 +214,24 @@ the lowest such prompt: nothing is ever resubmitted automatically, so review the
 scans in the AIRS dashboard. `--output-file` moves the job's output to a new file; an
 existing other file is never overwritten. A second run on the same job is refused
 at once, naming the process that holds it.
+
+## Exception patterns
+
+```sh
+airs runtime exception-patterns create \
+  --label "Internal Jira" --pattern "PROJ-" --match-type exact
+airs runtime exception-patterns create --workspace ws_example_abc123 \
+  --label "Allowlist" --pattern "safe-token" --match-type exact \
+  --description "Known safe token" --performed-by secops@example.com --output json
+airs runtime exception-patterns create --config ./exception-pattern.json --output json
+```
+
+`exception-patterns create` posts one non-retried create to `POST /v1/mgmt/exceptionpattern`
+(replaying only a plain HTTP 401 rejection once with a fresh token). Supply either inline
+flags (`--label`, `--pattern`, `--match-type`, plus optional `--description` and
+`--performed-by`) or `--config <path>` (a JSON object, preserving forward-compatible
+extension fields), not both. Invalid inputs fail locally before tenant or network access
+(exit 2); an ambiguous transport or server failure exits 1 with `"Outcome unknown"`.
 
 ## API keys, applications, dashboards and sessions
 

@@ -349,6 +349,7 @@ fn drive(
             max_pages: config.limits.tick_pages_per_source,
             max_events: TICK_EVENTS,
             max_reports: plan.max_reports,
+            workspace: None,
         },
         backfill: plan.backfill,
         strict: plan.strict,

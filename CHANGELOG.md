@@ -3,6 +3,31 @@
 Release notes for each version are in [docs/RELEASE-NOTES/](docs/RELEASE-NOTES/). This
 file records the changes to the repository itself.
 
+## 9.3.0 (2026-12-14)
+
+- **Adopt `scm-sdk = "=0.5.0"` (AIRS Management workspaces & exception patterns).**
+  Release notes: [9.3.0](docs/RELEASE-NOTES/9.3.0.md).
+  - **SDK bump.** Updated workspace crates to `scm-sdk = "=0.5.0"` (`PAN-AIRS/0.5.0-rust-sdk`);
+    workspace-scoped AIRS management requests now always send `x-workspace-id`, defaulting to
+    `workspace_default` when `--workspace` is omitted, and `x-workspace-id` remains masked in
+    `--debug` JSONL logs.
+  - **Runtime `--workspace <id>` scoping.** Added optional `--workspace <id>` (1–256 printable
+    ASCII bytes, accepted on `runtime`, the scoped subgroup, or the leaf subcommand) across all
+    workspace-scoped runtime management commands: `profiles` (`list`, `get`, `create`, `update`,
+    `delete`, `cleanup`, `backup`, `restore`), `topics` (`list`, `get`, `create`, `update`,
+    `delete`, `apply`, `revert`), `api-keys` (`list`, `create`, `regenerate`, `delete`),
+    `customer-apps` (`list`, `get`, `update`, `delete`), `exception-patterns create`, and live
+    `runtime report` configuration reads (`profiles` and `customer-apps`). Unscoped commands
+    (`dashboard`, `sessions`, `deployment-profiles`, `dlp`, `scan`, `bulk-scan`, `resume-poll`,
+    `scan-logs`, `customer-apps consumption`, `topics eval|sample`, MCP history commands, and
+    offline/MCP `report`) reject `--workspace` locally with exit code `2` and never emit
+    `x-workspace-id`.
+  - **Exception patterns.** Added `airs runtime exception-patterns create` backed by
+    `ExceptionPatternsClient` (`POST /v1/mgmt/exceptionpattern`), supporting inline flags
+    (`--label`, `--pattern`, `--match-type`, optional `--description` / `--performed-by`) or
+    `--config <file>` JSON input (preserving extensions), pre-auth exit-2 validation, and
+    non-retried `RemoteOutcome::Unknown` error guidance.
+
 ## 9.2.0 (2026-12-13)
 
 - **Adopt `scm-sdk = "=0.4.0"` across the workspace (full Tier 1–3 coverage).**

@@ -49,6 +49,7 @@ pub mod redteam_write;
 pub mod report_command;
 pub mod runtime_apps;
 pub mod runtime_dashboard;
+pub mod runtime_exception_patterns;
 pub mod runtime_extras;
 pub mod runtime_inventory;
 pub mod runtime_keys;
@@ -107,6 +108,8 @@ pub struct Invocation {
     pub retained: Vec<serde_json::Value>,
     /// Optional Red Team workspace identifier (`--workspace <id>`, sent as `x-workspace-id`).
     pub redteam_workspace: Option<String>,
+    /// Optional runtime management workspace identifier (`--workspace <id>`, sent as `x-workspace-id`).
+    pub runtime_workspace: Option<String>,
 }
 
 impl Invocation {
@@ -135,6 +138,7 @@ impl Invocation {
             interrupt: None,
             retained: Vec::new(),
             redteam_workspace: None,
+            runtime_workspace: None,
         }
     }
 
@@ -164,6 +168,21 @@ impl Invocation {
         Ok(context)
     }
 
+    /// Apply the invocation's validated `--workspace <id>` to a management client.
+    pub(crate) fn scope_management(
+        &self,
+        management: scm::airs::management::ManagementClient,
+    ) -> Result<scm::airs::management::ManagementClient, CliError> {
+        match self.runtime_workspace.as_deref() {
+            Some(workspace) => management.with_workspace(workspace).map_err(|_| {
+                CliError::usage(
+                    "Invalid --workspace: must be 1–256 printable ASCII characters with no whitespace",
+                )
+            }),
+            None => Ok(management),
+        }
+    }
+
     /// Prepare a management read (milestone 2): load the tenant, settle the output
     /// format (`format` is the explicit `--output`; otherwise the tenant's
     /// `defaultOutput`, else `pretty`), check the management credentials, build the
@@ -189,7 +208,8 @@ impl Invocation {
             crate::clients::TOKEN_BUDGET
         };
         clients.authenticate(options, budget).await?;
-        Ok((clients.management, format))
+        let management = self.scope_management(clients.management)?;
+        Ok((management, format))
     }
 
     /// Load the tenant, check the management credentials and build the clients, without
@@ -197,12 +217,14 @@ impl Invocation {
     pub fn management_clients(&mut self) -> Result<crate::clients::ManagementClients, CliError> {
         let context = self.load_tenant()?;
         crate::tenant::config::require_management(&context.config, Some(context.name()))?;
-        Ok(crate::clients::ManagementClients::build(
+        let mut clients = crate::clients::ManagementClients::build(
             &context.config,
             &self.session,
             &self.secrets,
             self.debug.as_ref(),
-        )?)
+        )?;
+        clients.management = self.scope_management(clients.management)?;
+        Ok(clients)
     }
 
     /// Map an SDK error from a management API call made under `budget`.
@@ -285,7 +307,9 @@ fn format_alias(cli: &Cli) -> Option<&str> {
             command:
                 Some(RuntimeCommand::Topics(crate::cli::TopicsGroup {
                     command: Some(command),
+                    ..
                 })),
+            ..
         })) => match command {
             TopicsCommand::Create(args) => args.format.as_deref(),
             TopicsCommand::Apply(args) => args.format.as_deref(),
@@ -309,6 +333,7 @@ fn bulk_scan_args(cli: &Cli) -> Option<&crate::cli::BulkScanArgs> {
     match &cli.command {
         Some(TopCommand::Runtime(crate::cli::RuntimeGroup {
             command: Some(RuntimeCommand::BulkScan(args)),
+            ..
         })) => Some(args),
         _ => None,
     }
@@ -324,6 +349,7 @@ pub fn dlp_group(cli: &Cli) -> Option<&crate::cli::DlpGroup> {
     match &cli.command {
         Some(TopCommand::Runtime(crate::cli::RuntimeGroup {
             command: Some(RuntimeCommand::Dlp(group)),
+            ..
         })) => Some(group),
         _ => None,
     }
@@ -336,13 +362,17 @@ fn is_runtime_write(cli: &Cli) -> bool {
             command:
                 Some(RuntimeCommand::Topics(crate::cli::TopicsGroup {
                     command: Some(command),
+                    ..
                 })),
+            ..
         })) => !matches!(command, TopicsCommand::List(_) | TopicsCommand::Get(_)),
         Some(TopCommand::Runtime(crate::cli::RuntimeGroup {
             command:
                 Some(RuntimeCommand::Profiles(crate::cli::ProfilesGroup {
                     command: Some(command),
+                    ..
                 })),
+            ..
         })) => matches!(
             command,
             ProfilesCommand::Create(_)
@@ -386,6 +416,9 @@ pub enum Plan {
     /// A direct scan command whose received results are then retained on the MCP
     /// connection (`--record-history CONNECTION`); the inner command's outcome stands.
     Recorded(Box<Plan>, String),
+    /// A workspace-scoped `runtime` management command with an explicit `--workspace <id>`
+    /// (when omitted, `scm-sdk 0.5.0` defaults `x-workspace-id` to `workspace_default`).
+    RuntimeScoped(Box<Plan>, String),
     TenantList(Format),
     TenantPath(Option<String>),
     TenantRead(Option<String>, Format),
@@ -456,7 +489,7 @@ impl Plan {
     pub fn interrupt_context(&self) -> InterruptContext {
         match self {
             Self::Scan(..) => InterruptContext::ScanOutcomeUnknown,
-            Self::Recorded(inner, _) => inner.interrupt_context(),
+            Self::Recorded(inner, _) | Self::RuntimeScoped(inner, _) => inner.interrupt_context(),
             Self::Mcp(plan) => plan.interrupt_context(),
             // `the change was saved` once the commit point passed (lib::execute).
             Self::TenantWrite(_) | Self::TenantScanners(_) => {
@@ -506,7 +539,7 @@ impl Plan {
     pub fn debug_policy(&self) -> DebugPolicy {
         match self {
             Self::RedTeam { plan, .. } if plan.is_environment_report() => DebugPolicy::Refused,
-            Self::Recorded(inner, _) => inner.debug_policy(),
+            Self::Recorded(inner, _) | Self::RuntimeScoped(inner, _) => inner.debug_policy(),
             Self::Dlp(plan) => plan.debug_policy(),
             Self::ModelSecurity(plan) => plan.debug_policy(),
             Self::RuntimeExtras(plan) => plan.debug_policy(),
@@ -588,6 +621,7 @@ pub fn plan(cli: &Cli) -> Result<Plan, CliError> {
             &cli.command,
             Some(TopCommand::Runtime(crate::cli::RuntimeGroup {
                 command: Some(RuntimeCommand::ResumePoll(_)),
+                ..
             }))
         )
     {
@@ -611,6 +645,7 @@ pub fn plan(cli: &Cli) -> Result<Plan, CliError> {
             &cli.command,
             Some(TopCommand::Runtime(crate::cli::RuntimeGroup {
                 command: Some(command),
+                ..
             })) if runtime_extras::is_runtime_extras(command)
         )
     {
@@ -656,154 +691,353 @@ pub fn plan(cli: &Cli) -> Result<Plan, CliError> {
             }
         },
         TopCommand::Doctor => Plan::Doctor(output::resolve(explicit)?),
-        TopCommand::Runtime(group) => match &group.command {
-            None => Plan::GroupHelp(&["runtime"]),
-            Some(RuntimeCommand::Scan(args)) => {
-                let format = output::resolve(explicit)?;
-                recorded(
-                    Plan::Scan(scan::validate_input(args)?, format),
-                    &args.record_history,
-                    args.scanner.is_some(),
-                )?
-            }
-            Some(RuntimeCommand::BulkScan(args)) => {
-                let format = output::resolve(explicit)?;
-                recorded(
-                    Plan::BulkScan(Box::new(bulk_scan::plan(args, format)?)),
-                    &args.record_history,
-                    args.scanner.is_some(),
-                )?
-            }
-            Some(RuntimeCommand::ResumePoll(args)) => {
-                let format = output::resolve(explicit)?;
-                recorded(
-                    Plan::ResumePoll(bulk_scan::plan_resume(args, format)?),
-                    &args.record_history,
-                    true,
-                )?
-            }
-            Some(RuntimeCommand::Receipts(group)) => {
-                mcp_client::plan_receipts(group, output::resolve(explicit)?)?
-            }
-            Some(RuntimeCommand::Report(args)) if args.mcp.is_some() => mcp_client::plan_report(
-                args,
-                args.mcp.as_deref().unwrap_or_default(),
-                output::resolve(explicit)?,
-            )?,
-            Some(RuntimeCommand::Dlp(group)) => dlp::plan(group, explicit)?,
-            Some(RuntimeCommand::History(group)) => {
-                mcp_client::plan_history(group, output::resolve(explicit)?)?
-            }
-            Some(RuntimeCommand::Jobs(group)) => {
-                mcp_client::plan_jobs(group, output::resolve(explicit)?)?
-            }
-            Some(RuntimeCommand::Schedules(group)) => {
-                mcp_client::plan_schedules(group, output::resolve(explicit)?)?
-            }
-            Some(RuntimeCommand::Sync(args)) => {
-                mcp_client::plan_sync(args, output::resolve(explicit)?)?
-            }
-            Some(
-                command @ (RuntimeCommand::ApiKeys(_)
-                | RuntimeCommand::CustomerApps(_)
-                | RuntimeCommand::Dashboard(_)
-                | RuntimeCommand::DeploymentProfiles(_)
-                | RuntimeCommand::Report(_)
-                | RuntimeCommand::ScanLogs(_)
-                | RuntimeCommand::Sessions(_)),
-            ) => runtime_extras::plan(command, explicit, cli.global.debug)?,
-            Some(runtime_command @ RuntimeCommand::Profiles(profiles)) => match &profiles.command {
-                None => Plan::GroupHelp(&["runtime", "profiles"]),
-                Some(ProfilesCommand::Backup(_) | ProfilesCommand::Restore(_)) => {
-                    runtime_extras::plan(runtime_command, explicit, cli.global.debug)?
+        TopCommand::Runtime(group) => {
+            let parent_ws = group.workspace.as_deref();
+            match &group.command {
+                None => {
+                    if let Some(ws) = parent_ws {
+                        redteam::validate_workspace_id(ws)?;
+                    }
+                    Plan::GroupHelp(&["runtime"])
                 }
-                Some(ProfilesCommand::List(args)) => {
-                    let format = output::validate_explicit(explicit)?;
-                    Plan::ProfilesList(
-                        pagination::parse_list(&args.paging, args.all_versions)?,
-                        format,
-                    )
+                Some(RuntimeCommand::Scan(args)) => {
+                    let format = output::resolve(explicit)?;
+                    refuse_runtime_workspace(
+                        parent_ws,
+                        "runtime scan",
+                        "runtime scans use the scanner API-key plane rather than workspace-scoped management",
+                    )?;
+                    recorded(
+                        Plan::Scan(scan::validate_input(args)?, format),
+                        &args.record_history,
+                        args.scanner.is_some(),
+                    )?
                 }
-                Some(ProfilesCommand::Get(args)) => {
-                    let format = output::validate_explicit(explicit)?;
-                    Plan::ProfilesGet(pagination::parse_get(&args.lookup)?, format)
+                Some(RuntimeCommand::BulkScan(args)) => {
+                    let format = output::resolve(explicit)?;
+                    refuse_runtime_workspace(
+                        parent_ws,
+                        "runtime bulk-scan",
+                        "runtime scans use the scanner API-key plane rather than workspace-scoped management",
+                    )?;
+                    recorded(
+                        Plan::BulkScan(Box::new(bulk_scan::plan(args, format)?)),
+                        &args.record_history,
+                        args.scanner.is_some(),
+                    )?
                 }
-                // 7.3.0 resolves these two like reads: the tenant's `defaultOutput` applies
-                // (§13.17).
-                Some(ProfilesCommand::Create(args)) => {
-                    let format = output::validate_explicit(explicit)?;
-                    Plan::ProfilesCreate(Box::new(profile_write::plan_create(args, format)?))
+                Some(RuntimeCommand::ResumePoll(args)) => {
+                    let format = output::resolve(explicit)?;
+                    refuse_runtime_workspace(
+                        parent_ws,
+                        "runtime resume-poll",
+                        "runtime scans use the scanner API-key plane rather than workspace-scoped management",
+                    )?;
+                    recorded(
+                        Plan::ResumePoll(bulk_scan::plan_resume(args, format)?),
+                        &args.record_history,
+                        true,
+                    )?
                 }
-                Some(ProfilesCommand::Update(args)) => {
-                    let format = output::validate_explicit(explicit)?;
-                    Plan::ProfilesUpdate(Box::new(profile_write::plan_update(args, format)?))
+                Some(RuntimeCommand::Receipts(group)) => {
+                    let format = output::resolve(explicit)?;
+                    refuse_runtime_workspace(
+                        parent_ws,
+                        "runtime receipts",
+                        "MCP history commands are not workspace-scoped management requests",
+                    )?;
+                    mcp_client::plan_receipts(group, format)?
                 }
-                Some(ProfilesCommand::Delete(args)) => {
-                    output::validate_explicit(explicit)?;
-                    Plan::ProfilesDelete(profile_write::plan_delete(
+                Some(RuntimeCommand::Report(args)) if args.mcp.is_some() => {
+                    mcp_client::plan_report(
                         args,
-                        crate::input::Terminals::detect().interactive(),
-                    )?)
+                        args.mcp.as_deref().unwrap_or_default(),
+                        output::resolve(explicit)?,
+                        parent_ws,
+                    )?
                 }
-                Some(ProfilesCommand::Cleanup(args)) => {
-                    let format = runtime_write_format(cli)?;
-                    Plan::ProfilesCleanup(profile_cleanup::plan_cleanup(
-                        args,
-                        format,
-                        crate::input::Terminals::detect().interactive(),
-                    )?)
+                Some(RuntimeCommand::Dlp(group)) => {
+                    refuse_runtime_workspace(
+                        parent_ws,
+                        "runtime dlp",
+                        "Enterprise DLP is tenant-scoped rather than workspace-scoped",
+                    )?;
+                    dlp::plan(group, explicit)?
                 }
-            },
-            Some(RuntimeCommand::Topics(topics)) => match &topics.command {
-                None => Plan::GroupHelp(&["runtime", "topics"]),
-                Some(TopicsCommand::List(args)) => {
-                    let format = output::validate_explicit(explicit)?;
-                    Plan::TopicsList(
-                        pagination::parse_list(&args.paging, args.all_versions)?,
-                        format,
-                    )
+                Some(RuntimeCommand::History(group)) => {
+                    let format = output::resolve(explicit)?;
+                    refuse_runtime_workspace(
+                        parent_ws,
+                        "runtime history",
+                        "MCP history commands are not workspace-scoped management requests",
+                    )?;
+                    mcp_client::plan_history(group, format)?
                 }
-                Some(TopicsCommand::Get(args)) => {
-                    let format = output::validate_explicit(explicit)?;
-                    Plan::TopicsGet(pagination::parse_get(&args.lookup)?, format)
+                Some(RuntimeCommand::Jobs(group)) => {
+                    let format = output::resolve(explicit)?;
+                    refuse_runtime_workspace(
+                        parent_ws,
+                        "runtime jobs",
+                        "MCP history commands are not workspace-scoped management requests",
+                    )?;
+                    mcp_client::plan_jobs(group, format)?
                 }
-                Some(TopicsCommand::Create(args)) => {
-                    let format = runtime_write_format(cli)?;
-                    Plan::TopicsCreate(topic_write::plan_create(args, format)?)
+                Some(RuntimeCommand::Schedules(group)) => {
+                    let format = output::resolve(explicit)?;
+                    refuse_runtime_workspace(
+                        parent_ws,
+                        "runtime schedules",
+                        "MCP history commands are not workspace-scoped management requests",
+                    )?;
+                    mcp_client::plan_schedules(group, format)?
                 }
-                Some(TopicsCommand::Update(args)) => {
-                    let format = runtime_write_format(cli)?;
-                    Plan::TopicsUpdate(topic_write::plan_update(args, format)?)
+                Some(RuntimeCommand::Sync(args)) => {
+                    let format = output::resolve(explicit)?;
+                    refuse_runtime_workspace(
+                        parent_ws,
+                        "runtime sync",
+                        "MCP history commands are not workspace-scoped management requests",
+                    )?;
+                    mcp_client::plan_sync(args, format)?
                 }
-                Some(TopicsCommand::Delete(args)) => {
-                    output::validate_explicit(explicit)?;
-                    Plan::TopicsDelete(topic_write::plan_delete(
-                        args,
-                        crate::input::Terminals::detect().interactive(),
-                    )?)
+                Some(
+                    command @ (RuntimeCommand::ApiKeys(_)
+                    | RuntimeCommand::CustomerApps(_)
+                    | RuntimeCommand::Dashboard(_)
+                    | RuntimeCommand::DeploymentProfiles(_)
+                    | RuntimeCommand::ExceptionPatterns(_)
+                    | RuntimeCommand::Report(_)
+                    | RuntimeCommand::ScanLogs(_)
+                    | RuntimeCommand::Sessions(_)),
+                ) => runtime_extras::plan(command, explicit, cli.global.debug, parent_ws)?,
+                Some(runtime_command @ RuntimeCommand::Profiles(profiles)) => {
+                    let group_ws = profiles.workspace.workspace.as_deref();
+                    match &profiles.command {
+                        None => {
+                            merge_runtime_workspace(&[parent_ws, group_ws])?;
+                            Plan::GroupHelp(&["runtime", "profiles"])
+                        }
+                        Some(ProfilesCommand::Backup(_) | ProfilesCommand::Restore(_)) => {
+                            runtime_extras::plan(
+                                runtime_command,
+                                explicit,
+                                cli.global.debug,
+                                parent_ws,
+                            )?
+                        }
+                        Some(ProfilesCommand::List(args)) => {
+                            let format = output::validate_explicit(explicit)?;
+                            let ws = merge_runtime_workspace(&[
+                                parent_ws,
+                                group_ws,
+                                args.workspace.workspace.as_deref(),
+                            ])?;
+                            scoped_runtime(
+                                Plan::ProfilesList(
+                                    pagination::parse_list(&args.paging, args.all_versions)?,
+                                    format,
+                                ),
+                                ws,
+                            )
+                        }
+                        Some(ProfilesCommand::Get(args)) => {
+                            let format = output::validate_explicit(explicit)?;
+                            let ws = merge_runtime_workspace(&[
+                                parent_ws,
+                                group_ws,
+                                args.workspace.workspace.as_deref(),
+                            ])?;
+                            scoped_runtime(
+                                Plan::ProfilesGet(pagination::parse_get(&args.lookup)?, format),
+                                ws,
+                            )
+                        }
+                        // 7.3.0 resolves these two like reads: the tenant's `defaultOutput` applies
+                        // (§13.17).
+                        Some(ProfilesCommand::Create(args)) => {
+                            let format = output::validate_explicit(explicit)?;
+                            let ws = merge_runtime_workspace(&[
+                                parent_ws,
+                                group_ws,
+                                args.workspace.workspace.as_deref(),
+                            ])?;
+                            scoped_runtime(
+                                Plan::ProfilesCreate(Box::new(profile_write::plan_create(
+                                    args, format,
+                                )?)),
+                                ws,
+                            )
+                        }
+                        Some(ProfilesCommand::Update(args)) => {
+                            let format = output::validate_explicit(explicit)?;
+                            let ws = merge_runtime_workspace(&[
+                                parent_ws,
+                                group_ws,
+                                args.workspace.workspace.as_deref(),
+                            ])?;
+                            scoped_runtime(
+                                Plan::ProfilesUpdate(Box::new(profile_write::plan_update(
+                                    args, format,
+                                )?)),
+                                ws,
+                            )
+                        }
+                        Some(ProfilesCommand::Delete(args)) => {
+                            output::validate_explicit(explicit)?;
+                            let ws = merge_runtime_workspace(&[
+                                parent_ws,
+                                group_ws,
+                                args.workspace.workspace.as_deref(),
+                            ])?;
+                            scoped_runtime(
+                                Plan::ProfilesDelete(profile_write::plan_delete(
+                                    args,
+                                    crate::input::Terminals::detect().interactive(),
+                                )?),
+                                ws,
+                            )
+                        }
+                        Some(ProfilesCommand::Cleanup(args)) => {
+                            let format = runtime_write_format(cli)?;
+                            let ws = merge_runtime_workspace(&[
+                                parent_ws,
+                                group_ws,
+                                args.workspace.workspace.as_deref(),
+                            ])?;
+                            scoped_runtime(
+                                Plan::ProfilesCleanup(profile_cleanup::plan_cleanup(
+                                    args,
+                                    format,
+                                    crate::input::Terminals::detect().interactive(),
+                                )?),
+                                ws,
+                            )
+                        }
+                    }
                 }
-                Some(TopicsCommand::Apply(args)) => {
-                    let format = runtime_write_format(cli)?;
-                    Plan::TopicsApply(topic_assign::plan_apply(args, format)?)
+                Some(RuntimeCommand::Topics(topics)) => {
+                    let group_ws = topics.workspace.workspace.as_deref();
+                    match &topics.command {
+                        None => {
+                            merge_runtime_workspace(&[parent_ws, group_ws])?;
+                            Plan::GroupHelp(&["runtime", "topics"])
+                        }
+                        Some(TopicsCommand::List(args)) => {
+                            let format = output::validate_explicit(explicit)?;
+                            let ws = merge_runtime_workspace(&[
+                                parent_ws,
+                                group_ws,
+                                args.workspace.workspace.as_deref(),
+                            ])?;
+                            scoped_runtime(
+                                Plan::TopicsList(
+                                    pagination::parse_list(&args.paging, args.all_versions)?,
+                                    format,
+                                ),
+                                ws,
+                            )
+                        }
+                        Some(TopicsCommand::Get(args)) => {
+                            let format = output::validate_explicit(explicit)?;
+                            let ws = merge_runtime_workspace(&[
+                                parent_ws,
+                                group_ws,
+                                args.workspace.workspace.as_deref(),
+                            ])?;
+                            scoped_runtime(
+                                Plan::TopicsGet(pagination::parse_get(&args.lookup)?, format),
+                                ws,
+                            )
+                        }
+                        Some(TopicsCommand::Create(args)) => {
+                            let format = runtime_write_format(cli)?;
+                            let ws = merge_runtime_workspace(&[
+                                parent_ws,
+                                group_ws,
+                                args.workspace.workspace.as_deref(),
+                            ])?;
+                            scoped_runtime(
+                                Plan::TopicsCreate(topic_write::plan_create(args, format)?),
+                                ws,
+                            )
+                        }
+                        Some(TopicsCommand::Update(args)) => {
+                            let format = runtime_write_format(cli)?;
+                            let ws = merge_runtime_workspace(&[
+                                parent_ws,
+                                group_ws,
+                                args.workspace.workspace.as_deref(),
+                            ])?;
+                            scoped_runtime(
+                                Plan::TopicsUpdate(topic_write::plan_update(args, format)?),
+                                ws,
+                            )
+                        }
+                        Some(TopicsCommand::Delete(args)) => {
+                            output::validate_explicit(explicit)?;
+                            let ws = merge_runtime_workspace(&[
+                                parent_ws,
+                                group_ws,
+                                args.workspace.workspace.as_deref(),
+                            ])?;
+                            scoped_runtime(
+                                Plan::TopicsDelete(topic_write::plan_delete(
+                                    args,
+                                    crate::input::Terminals::detect().interactive(),
+                                )?),
+                                ws,
+                            )
+                        }
+                        Some(TopicsCommand::Apply(args)) => {
+                            let format = runtime_write_format(cli)?;
+                            let ws = merge_runtime_workspace(&[
+                                parent_ws,
+                                group_ws,
+                                args.workspace.workspace.as_deref(),
+                            ])?;
+                            scoped_runtime(
+                                Plan::TopicsApply(topic_assign::plan_apply(args, format)?),
+                                ws,
+                            )
+                        }
+                        Some(TopicsCommand::Revert(args)) => {
+                            let format = runtime_write_format(cli)?;
+                            let ws = merge_runtime_workspace(&[
+                                parent_ws,
+                                group_ws,
+                                args.workspace.workspace.as_deref(),
+                            ])?;
+                            scoped_runtime(
+                                Plan::TopicsRevert(topic_assign::plan_revert(
+                                    args,
+                                    format,
+                                    crate::input::Terminals::detect().interactive(),
+                                )?),
+                                ws,
+                            )
+                        }
+                        Some(TopicsCommand::Eval(args)) => {
+                            let format = runtime_write_format(cli)?;
+                            refuse_runtime_workspace(
+                                parent_ws.or(group_ws),
+                                "runtime topics eval",
+                                "topics eval uses the runtime scanner API-key plane rather than workspace-scoped management",
+                            )?;
+                            Plan::TopicsEval(topic_eval::plan_eval(args, format)?)
+                        }
+                        Some(TopicsCommand::Sample(args)) => {
+                            output::validate_explicit(explicit)?;
+                            refuse_runtime_workspace(
+                                parent_ws.or(group_ws),
+                                "runtime topics sample",
+                                "topics sample generates a local CSV and makes no API calls",
+                            )?;
+                            Plan::TopicsSample(topic_eval::plan_sample(args))
+                        }
+                    }
                 }
-                Some(TopicsCommand::Revert(args)) => {
-                    let format = runtime_write_format(cli)?;
-                    Plan::TopicsRevert(topic_assign::plan_revert(
-                        args,
-                        format,
-                        crate::input::Terminals::detect().interactive(),
-                    )?)
-                }
-                Some(TopicsCommand::Eval(args)) => {
-                    let format = runtime_write_format(cli)?;
-                    Plan::TopicsEval(topic_eval::plan_eval(args, format)?)
-                }
-                Some(TopicsCommand::Sample(args)) => {
-                    output::validate_explicit(explicit)?;
-                    Plan::TopicsSample(topic_eval::plan_sample(args))
-                }
-            },
-        },
+            }
+        }
         TopCommand::Redteam(group) => redteam::plan(group, explicit, cli.global.debug)?,
         TopCommand::ModelSecurity(group) => modelsec::plan(group, explicit)?,
         TopCommand::Gateway(group) => gateway::plan(group, explicit, cli.global.debug)?,
@@ -812,6 +1046,45 @@ pub fn plan(cli: &Cli) -> Result<Plan, CliError> {
         TopCommand::Workspaces(group) => workspaces::plan(group, explicit)?,
         TopCommand::Mcp(group) => mcp_client::plan(group, output::resolve(explicit)?)?,
     })
+}
+
+/// Merge `--workspace` from parent/group/leaf levels for a workspace-scoped `runtime`
+/// command, rejecting duplicate occurrences and validating the identifier locally (exit 2).
+pub(crate) fn merge_runtime_workspace(
+    sources: &[Option<&str>],
+) -> Result<Option<String>, CliError> {
+    let mut found: Option<&str> = None;
+    for value in sources.iter().copied().flatten() {
+        if found.is_some() {
+            return Err(CliError::usage(
+                "--workspace cannot be specified more than once",
+            ));
+        }
+        found = Some(value);
+    }
+    found.map(redteam::validate_workspace_id).transpose()
+}
+
+/// Reject `--workspace` on an unscoped `runtime` command before any tenant or network access.
+pub(crate) fn refuse_runtime_workspace(
+    workspace: Option<&str>,
+    command: &str,
+    reason: &str,
+) -> Result<(), CliError> {
+    if workspace.is_some() {
+        return Err(CliError::usage(format!(
+            "--workspace is not supported by '{command}'; {reason}"
+        )));
+    }
+    Ok(())
+}
+
+/// Wrap `plan` in [`Plan::RuntimeScoped`] when an explicit `--workspace <id>` was given.
+pub(crate) fn scoped_runtime(plan: Plan, workspace: Option<String>) -> Plan {
+    match workspace {
+        Some(workspace) => Plan::RuntimeScoped(Box::new(plan), workspace),
+        None => plan,
+    }
 }
 
 /// `--record-history CONNECTION` (contract §7.2): a connection name, and a named
@@ -842,6 +1115,10 @@ pub async fn dispatch(invocation: &mut Invocation, plan: Plan) -> Result<(), Cli
             let outcome = Box::pin(dispatch(invocation, *inner)).await;
             mcp_ops::record_history(invocation, &connection).await;
             outcome
+        }
+        Plan::RuntimeScoped(inner, workspace) => {
+            invocation.runtime_workspace = Some(workspace);
+            Box::pin(dispatch(invocation, *inner)).await
         }
         Plan::TenantList(format) => tenant::list(invocation, format),
         Plan::TenantPath(name) => tenant::path(invocation, name.as_deref()),

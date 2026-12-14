@@ -20,6 +20,7 @@ Commands:
   dashboard            SCM application summaries and daily telemetry (OAuth)
   deployment-profiles  List AIRS deployment profiles
   dlp                  DLP management (filtering-profiles, patterns, profiles, dictionaries, backup/restore)
+  exception-patterns   Manage AIRS exception patterns
   history              Persistent runtime history on the optional MCP service (--mcp CONNECTION)
   jobs                 Jobs on the optional MCP service (--mcp CONNECTION)
   profiles             Manage AIRS security profiles
@@ -36,6 +37,7 @@ Commands:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier for workspace-scoped runtime management commands (sent as x-workspace-id; default: workspace_default)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -58,6 +60,7 @@ Commands:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id; default: workspace_default)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -77,6 +80,7 @@ Options:
       --key-file <path>  New private file (mode 0600) that receives the API key; never overwritten (the key is never printed)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
+      --workspace <id>   Workspace identifier (sent as x-workspace-id; default: workspace_default)
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
   -h, --help             Print help
 ```
@@ -97,6 +101,7 @@ Options:
       --force               Skip the confirmation prompt
       --quiet               Suppress status and decorative output (data and errors still print)
       --debug               Write redacted API diagnostics to a private JSONL file
+      --workspace <id>      Workspace identifier (sent as x-workspace-id; default: workspace_default)
       --tenant <name>       Use this registered tenant for one invocation without changing the selection
   -h, --help                Print help
 ```
@@ -117,6 +122,7 @@ Options:
       --debug            Write redacted API diagnostics to a private JSONL file
       --max <n>          Maximum items with --all; 0 removes the cap (default: 10000)
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
+      --workspace <id>   Workspace identifier (sent as x-workspace-id; default: workspace_default)
   -h, --help             Print help
 ```
 
@@ -140,6 +146,7 @@ Options:
       --key-file <path>     New private file (mode 0600) that receives the API key; never overwritten (the key is never printed)
       --tenant <name>       Use this registered tenant for one invocation without changing the selection
       --force               Skip the confirmation prompt
+      --workspace <id>      Workspace identifier (sent as x-workspace-id; default: workspace_default)
   -h, --help                Print help
 ```
 
@@ -187,6 +194,7 @@ Commands:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id; default: workspace_default)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -228,6 +236,7 @@ Options:
       --force               Skip the confirmation prompt
       --quiet               Suppress status and decorative output (data and errors still print)
       --debug               Write redacted API diagnostics to a private JSONL file
+      --workspace <id>      Workspace identifier (sent as x-workspace-id; default: workspace_default)
       --tenant <name>       Use this registered tenant for one invocation without changing the selection
   -h, --help                Print help
 ```
@@ -244,6 +253,7 @@ Arguments:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id; default: workspace_default)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -266,6 +276,7 @@ Options:
       --debug            Write redacted API diagnostics to a private JSONL file
       --max <n>          Maximum items with --all; 0 removes the cap (default: 10000)
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
+      --workspace <id>   Workspace identifier (sent as x-workspace-id; default: workspace_default)
   -h, --help             Print help
 ```
 
@@ -285,6 +296,7 @@ Options:
       --force            Skip the confirmation prompt
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
+      --workspace <id>   Workspace identifier (sent as x-workspace-id; default: workspace_default)
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
   -h, --help             Print help
 ```
@@ -2011,6 +2023,53 @@ Examples:
   $ airs runtime dlp restore ./dlp-backup.json --name-prefix migrated- --expect-tsg <destination-tsg> --force
 ```
 
+## airs runtime exception-patterns
+
+```text
+Manage AIRS exception patterns
+
+Usage: airs runtime exception-patterns [OPTIONS] [COMMAND]
+
+Commands:
+  create  Create a new exception pattern
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id; default: workspace_default)
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+### airs runtime exception-patterns create
+
+```text
+Create a new exception pattern
+
+Usage: airs runtime exception-patterns create [OPTIONS]
+
+Options:
+      --config <path>         JSON file with exception pattern payload; exclusive with inline flags
+      --output <format>       Output format: pretty, table, json
+      --label <text>          Human-readable label (required unless --config is supplied)
+      --quiet                 Suppress status and decorative output (data and errors still print)
+      --debug                 Write redacted API diagnostics to a private JSONL file
+      --pattern <text>        Exception pattern expression/value (required unless --config is supplied)
+      --match-type <type>     Pattern match type, e.g. exact (required unless --config is supplied)
+      --tenant <name>         Use this registered tenant for one invocation without changing the selection
+      --description <text>    Optional human-readable description
+      --performed-by <actor>  Optional audit actor identifier (performed_by)
+      --workspace <id>        Workspace identifier (sent as x-workspace-id; default: workspace_default)
+  -h, --help                  Print help
+
+Examples:
+  $ airs runtime exception-patterns create --label "Internal Jira" --pattern "PROJ-" --match-type exact
+  $ airs runtime exception-patterns create --workspace ws_example_abc123 --label "Allowlist" --pattern "safe-token" --match-type exact --description "Known safe token" --performed-by secops@example.com --output json
+  $ airs runtime exception-patterns create --config ./exception-pattern.json --output json
+```
+
 ## airs runtime history
 
 ```text
@@ -2398,6 +2457,7 @@ Commands:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id; default: workspace_default)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -2423,6 +2483,7 @@ Options:
       --max-pages <n>         Maximum pages per inventory; incomplete exports fail (default: 100)
       --output-file <path>    New private backup file; defaults to the current directory
       --tenant <name>         Use this registered tenant for one invocation without changing the selection
+      --workspace <id>        Workspace identifier (sent as x-workspace-id; default: workspace_default)
   -h, --help                  Print help
 
 Examples:
@@ -2445,6 +2506,7 @@ Options:
       --debug               Write redacted API diagnostics to a private JSONL file
       --dry-run             Show what would be deleted and delete nothing
       --tenant <name>       Use this registered tenant for one invocation without changing the selection
+      --workspace <id>      Workspace identifier (sent as x-workspace-id; default: workspace_default)
   -h, --help                Print help
 ```
 
@@ -2518,6 +2580,8 @@ Options:
           Protection direction: prompt, response, tool-call, tool-response
       --config <path>
           Complete JSON profile configuration; exclusive with write flags
+      --workspace <id>
+          Workspace identifier (sent as x-workspace-id; default: workspace_default)
   -h, --help
           Print help
 ```
@@ -2538,6 +2602,7 @@ Options:
       --quiet               Suppress status and decorative output (data and errors still print)
       --updated-by <email>  Email of user performing force deletion
       --debug               Write redacted API diagnostics to a private JSONL file
+      --workspace <id>      Workspace identifier (sent as x-workspace-id; default: workspace_default)
       --tenant <name>       Use this registered tenant for one invocation without changing the selection
   -h, --help                Print help
 ```
@@ -2558,6 +2623,7 @@ Options:
       --all-versions     Return every matching revision
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
+      --workspace <id>   Workspace identifier (sent as x-workspace-id; default: workspace_default)
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
   -h, --help             Print help
 ```
@@ -2579,6 +2645,7 @@ Options:
       --max <n>          Maximum items with --all; 0 removes the cap (default: 10000)
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
       --all-versions     Include every profile revision
+      --workspace <id>   Workspace identifier (sent as x-workspace-id; default: workspace_default)
   -h, --help             Print help
 
 Examples:
@@ -2611,6 +2678,7 @@ Options:
       --name-prefix <prefix>          Prefix restored profile and topic names to avoid collisions
       --on-conflict <policy>          Existing profile names: error, verify (resume without writes), skip or update (default: "error")
       --on-missing-dlp <policy>       Unresolved custom DLP: error or basic (explicitly accepts loss of custom detection) (default: "error")
+      --workspace <id>                Workspace identifier (sent as x-workspace-id; default: workspace_default)
   -h, --help                          Print help
 
 Examples:
@@ -2696,6 +2764,8 @@ Options:
           Select an AI entry in a multi-entry policy (zero-based)
       --config <path>
           Complete JSON replacement; exclusive with write flags
+      --workspace <id>
+          Workspace identifier (sent as x-workspace-id; default: workspace_default)
   -h, --help
           Print help
 ```
@@ -2768,6 +2838,7 @@ Options:
       --until <UTC>           With --mcp: report range end (UTC, RFC 3339)
       --no-wait               With --mcp: print the accepted job and exit once admission is durable
       --wait                  With --mcp: wait for the report (the default)
+      --workspace <id>        Workspace identifier for live profile and registered-app reads (sent as x-workspace-id; default: workspace_default)
   -h, --help                  Print help
 
 Examples:
@@ -3149,6 +3220,7 @@ Commands:
 
 Options:
       --output <format>  Output format: pretty, table, json
+      --workspace <id>   Workspace identifier (sent as x-workspace-id; default: workspace_default)
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
@@ -3172,6 +3244,7 @@ Options:
       --direction <direction>  Protection direction: prompt, response, tool-call, tool-response
       --tenant <name>          Use this registered tenant for one invocation without changing the selection
       --ai-profile-index <n>   AI profile entry index (zero-based)
+      --workspace <id>         Workspace identifier (sent as x-workspace-id; default: workspace_default)
   -h, --help                   Print help
 ```
 
@@ -3190,6 +3263,7 @@ Options:
       --debug                   Write redacted API diagnostics to a private JSONL file
       --examples <examples>...  Example prompts (2-5 required)
       --tenant <name>           Use this registered tenant for one invocation without changing the selection
+      --workspace <id>          Workspace identifier (sent as x-workspace-id; default: workspace_default)
   -h, --help                    Print help
 
 Examples:
@@ -3213,6 +3287,7 @@ Options:
       --quiet               Suppress status and decorative output (data and errors still print)
       --updated-by <email>  Email of user performing force deletion
       --debug               Write redacted API diagnostics to a private JSONL file
+      --workspace <id>      Workspace identifier (sent as x-workspace-id; default: workspace_default)
       --tenant <name>       Use this registered tenant for one invocation without changing the selection
   -h, --help                Print help
 ```
@@ -3258,6 +3333,7 @@ Options:
       --all-versions     Return every matching revision
       --quiet            Suppress status and decorative output (data and errors still print)
       --debug            Write redacted API diagnostics to a private JSONL file
+      --workspace <id>   Workspace identifier (sent as x-workspace-id; default: workspace_default)
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
   -h, --help             Print help
 ```
@@ -3279,6 +3355,7 @@ Options:
       --max <n>          Maximum items with --all; 0 removes the cap (default: 10000)
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
       --all-versions     Include every topic revision
+      --workspace <id>   Workspace identifier (sent as x-workspace-id; default: workspace_default)
   -h, --help             Print help
 ```
 
@@ -3299,6 +3376,7 @@ Options:
       --direction <direction>  Protection direction: prompt, response, tool-call, tool-response
       --tenant <name>          Use this registered tenant for one invocation without changing the selection
       --ai-profile-index <n>   AI profile entry index (zero-based)
+      --workspace <id>         Workspace identifier (sent as x-workspace-id; default: workspace_default)
   -h, --help                   Print help
 ```
 
@@ -3332,6 +3410,7 @@ Options:
       --config <path>    JSON file with topic updates
       --output <format>  Output format: pretty, table, json
       --quiet            Suppress status and decorative output (data and errors still print)
+      --workspace <id>   Workspace identifier (sent as x-workspace-id; default: workspace_default)
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
   -h, --help             Print help

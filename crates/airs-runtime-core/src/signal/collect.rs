@@ -239,7 +239,11 @@ async fn collect_mode(
             dlp: false,
         },
         Some(&budget),
-    );
+    )
+    .and_then(|clients| match o.workspace.as_deref() {
+        Some(workspace) => clients.with_workspace(workspace),
+        None => Ok(clients),
+    });
     let mut telemetry_buckets = BTreeSet::new();
     match &management {
         Ok(clients) => {
@@ -2334,6 +2338,7 @@ mod tests {
             max_pages: 40,
             max_events: 10000,
             max_reports: 5,
+            workspace: None,
         };
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()

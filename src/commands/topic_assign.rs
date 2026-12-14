@@ -410,6 +410,7 @@ mod tests {
             direction: None,
             ai_profile_index: None,
             format: None,
+            workspace: Default::default(),
         }
     }
 
@@ -442,6 +443,7 @@ mod tests {
             direction: None,
             ai_profile_index: None,
             format: None,
+            workspace: Default::default(),
         };
         assert_eq!(
             plan_revert(&args, Format::Json, false),
