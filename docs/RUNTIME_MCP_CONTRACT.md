@@ -82,8 +82,8 @@ policy" (policy changes take ~1–2 min to sync). The gateway is its own OAuth
 authorization server for clients (`https://mcp.goshawks.io/oauth/<workspace>/<server>`),
 issues `pk_…` client IDs to dynamically registered agents such as Claude Code, and
 uses Idira public clients as preregistered client IDs. Right after a backend restart
-the first call through the gateway can fail; clients retry. The backend terminates TLS, as
-Bonbon does. Every HTTP request to `/mcp` carries two tokens, and both are verified
+the first call through the gateway can fail; clients retry. The backend terminates TLS.
+Every HTTP request to `/mcp` carries two tokens, and both are verified
 **on every request**: tool calls, list calls, artifact chunks, SSE GET and DELETE.
 
 **Upstream token** (`Authorization: Bearer`, Entra v2 access token):
@@ -92,7 +92,7 @@ Bonbon does. Every HTTP request to `/mcp` carries two tokens, and both are verif
 | --- | --- |
 | Signature | Pinned JWKS URL `https://login.microsoftonline.com/<tid>/discovery/v2.0/keys`; `kid` required; algorithms exactly `RS256` (M0.6: confirmed); header `jku`/`x5u`/`jwk` refused. |
 | `iss` | Exactly `https://login.microsoftonline.com/<tid>/v2.0`. |
-| `aud` | The airs-mcp API **client ID** (Entra issues the app ID even when the resource is the identifier URI; Bonbon ADR 0004) (M0.6: confirmed; a token for another API is `unauthenticated`). |
+| `aud` | The airs-mcp API **client ID** (Entra issues the app ID even when the resource is the identifier URI) (M0.6: confirmed; a token for another API is `unauthenticated`). |
 | `exp`/`nbf` | Required/validated with 60 s leeway. |
 | `tid` | Equals the configured Entra tenant. |
 | `azp` (v2) or `appid` (v1) | In the configured gateway client allowlist. |
@@ -100,7 +100,7 @@ Bonbon does. Every HTTP request to `/mcp` carries two tokens, and both are verif
 | Permission | `scp` contains one of the frozen permissions in §2.3. |
 | `oid` | In the configured integration-owner allowlist. This is an owner constraint, not the caller. |
 
-Entra registration shape (new IDs; never reuse Bonbon's): API app `airs-mcp-api`
+Entra registration shape (new, dedicated IDs): API app `airs-mcp-api`
 with identifier URIs `api://<appId>` and **`https://mcp-backend-airs.goshawks.io/mcp`**
 (avoids AADSTS9010010 when the gateway sends RFC 8707 `resource`). Delegated scopes
 are under that URI: `.../mcp/AirsHistory.Read`, `.../mcp/AirsHistory.Operate`,
@@ -120,9 +120,9 @@ are under that URI: `.../mcp/AirsHistory.Read`, `.../mcp/AirsHistory.Operate`,
 
 ### 2.2 Per-backend binding finding and decision rule
 
-Source inspection found that the gateway's `user_identity_forwarding` for Bonbon
+Source inspection found that an existing integration's `user_identity_forwarding`
 includes only `sub, client_id, workspace_id, organisation_id, scope`. It is signed by
-one gateway-wide key, and Bonbon validates neither `iss` nor `aud`. **No inspected
+one gateway-wide key, and that backend validates neither `iss` nor `aud`. **No inspected
 source establishes a signed per-backend binding.** An assertion minted for any
 backend therefore verifies at every other backend under the same key. The required
 binding is very likely absent today. M0.6 must determine it from real, sanitized
@@ -301,8 +301,8 @@ Configuration `admin.mode` is either `disabled` (the default) or `fresh_proof`.
    in agent-readable storage. The CLI's admin connection therefore keeps no reusable
    token cache: the M7 admin connection is `cache = "none"`. Option B qualifies only
    if M0.6 proves the gateway can sign and forward such a nonce-bound proof. Source
-   inspection found **no `auth_time`/`max_age`/step-up support** in Bonbon or the
-   gateway configuration, so this option is expected not to qualify initially.
+   inspection found **no `auth_time`/`max_age`/step-up support** in the gateway
+   configuration, so this option is expected not to qualify initially.
 4. **Authority classes are frozen per tool** in `schemas/tools.v1.json`
    (`authority` + `authority_rules`): `grant`, `direct_proof`,
    `direct_proof_or_approval` (`lifecycle_execute`) and `upload_session`

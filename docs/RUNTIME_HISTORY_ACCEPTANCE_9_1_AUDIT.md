@@ -129,5 +129,5 @@ B3 acceptance5 resolves those separately as described above.
   user authorized. Do not overwrite another session's source or attribute its
   work to this audit.
 
-Owner Validation and user-run live-service qualification remain distinct from
+The user's acceptance and user-run live-service qualification remain distinct from
 technical review and synthetic tests. No unattended maintenance was installed.
