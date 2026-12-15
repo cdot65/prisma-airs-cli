@@ -126,6 +126,20 @@ index.
 This produces `target/release/airs` (and `airs-cli` and `airs-cli-rs`, copies of the same
 program). Install it with `cargo install --locked --path .`.
 
+## Agent skill
+
+Install the bundled `prisma-airs-cli` agent skill directly from the public GitHub mirror into
+Claude Code, Codex, Antigravity, Cursor, OpenCode, Gemini CLI, and other compatible coding
+agents:
+
+```sh
+npx skills add cdot65/prisma-airs-cli
+```
+
+The skill packages progressive-disclosure command references for every `airs` domain alongside
+four portable helper scripts (`airs-preflight.sh`, `airs-scan-gate.sh`,
+`airs-debug-summary.py`, and `airs-workspace-diagnose.sh`).
+
 ## Choosing a channel
 
 Install `airs` through one channel only. Two channels put two copies on `PATH`, and the

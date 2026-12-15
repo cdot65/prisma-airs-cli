@@ -64,4 +64,5 @@ for how each channel provides the names.
 2. Coming from the TypeScript CLI? Read
    [Upgrading from the TypeScript CLI (7.x)](./getting-started/upgrading-from-typescript.md).
 3. [Create or import a tenant](./getting-started/configuration.md), then run `airs doctor`.
-4. Look up any command in the [command reference](./reference/commands/index.md).
+4. Install the bundled coding-agent skill with `npx skills add cdot65/prisma-airs-cli` ([Agent skill](./getting-started/install.md#agent-skill)).
+5. Look up any command in the [command reference](./reference/commands/index.md).

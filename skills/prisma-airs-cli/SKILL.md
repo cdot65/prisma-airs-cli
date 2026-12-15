@@ -4,11 +4,12 @@ description: >
   Operate Palo Alto Networks Prisma AIRS with the native Rust `airs` CLI (also `airs-cli` /
   `airs-cli-rs`) and bundled preflight, fail-closed scan gate, debug log, and workspace
   diagnostic scripts: manage tenants, workspaces and IAM scopes, runtime prompt scanning,
-  legacy/directional profiles, custom topics, Signal Brief agent reviews, Enterprise DLP, AI
-  Gateway control plane/inference, AI Red Team, Model Security supply chain, and AI Supply
-  Chain telemetry. Use when the user asks to run `airs`, gate prompts fail-closed, review a
-  Signal Brief bundle, manage AIRS tenants/workspaces/scopes, edit directional profiles or
-  DLP/Gateway/Red Team/Model Security resources, or diagnose Prisma AIRS CLI errors or 403s.
+  workspace-scoped runtime profiles, custom topics, exception patterns, Signal Brief agent
+  reviews, Enterprise DLP, AI Gateway control plane/inference, AI Red Team, Model Security
+  supply chain, and AI Supply Chain telemetry. Use when the user asks to run `airs`, gate
+  prompts fail-closed, review a Signal Brief bundle, manage AIRS tenants/workspaces/scopes,
+  create exception patterns, edit directional profiles or DLP/Gateway/Red Team/Model Security
+  resources, or diagnose Prisma AIRS CLI errors or 403s.
 ---
 
 # Prisma AIRS CLI (`airs`)
@@ -41,8 +42,8 @@ Pass `--tenant <name>` for one-off invocations instead of mutating the selected 
    `gateway report`, `redteam report` without `<jobId>`, `supplychain report`) **refuse both
    `--output` and `--debug`**.
 3. **Respect the three credential planes:**
-   - **Management OAuth (`mgmt*`)**: workspaces, scopes, profiles, topics, assets, DLP,
-     Gateway control plane/telemetry, Red Team, Model Security, Supply Chain.
+   - **Management OAuth (`mgmt*`)**: workspaces, scopes, profiles, topics, exception patterns,
+     assets, DLP, Gateway control plane/telemetry, Red Team, Model Security, Supply Chain.
    - **Runtime scan (`airsApiKey`/`airsApiToken` or `--scanner <name>`)**: `runtime scan`,
      `bulk-scan`, `resume-poll`, `topics eval`, `scan-logs results|reports`.
    - **Gateway inference (`gatewayInferenceApiKey`)**: `gateway inference` (no SCM OAuth).

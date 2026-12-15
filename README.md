@@ -35,6 +35,14 @@ airs tenant create <name>
 airs doctor
 ```
 
+### Agent skill
+
+Install the bundled [`prisma-airs-cli`](skills/prisma-airs-cli/SKILL.md) skill (domain references plus preflight, fail-closed scan gate, debug log, and workspace diagnostic scripts) into Claude Code, Codex, Antigravity, Cursor, OpenCode, Gemini CLI, and other compatible coding agents:
+
+```sh
+npx skills add cdot65/prisma-airs-cli
+```
+
 ## How it works
 
 With just the CLI:

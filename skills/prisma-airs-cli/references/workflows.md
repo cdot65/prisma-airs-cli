@@ -126,7 +126,7 @@ airs gateway api-keys service create --name ci --workspace <uuid> --scopes compl
 |---------|---------------------------|
 | `airs runtime scan` exited `0` on a malicious prompt | Expected! `block` exits `0`. Parse JSON `.action` or run `scripts/airs-scan-gate.sh` (exits `3` on `block`, `1` fail-closed). |
 | Exit `2` on `runtime/gateway/redteam/supplychain report` | HTML-only environment reports refuse `--output` and `--debug`. Use `--output-file <path>` (or `--bundle-dir` on `runtime report`). |
-| `403` on Gateway data plane or Red Team `--workspace` | Run `scripts/airs-workspace-diagnose.sh <ref> --output text` to verify workspace status, `scopeName`, scope binding, and SCM IAM grants. |
+| `403` on Runtime, Gateway data plane, or Red Team `--workspace` | Run `scripts/airs-workspace-diagnose.sh <ref> --output text` to verify workspace status, `scopeName`, scope binding, and SCM IAM grants. |
 | `Outcome unknown: ...` on a write (5xx / timeout) | Writes are sent **once** and never auto-retried to prevent duplicates. Inspect the resource (`list`/`get`) before retrying; for `profiles restore`, re-run with `--on-conflict verify`. |
 | Unexpected HTTP status or schema validation failure | Re-run with `--debug` (non-report commands), then inspect via `scripts/airs-debug-summary.py --only-errors --output text`. |
 | `Executable` warning in `airs doctor` | Two install channels (e.g. Homebrew + npm) are on `PATH`. Remove the duplicate channel or inspect `which -a airs airs-cli`. |
