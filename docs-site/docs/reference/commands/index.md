@@ -19,7 +19,7 @@ Every page in this section is the `--help` text of `airs`, generated from its cl
 | [`airs model-security`](./model-security.md) | AI Model Security operations — groups, rules, scans |
 | [`airs runtime`](./runtime.md) | Runtime prompt scanning against AIRS profiles |
 | [`airs redteam`](./redteam.md) | AI Red Team scan operations |
-| [`airs scopes`](./scopes.md) | Manage SCM IAM scopes — the objects a workspace scope_name points at (/iam/v1) |
+| [`airs scopes`](./scopes.md) | Manage SCM IAM scopes and access policies (/iam/v1) |
 | [`airs supplychain`](./supplychain.md) | AI Supply Chain agent and skill scan telemetry (experimental, OAuth) |
 | [`airs workspaces`](./workspaces.md) | Manage Prisma AIRS workspaces (Workspace Service primary, Gateway planes via --plane) |
 
@@ -38,7 +38,7 @@ Commands:
   model-security  AI Model Security operations — groups, rules, scans
   runtime         Runtime prompt scanning against AIRS profiles
   redteam         AI Red Team scan operations
-  scopes          Manage SCM IAM scopes — the objects a workspace scope_name points at (/iam/v1) [aliases: scope]
+  scopes          Manage SCM IAM scopes and access policies (/iam/v1) [aliases: scope]
   supplychain     AI Supply Chain agent and skill scan telemetry (experimental, OAuth)
   workspaces      Manage Prisma AIRS workspaces (Workspace Service primary, Gateway planes via --plane) [aliases: workspace]
   help            Print this message or the help of the given subcommand(s)

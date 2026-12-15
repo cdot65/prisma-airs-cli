@@ -186,6 +186,27 @@ pub fn check_scope_name(value: &str) -> Result<(), CliError> {
     })
 }
 
+/// An IAM access policy identifier (`scm::shared::iam::validate_access_policy_id`).
+pub fn check_access_policy_id(value: &str) -> Result<(), CliError> {
+    scm::shared::iam::validate_access_policy_id(value).map_err(|_| {
+        payload_error(format!(
+            "Invalid id: {} (expected an IAM access policy ID)",
+            shown(value)
+        ))
+    })
+}
+
+/// A nonblank IAM access-policy field (`--principal`, `--role`, `--resource`):
+/// non-empty, no leading or trailing whitespace, <= 4096 bytes, and no control characters.
+pub fn check_iam_field(flag: &str, value: &str) -> Result<(), CliError> {
+    if value.is_empty() || value.trim() != value {
+        return Err(CliError::usage(format!(
+            "{flag} cannot be empty or have leading/trailing whitespace"
+        )));
+    }
+    check_text(flag, value)
+}
+
 /// A UUID argument (the §7.1 shape), else the TypeScript SDK text
 /// `AISEC_USER_REQUEST_PAYLOAD_ERROR:Invalid <field>: <value>` (§19.3; TS checks it after
 /// the tenant, exit 1; D232).
@@ -385,6 +406,27 @@ mod tests {
             )
         );
         assert!(check_resolved_ref("--workspace", "Main A").is_ok());
+        assert!(check_access_policy_id("550e8400-e29b-41d4-a716-446655440000").is_ok());
+        assert!(check_access_policy_id("policy_1.v2-a").is_ok());
+        assert_eq!(
+            check_access_policy_id("-bad").unwrap_err(),
+            CliError::usage(
+                "AISEC_USER_REQUEST_PAYLOAD_ERROR:Invalid id: -bad (expected an IAM access policy ID)"
+            )
+        );
+        assert!(check_iam_field("--principal", "alice@example.test").is_ok());
+        assert_eq!(
+            check_iam_field("--principal", " alice@example.test ").unwrap_err(),
+            CliError::usage("--principal cannot be empty or have leading/trailing whitespace")
+        );
+        assert_eq!(
+            check_iam_field("--role", "").unwrap_err(),
+            CliError::usage("--role cannot be empty or have leading/trailing whitespace")
+        );
+        assert_eq!(
+            check_iam_field("--role", "bad\x07role").unwrap_err(),
+            CliError::usage("--role must be at most 4096 bytes and contain no control characters")
+        );
     }
 
     /// The id, TSG and paging checks of the inventory reads (§19.3, §19.13).

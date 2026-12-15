@@ -139,6 +139,8 @@ pub enum GwPlan {
         name: String,
         force: bool,
     },
+    /// Top-level `scopes assign` and `scopes access-policies` (`/iam/v1/access_policies`).
+    AccessPolicy(Box<super::gateway_access_policies::AccessPolicyPlan>),
     /// `inference chat|responses|embeddings` (§19.14; chunk 4).
     Inference(Box<super::gateway_inference::InferencePlan>),
     /// `report|dashboard` (§19.15; chunk 4).
@@ -157,6 +159,7 @@ impl GwPlan {
             | Self::ScopeCreate { .. }
             | Self::ScopeBind { .. }
             | Self::ScopeDelete { .. } => InterruptContext::NothingChanged,
+            Self::AccessPolicy(plan) => plan.interrupt_context(),
             Self::Inference(_) => {
                 InterruptContext::Context(super::gateway_inference::NOTHING_SENT.to_owned())
             }
@@ -647,6 +650,9 @@ pub async fn dispatch(invocation: &mut Invocation, plan: GwPlan) -> Result<(), C
         } => super::gateway_provision::scope_bind(invocation, &name, &workspace, format).await,
         GwPlan::ScopeDelete { name, force } => {
             super::gateway_provision::scope_delete(invocation, &name, force).await
+        }
+        GwPlan::AccessPolicy(plan) => {
+            super::gateway_access_policies::dispatch(invocation, *plan).await
         }
         GwPlan::Inference(plan) => super::gateway_inference::run(invocation, &plan).await,
         GwPlan::Report(plan) => super::gateway_report::run(invocation, &plan).await,

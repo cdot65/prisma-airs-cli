@@ -185,6 +185,53 @@ pub fn scopes() -> Vec<Value> {
     ]
 }
 
+/// Fixture IAM access policy IDs (`11111111-1111-4111-8111-000000001701`, etc.).
+pub const ACCESS_POLICY_SA: u64 = 1701;
+pub const ACCESS_POLICY_USER: u64 = 1702;
+
+/// One IAM access policy (`IamAccessPolicy`).
+pub fn access_policy(
+    n: u64,
+    principal: &str,
+    role: &str,
+    resource: &str,
+    principal_type: &str,
+    display_name: Option<&str>,
+) -> Value {
+    let mut obj = serde_json::Map::new();
+    obj.insert("id".into(), json!(uuid(n)));
+    obj.insert("principal".into(), json!(principal));
+    obj.insert("role".into(), json!(role));
+    obj.insert("resource".into(), json!(resource));
+    obj.insert("principal_type".into(), json!(principal_type));
+    if let Some(display_name) = display_name {
+        obj.insert("principal_display_name".into(), json!(display_name));
+    }
+    Value::Object(obj)
+}
+
+/// Seeded IAM access policies (`/iam/v1/access_policies`).
+pub fn access_policies() -> Vec<Value> {
+    vec![
+        access_policy(
+            ACCESS_POLICY_SA,
+            "automation@100.iam.panserviceaccount.com",
+            "superuser",
+            "prn:100::::ws_production_bx7qw0",
+            "service_account",
+            None,
+        ),
+        access_policy(
+            ACCESS_POLICY_USER,
+            "alice@example.test",
+            "view_only_admin",
+            "prn:100::::",
+            "user",
+            Some("Alice Example"),
+        ),
+    ]
+}
+
 fn envelope(data: Value) -> Value {
     json!({"success": true, "data": data})
 }

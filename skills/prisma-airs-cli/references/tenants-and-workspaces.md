@@ -114,18 +114,35 @@ airs workspaces create --name Production --plane admin \
   --rate-limits '[{"type":"requests","unit":"rpm","value":100}]' --output json
 ```
 
-## 4. IAM scopes (`airs scopes`, alias `scope`)
+## 4. IAM scopes & access policies (`airs scopes`, alias `scope`)
 
-Manage SCM IAM scopes under `/iam/v1` directly when inspecting permissions or executing the
-3-step provisioning flow manually:
+Manage SCM IAM scopes (`/iam/v1/scopes`) and IAM access policies (`/iam/v1/access_policies`,
+alias `policies`) directly when inspecting permissions, assigning users or service accounts
+to scopes, or executing the 3-step provisioning flow manually:
 
 ```bash
 airs scopes list --output json
 airs scopes get ws_production_bx7qw0 --output json
 airs scopes create --name ws_production_bx7qw0 --description "Production scope" --output json
 airs scopes bind ws_production_bx7qw0 --workspace ws-produc-985697 --output json
+airs scopes assign ws_production_bx7qw0 --principal alice@example.com --role superuser --output json
+airs scopes assign ws_production_bx7qw0 --principal alice@example.com --role view_only_admin --output json
 airs scopes delete ws_production_bx7qw0 --force
+
+# IAM access policies CRUD (scope, tenant root, or explicit PRN)
+airs scopes access-policies list --output json
+airs scopes access-policies list --scope ws_production_bx7qw0 --output json
+airs scopes access-policies list --principal alice@example.com --role view_only_admin --output json
+airs scopes access-policies get <policyId> --output json
+airs scopes access-policies create --principal alice@example.com --role superuser --scope ws_production_bx7qw0 --output json
+airs scopes access-policies create --principal alice@example.com --role view_only_admin --tenant-root --output json
+airs scopes access-policies create --principal alice@example.com --role superuser --resource prn:123456789::::ws_production_bx7qw0 --output json
+airs scopes access-policies delete <policyId> --force
 ```
+
+> Built-in SCM IAM role slugs include `superuser` (full admin) and `view_only_admin`
+> (read-only admin); custom role identifiers are also accepted. Access-policy `create`,
+> `assign`, and `delete` are non-replayable single-attempt mutations.
 
 ### Troubleshooting `403` workspace permission errors
 
@@ -139,4 +156,4 @@ Or inspect manually:
 1. Run `airs workspaces get <ref> --plane admin --output json` (check `status` and `scopeName`).
 2. Run `airs scopes get <scopeName> --output json` and verify the workspace `slug`/`id` appears in `resources`.
 3. If missing from `resources`, bind with `airs scopes bind <scopeName> --workspace <slug-or-id>`.
-4. If already bound yet `--plane data` returns `403`, grant your service account access to `<scopeName>` in Strata Cloud Manager IAM.
+4. If already bound yet `--plane data` returns `403`, inspect assignments with `airs scopes access-policies list --scope <scopeName> --output json` and grant access with `airs scopes assign <scopeName> --principal <principal> --role <role>`.

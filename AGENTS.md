@@ -4,7 +4,7 @@
 TypeScript `airs-cli`, which this repository held until 7.x; from 8.0 the repository holds
 only the Rust CLI, and nothing is compared against the TypeScript CLI any more (the
 TypeScript parity tests and reference build were removed on 2026-11-08). It is built on
-the `scm-sdk` crate, imported as `scm`, at the exact pin `=0.5.0` from crates.io
+the `scm-sdk` crate, imported as `scm`, at the exact pin `=0.6.0` from crates.io
 (DESIGN §15.25). The scope and the milestone order are recorded in
 [docs/MILESTONES.md](docs/MILESTONES.md).
 
@@ -111,7 +111,7 @@ Details: `docs/agents/issue-tracker.md`.
 # Using the `airs` CLI
 
 `airs` (also invoked as `airs-cli` or `airs-cli-rs`) is the native Rust CLI for
-Palo Alto Networks Prisma AIRS, built on `scm-sdk` (`=0.5.0`). Full generated
+Palo Alto Networks Prisma AIRS, built on `scm-sdk` (`=0.6.0`). Full generated
 flag documentation lives in [docs-site/docs/reference/commands/](docs-site/docs/reference/commands/)
 and at https://cdot65.github.io/prisma-airs-cli/.
 
@@ -164,7 +164,7 @@ Every subcommand accepts:
 | `airs tenant` | Manage local tenant registrations (`list`, `read`, `get`, `path`, `create`, `set`, `unset`, `switch`, `delete`) and application-bound scanner bindings (`tenant scanners list\|set\|bind-default\|remove\|snapshots\|restore\|delete-snapshot`). |
 | `airs doctor` | Preflight check of selected tenant config, credentials, and API connectivity (`airs doctor --output json`). |
 | `airs workspaces` (alias `workspace`) | Top-level workspace management (`list`, `get`, `create`, `update`, `archive`). Talks to Workspace Service (`/airs/workspace/v1`, tenant setting `workspaceServiceEndpoint`) by default; pass `--plane data\|admin` for legacy Gateway workspace planes (`--all` merges active + archived on admin plane). |
-| `airs scopes` (alias `scope`) | Top-level SCM IAM scope management under `/iam/v1` (`list`, `get`, `create`, `bind`, `delete`). |
+| `airs scopes` (alias `scope`) | Top-level SCM IAM scope and access-policy management under `/iam/v1` (`list`, `get`, `create`, `bind`, `assign`, `delete`, plus `access-policies` / `policies` `list`, `get`, `create`, `delete`). |
 | `airs gateway` | AI Gateway control plane, telemetry, and runtime inference: `configs`, `guardrails`, `providers`, `admin-guardrails`, `integrations`, `mcp`, `egress-allowlist`, `api-keys`, `deployments`, `organisations`, `plugins`, `telemetry`, `audit-logs`, `report`, and `inference` (`chat`, `responses`, `embeddings`, `messages`, `count-tokens`, `decisions`). Legacy `gateway workspaces` / `gateway scopes` are deprecated aliases of top-level `workspaces` / `scopes`. |
 | `airs runtime` | Runtime scanning (`scan`, `bulk-scan`, `resume-poll`), workspace-scoped policy & asset management (`profiles` CRUD + `backup`/`restore`/`cleanup`, `topics` CRUD + `apply`/`revert`/`eval`/`sample`, `exception-patterns create`, `api-keys`, `customer-apps`), tenant-scoped inventory & telemetry (`deployment-profiles`, `scan-logs`, `dashboard`, `sessions`, `report`), optional MCP history (`history`, `jobs`, `receipts`, `schedules`, `sync`), and Enterprise DLP (`runtime dlp`). |
 | `airs redteam` | Adversarial scanning (`scan` with `STATIC`/`DYNAMIC`/`CUSTOM`, `list`, `status`, `report`, `abort`), targets & custom adapters (`targets`, `adapter`, `network-broker`), prompt sets (`prompt-sets`, `prompts`, `properties`), tenant setup (`categories`, `devices`, `eula`, `instances`, `languages`, `registry-credentials`). Accepts `--workspace <id>` (`x-workspace-id`). |
@@ -200,8 +200,11 @@ Gateway admin plane: `airs workspaces archive <ref> --force`.
   `deployment-profiles`, `dlp`, `scan`, `bulk-scan`, `resume-poll`, `scan-logs`,
   `customer-apps consumption`, `topics eval|sample`, `report --from-evidence|--mcp`)
   reject `--workspace` with exit code `2` and never send `x-workspace-id`.
-- If a call returns `403` due to missing workspace permissions, inspect scopes with
-  `airs scopes list --output json` and `airs workspaces list --output json`.
+- If a call returns `403` due to missing workspace permissions, inspect scopes and
+  role assignments with `airs scopes list --output json`,
+  `airs scopes access-policies list --scope <scope> --output json`, and
+  `airs workspaces list --output json`. Assign a user or service account to a scope
+  with `airs scopes assign <scope> --principal <principal> --role <superuser|view_only_admin>`.
 
 ### 3. Runtime scanning, profiles & topics
 

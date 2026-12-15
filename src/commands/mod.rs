@@ -13,6 +13,7 @@ pub mod dlp_v2_extras;
 pub mod dlp_write;
 pub mod doctor;
 pub mod gateway;
+pub mod gateway_access_policies;
 pub mod gateway_inference;
 pub mod gateway_inventory;
 pub mod gateway_provision;

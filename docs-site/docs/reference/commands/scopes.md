@@ -9,16 +9,40 @@ sidebar_position: 8
 # airs scopes
 
 ```text
-Manage SCM IAM scopes — the objects a workspace scope_name points at (/iam/v1)
+Manage SCM IAM scopes and access policies (/iam/v1)
 
 Usage: airs scopes [OPTIONS] [COMMAND]
 
 Commands:
-  bind    Bind a workspace to an existing IAM scope (step 3 of provisioning, on its own)
-  create  Create an unbound IAM scope (step 1 of provisioning, on its own)
-  delete  Delete an IAM scope by name (not live-verified upstream; the API may decline) [aliases: rm]
-  get     Get one IAM scope by name
-  list    List every IAM scope in the tenant (unbound scopes have no resources) [aliases: ls]
+  access-policies  Manage SCM IAM access policies (role assignments on scopes or tenant root, /iam/v1/access_policies) [aliases: policies]
+  assign           Assign a user or service account a role on an IAM scope (POST /iam/v1/access_policies)
+  bind             Bind a workspace to an existing IAM scope (step 3 of provisioning, on its own)
+  create           Create an unbound IAM scope (step 1 of provisioning, on its own)
+  delete           Delete an IAM scope by name (not live-verified upstream; the API may decline) [aliases: rm]
+  get              Get one IAM scope by name
+  list             List every IAM scope in the tenant (unbound scopes have no resources) [aliases: ls]
+  help             Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+## airs scopes access-policies
+
+```text
+Manage SCM IAM access policies (role assignments on scopes or tenant root, /iam/v1/access_policies)
+
+Usage: airs scopes access-policies [OPTIONS] [COMMAND]
+
+Commands:
+  create  Create an IAM access policy targeting a scope, tenant root, or explicit resource PRN
+  delete  Delete an IAM access policy by ID [aliases: rm]
+  get     Get one IAM access policy by ID
+  list    List IAM access policies in the tenant [aliases: ls]
   help    Print this message or the help of the given subcommand(s)
 
 Options:
@@ -27,6 +51,122 @@ Options:
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
   -h, --help             Print help
+```
+
+### airs scopes access-policies create
+
+```text
+Create an IAM access policy targeting a scope, tenant root, or explicit resource PRN
+
+Usage: airs scopes access-policies create [OPTIONS] --principal <principal> --role <role>
+
+Options:
+      --output <format>        Output format: pretty, table, json
+      --principal <principal>  User email or service account principal
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --role <role>            IAM role slug or custom role ID (e.g. superuser, view_only_admin)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --scope <name>           Target an IAM scope by name (formats prn:<tsg>::::<name>)
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+      --tenant-root            Target the tenant root (formats prn:<tsg>::::)
+      --resource <prn>         Target an explicit IAM resource PRN (e.g. prn:<tsg>::::<scope> or prn:<tsg>::::)
+  -h, --help                   Print help
+
+Examples:
+  $ airs scopes access-policies create --principal alice@example.com --role superuser --scope ws_production_bx7qw0
+  $ airs scopes access-policies create --principal alice@example.com --role view_only_admin --tenant-root
+  $ airs scopes access-policies create --principal alice@example.com --role superuser --resource prn:123456789::::ws_production_bx7qw0
+```
+
+### airs scopes access-policies delete
+
+```text
+Delete an IAM access policy by ID
+
+Usage: airs scopes access-policies delete [OPTIONS] <id>
+
+Arguments:
+  <id>  IAM access policy ID
+
+Options:
+      --force            Skip confirmation prompt
+      --output <format>  Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+
+Examples:
+  $ airs scopes access-policies delete 550e8400-e29b-41d4-a716-446655440000 --force
+```
+
+### airs scopes access-policies get
+
+```text
+Get one IAM access policy by ID
+
+Usage: airs scopes access-policies get [OPTIONS] <id>
+
+Arguments:
+  <id>  IAM access policy ID
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+
+Examples:
+  $ airs scopes access-policies get 550e8400-e29b-41d4-a716-446655440000 --output json
+```
+
+### airs scopes access-policies list
+
+```text
+List IAM access policies in the tenant
+
+Usage: airs scopes access-policies list [OPTIONS]
+
+Options:
+      --output <format>        Output format: pretty, table, json
+      --role <role>            Filter by IAM role slug or custom role ID (server-side query filter)
+      --principal <principal>  Filter by user email or service account principal (server-side query filter)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --scope <name>           Filter listed policies to those targeting this IAM scope name (prn:<tsg>::::<scope>)
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
+
+Examples:
+  $ airs scopes access-policies list
+  $ airs scopes access-policies list --scope ws_production_bx7qw0 --output json
+  $ airs scopes access-policies list --principal alice@example.com --role view_only_admin --output json
+```
+
+## airs scopes assign
+
+```text
+Assign a user or service account a role on an IAM scope (POST /iam/v1/access_policies)
+
+Usage: airs scopes assign [OPTIONS] --principal <principal> --role <role> <name>
+
+Arguments:
+  <name>  IAM scope name, e.g. ws_production_bx7qw0
+
+Options:
+      --output <format>        Output format: pretty, table, json
+      --principal <principal>  User email or service account principal
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --role <role>            IAM role slug or custom role ID (e.g. superuser, view_only_admin)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
+
+Examples:
+  $ airs scopes assign ws_production_bx7qw0 --principal alice@example.com --role superuser
+  $ airs scopes assign ws_production_bx7qw0 --principal alice@example.com --role view_only_admin --output json
+  $ airs scopes assign ws_production_bx7qw0 --principal automation@123456789.iam.panserviceaccount.com --role superuser
 ```
 
 ## airs scopes bind
@@ -48,7 +188,7 @@ Options:
   -h, --help             Print help
 
 Examples:
-  $ airs gateway scopes bind ws_production_bx7qw0 --workspace ws-produc-985697
+  $ airs scopes bind ws_production_bx7qw0 --workspace ws-produc-985697
 ```
 
 ## airs scopes create
@@ -68,7 +208,7 @@ Options:
   -h, --help                Print help
 
 Examples:
-  $ airs gateway scopes create --name ws_production_bx7qw0 --description 'All production applications'
+  $ airs scopes create --name ws_production_bx7qw0 --description 'All production applications'
 ```
 
 ## airs scopes delete
@@ -90,7 +230,7 @@ Options:
   -h, --help             Print help
 
 Examples:
-  $ airs gateway scopes delete ws_truffles_ggolfu --force
+  $ airs scopes delete ws_truffles_ggolfu --force
 ```
 
 ## airs scopes get
@@ -111,7 +251,7 @@ Options:
   -h, --help             Print help
 
 Examples:
-  $ airs gateway scopes get ws_production_bx7qw0
+  $ airs scopes get ws_production_bx7qw0
 ```
 
 ## airs scopes list
@@ -129,6 +269,6 @@ Options:
   -h, --help             Print help
 
 Examples:
-  $ airs gateway scopes list
-  $ airs gateway scopes list --output json
+  $ airs scopes list
+  $ airs scopes list --output json
 ```

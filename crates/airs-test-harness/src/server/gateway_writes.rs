@@ -100,6 +100,56 @@ pub(crate) fn answer(
                 Planned::status(204)
             }
         }
+        Gw::AccessPolicyCreate => {
+            let (Some(principal), Some(role), Some(resource)) = (
+                text(&body, "principal"),
+                text(&body, "role"),
+                text(&body, "resource"),
+            ) else {
+                return Planned::json(
+                    422,
+                    &json!({"message": "principal, role, and resource are required"}),
+                );
+            };
+            if data.access_policies.iter().any(|policy| {
+                policy["principal"] == principal
+                    && policy["role"] == role
+                    && policy["resource"] == resource
+            }) {
+                return Planned::json(409, &json!({"message": "Access policy already exists"}));
+            }
+            data.access_policies_created += 1;
+            let principal_type = if principal.ends_with(".iam.panserviceaccount.com") {
+                "service_account"
+            } else {
+                "user"
+            };
+            let display_name = if principal_type == "user" {
+                Some("Fixture User")
+            } else {
+                None
+            };
+            let policy = fx::access_policy(
+                1710 + data.access_policies_created,
+                principal,
+                role,
+                resource,
+                principal_type,
+                display_name,
+            );
+            data.access_policies.push(policy.clone());
+            Planned::json(200, &policy)
+        }
+        Gw::AccessPolicyDelete => {
+            let before = data.access_policies.len();
+            data.access_policies
+                .retain(|policy| policy["id"] != last.as_str());
+            if data.access_policies.len() == before {
+                Planned::json(404, &json!({"message": "Access policy not found"}))
+            } else {
+                Planned::status(204)
+            }
+        }
         Gw::ConfigDelete
         | Gw::GuardrailDelete
         | Gw::ProviderDelete

@@ -3,6 +3,23 @@
 Release notes for each version are in [docs/RELEASE-NOTES/](docs/RELEASE-NOTES/). This
 file records the changes to the repository itself.
 
+## 9.4.0 (2026-12-15)
+
+- **Adopt `scm-sdk = "=0.6.0"` (canonical SCM IAM access policies & scope role assignment).**
+  Release notes: [9.4.0](docs/RELEASE-NOTES/9.4.0.md).
+  - **SDK bump.** Updated workspace crates to `scm-sdk = "=0.6.0"` (`PAN-AIRS/0.6.0-rust-sdk`),
+    picking up `shared::iam::IamAccessPoliciesClient` and `AIGatewayClient::iam_access_policies()`.
+  - **Scope role assignment (`airs scopes assign`).** Added `airs scopes assign <name> --principal
+    <principal> --role <role>` to assign users or service accounts roles (such as `superuser`,
+    `view_only_admin`, or custom role IDs) to an IAM scope (`prn:<tsg>::::<name>`), using
+    single-attempt non-replayable `POST /iam/v1/access_policies`.
+  - **IAM access policies CRUD (`airs scopes access-policies`, alias `policies`).** Added `list`
+    (`ls`, with server-side `--role`/`--principal` and scope-PRN `--scope` filters), `get <id>`,
+    `create` (targeting `--scope <name>`, `--tenant-root`, or explicit `--resource <prn>`), and
+    `delete` (`rm <id> [--force]` with interactive confirmation and 405 read-back fallback).
+    Responses withhold credentials and preserve unknown server fields losslessly. Legacy
+    `airs gateway scopes` stays frozen for backwards compatibility.
+
 ## 9.3.0 (2026-12-14)
 
 - **Adopt `scm-sdk = "=0.5.0"` (AIRS Management workspaces & exception patterns).**

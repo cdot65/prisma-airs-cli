@@ -549,6 +549,138 @@ pub fn render_scope_detail(
     }
 }
 
+/// Normalize an IAM access policy (`/iam/v1/access_policies`), projecting known fields to
+/// camelCase while preserving unknown server extension fields losslessly.
+pub fn access_policy(raw: &OValue) -> OValue {
+    const KNOWN: &[&str] = &[
+        "id",
+        "principal",
+        "role",
+        "resource",
+        "principal_type",
+        "principal_display_name",
+    ];
+    let mut entries = Vec::new();
+    push(&mut entries, "id", raw.get("id"));
+    push(&mut entries, "principal", raw.get("principal"));
+    push(&mut entries, "role", raw.get("role"));
+    push(&mut entries, "resource", raw.get("resource"));
+    push(&mut entries, "principalType", raw.get("principal_type"));
+    push(
+        &mut entries,
+        "principalDisplayName",
+        raw.get("principal_display_name"),
+    );
+    if let Some(members) = raw.as_object() {
+        for (key, value) in members {
+            if !KNOWN.contains(&key.as_str()) {
+                entries.push((key.clone(), value.clone()));
+            }
+        }
+    }
+    OValue::Object(entries)
+}
+
+/// `scopes access-policies list`: `policies` are [`access_policy`] records.
+pub fn render_access_policy_list(
+    out: &mut Output,
+    policies: &[OValue],
+    format: Format,
+) -> Result<(), CliError> {
+    match format {
+        Format::Json => json(out, &OValue::Array(policies.to_vec())),
+        Format::Table => {
+            let cells: Vec<Vec<String>> = policies
+                .iter()
+                .map(|policy| {
+                    ["id", "principal", "role", "resource", "principalType"]
+                        .iter()
+                        .map(|key| cell_text(policy.get(key)))
+                        .collect()
+                })
+                .collect();
+            emit_table(
+                out,
+                &["ID", "Principal", "Role", "Resource", "Type"],
+                &cells,
+            );
+            Ok(())
+        }
+        Format::Pretty => {
+            banner(out);
+            if policies.is_empty() {
+                pretty::empty_list(out, "IAM access policies");
+                return Ok(());
+            }
+            pretty::section(out, "IAM Access Policies:");
+            for policy in policies {
+                if truthy(policy.get("id")) {
+                    let id = out.paint(Style::Dim, &text(policy.get("id")));
+                    out.data_line(&format!("  {id}"));
+                }
+                let role = out.paint(Style::Cyan, &text(policy.get("role")));
+                let principal_type = if truthy(policy.get("principalType")) {
+                    format!(
+                        "  {}",
+                        out.paint(Style::Dim, &text(policy.get("principalType")))
+                    )
+                } else {
+                    String::new()
+                };
+                out.data_line(&format!(
+                    "    {}  {role}{principal_type}",
+                    text(policy.get("principal"))
+                ));
+                if truthy(policy.get("resource")) {
+                    let resource = out.paint(Style::Dim, &text(policy.get("resource")));
+                    out.data_line(&format!("    {resource}"));
+                }
+                if truthy(policy.get("principalDisplayName")) {
+                    let display = out.paint(Style::Dim, &text(policy.get("principalDisplayName")));
+                    out.data_line(&format!("    {display}"));
+                }
+                out.data_line("");
+            }
+            Ok(())
+        }
+    }
+}
+
+/// `scopes access-policies get|create` and `scopes assign`: `policy` is an [`access_policy`] record.
+pub fn render_access_policy_detail(
+    out: &mut Output,
+    policy: &OValue,
+    format: Format,
+) -> Result<(), CliError> {
+    match format {
+        Format::Json => json(out, policy),
+        Format::Table => {
+            pairs_table(out, ["Key", "Value"], policy);
+            Ok(())
+        }
+        Format::Pretty => {
+            banner(out);
+            pretty::section(out, "IAM Access Policy:");
+            let mut pairs = Vec::new();
+            for (label, key) in [
+                ("ID", "id"),
+                ("Principal", "principal"),
+                ("Display Name", "principalDisplayName"),
+                ("Type", "principalType"),
+                ("Role", "role"),
+                ("Resource", "resource"),
+            ] {
+                if !matches!(policy.get(key), None | Some(OValue::Null)) {
+                    pairs.push((label.to_owned(), text(policy.get(key))));
+                }
+            }
+            key_value(out, &pairs);
+            out.data_line("");
+            Ok(())
+        }
+    }
+}
+
 /// `cents / 100` as a JSON number (`null` for a non-number).
 fn usd(cents: Option<&OValue>) -> OValue {
     cents
@@ -1044,5 +1176,32 @@ mod tests {
             stdout.text(),
             " Field   │ Value        \n─────────┼──────────────\n success │ true         \n data    │ {\"total\":42} \n  No fields returned\n{}\n{\n  \"value\": 3\n}\n"
         );
+    }
+
+    #[test]
+    fn access_policies_normalize_losslessly_and_render_all_formats() {
+        let raw = v(
+            r#"{"id":"pol-1","principal":"alice@example.test","role":"view_only_admin","resource":"prn:100::::ws_demo","principal_type":"user","principal_display_name":"Alice Example","extra_field":"kept"}"#,
+        );
+        let normalized = access_policy(&raw);
+        assert_eq!(
+            crate::json::to_compact(&normalized).unwrap(),
+            r#"{"id":"pol-1","principal":"alice@example.test","role":"view_only_admin","resource":"prn:100::::ws_demo","principalType":"user","principalDisplayName":"Alice Example","extra_field":"kept"}"#
+        );
+
+        let (mut out, stdout, _) = capture(false);
+        render_access_policy_list(&mut out, &[], Format::Json).unwrap();
+        render_access_policy_list(&mut out, &[], Format::Table).unwrap();
+        render_access_policy_list(&mut out, &[], Format::Pretty).unwrap();
+        out.commit().unwrap();
+        assert!(stdout.text().starts_with("[]\n"));
+        assert!(stdout.text().contains("No IAM access policies found"));
+
+        let (mut out, stdout, _) = capture(false);
+        render_access_policy_detail(&mut out, &normalized, Format::Pretty).unwrap();
+        out.commit().unwrap();
+        assert!(stdout.text().contains("IAM Access Policy:"));
+        assert!(stdout.text().contains("Alice Example"));
+        assert!(stdout.text().contains("prn:100::::ws_demo"));
     }
 }

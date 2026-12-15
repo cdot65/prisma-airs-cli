@@ -43,6 +43,10 @@ pub enum Gw {
     ScopeList,
     /// `GET <iam>/scopes/{name}`.
     ScopeGet,
+    /// `GET <iam>/access_policies`.
+    AccessPolicyList,
+    /// `GET <iam>/access_policies/{id}`.
+    AccessPolicyGet,
     /// `GET <data>/logs/charts/{metric}`.
     Chart,
     /// `GET <data>/logs/groups/{dimension}`.
@@ -127,6 +131,10 @@ pub enum Gw {
     ScopeUpdate,
     /// `DELETE <iam>/scopes/{name}` (chunk 3 write).
     ScopeDelete,
+    /// `POST <iam>/access_policies`.
+    AccessPolicyCreate,
+    /// `DELETE <iam>/access_policies/{id}`.
+    AccessPolicyDelete,
     /// `POST <data>/configs` (chunk 3 write).
     ConfigCreate,
     /// `PUT <data>/configs/{id}` (chunk 3 write).
@@ -237,6 +245,8 @@ impl Gw {
             Gw::AdminWorkspaceGet => "gw-admin-workspace-get",
             Gw::ScopeList => "gw-scopes-list",
             Gw::ScopeGet => "gw-scopes-get",
+            Gw::AccessPolicyList => "gw-access-policies-list",
+            Gw::AccessPolicyGet => "gw-access-policies-get",
             Gw::Chart => "gw-chart",
             Gw::Group => "gw-group",
             Gw::Logs => "gw-logs",
@@ -279,6 +289,8 @@ impl Gw {
             Gw::ScopeCreate => "gw-scope-create",
             Gw::ScopeUpdate => "gw-scope-update",
             Gw::ScopeDelete => "gw-scope-delete",
+            Gw::AccessPolicyCreate => "gw-access-policy-create",
+            Gw::AccessPolicyDelete => "gw-access-policy-delete",
             Gw::ConfigCreate => "gw-config-create",
             Gw::ConfigUpdate => "gw-config-update",
             Gw::ConfigDelete => "gw-config-delete",
@@ -387,13 +399,15 @@ impl Gw {
     }
 
     /// Every chunk-3 write route, in declaration order.
-    pub const WRITES: [Gw; 40] = [
+    pub const WRITES: [Gw; 42] = [
         Gw::WorkspaceCreate,
         Gw::WorkspaceUpdate,
         Gw::WorkspaceArchive,
         Gw::ScopeCreate,
         Gw::ScopeUpdate,
         Gw::ScopeDelete,
+        Gw::AccessPolicyCreate,
+        Gw::AccessPolicyDelete,
         Gw::ConfigCreate,
         Gw::ConfigUpdate,
         Gw::ConfigDelete,
@@ -476,9 +490,15 @@ impl Gw {
             | Gw::WorkspaceServiceGet
             | Gw::WorkspaceServiceCreate
             | Gw::WorkspaceServiceUpdate => "workspace-service",
-            Gw::ScopeList | Gw::ScopeGet | Gw::ScopeCreate | Gw::ScopeUpdate | Gw::ScopeDelete => {
-                "iam"
-            }
+            Gw::ScopeList
+            | Gw::ScopeGet
+            | Gw::ScopeCreate
+            | Gw::ScopeUpdate
+            | Gw::ScopeDelete
+            | Gw::AccessPolicyList
+            | Gw::AccessPolicyGet
+            | Gw::AccessPolicyCreate
+            | Gw::AccessPolicyDelete => "iam",
             Gw::DataWorkspaces
             | Gw::DataWorkspaceGet
             | Gw::Chart
@@ -589,6 +609,8 @@ impl Gw {
         match parts.as_slice() {
             ["scopes"] => Some(Gw::ScopeList),
             ["scopes", name] if item(name) => Some(Gw::ScopeGet),
+            ["access_policies"] => Some(Gw::AccessPolicyList),
+            ["access_policies", id] if item(id) => Some(Gw::AccessPolicyGet),
             _ => None,
         }
     }
@@ -677,6 +699,8 @@ impl Gw {
             ("POST", ["scopes"]) => Some(Gw::ScopeCreate),
             ("PUT", ["scopes", name]) if item(name) => Some(Gw::ScopeUpdate),
             ("DELETE", ["scopes", name]) if item(name) => Some(Gw::ScopeDelete),
+            ("POST", ["access_policies"]) => Some(Gw::AccessPolicyCreate),
+            ("DELETE", ["access_policies", id]) if item(id) => Some(Gw::AccessPolicyDelete),
             _ => None,
         }
     }
@@ -701,6 +725,12 @@ pub struct GatewayData {
     pub scopes: Vec<Value>,
     /// Report this `count` on the scope list instead of the number of scopes.
     pub scope_count: Option<Value>,
+    /// IAM access policies (`/iam/v1/access_policies`).
+    pub access_policies: Vec<Value>,
+    /// Report this `count` on the access policy list instead of the number of items.
+    pub access_policy_count: Option<Value>,
+    /// Policies created via `POST <iam>/access_policies` (their ids are `U(1710 + n)`).
+    pub access_policies_created: u64,
     /// Chart bodies by metric (`/logs/charts/<metric>`); a missing metric answers 404.
     pub charts: BTreeMap<String, Value>,
     /// The `/logs/groups/<dimension>` body of every dimension but `users`.
@@ -752,6 +782,7 @@ impl GatewayData {
                 .map(|detail| (detail["id"].as_str().unwrap_or_default().to_owned(), detail))
                 .collect(),
             scopes: fx::scopes(),
+            access_policies: fx::access_policies(),
             charts: fx::charts()
                 .into_iter()
                 .map(|(metric, body)| (metric.to_owned(), body))
@@ -1014,6 +1045,37 @@ pub(crate) fn answer(data: &mut GatewayData, route: Gw, request: &RecordedReques
             .map_or_else(
                 || Planned::json(404, &json!({"message": "Scope not found"})),
                 |scope| Planned::json(200, scope),
+            ),
+        Gw::AccessPolicyList => {
+            let role_filter = request.query_value("role");
+            let principal_filter = request.query_value("principal");
+            let items: Vec<Value> = data
+                .access_policies
+                .iter()
+                .filter(|policy| {
+                    role_filter
+                        .is_none_or(|role| policy.get("role").and_then(Value::as_str) == Some(role))
+                })
+                .filter(|policy| {
+                    principal_filter.is_none_or(|principal| {
+                        policy.get("principal").and_then(Value::as_str) == Some(principal)
+                    })
+                })
+                .cloned()
+                .collect();
+            let count = data
+                .access_policy_count
+                .clone()
+                .unwrap_or_else(|| json!(items.len()));
+            Planned::json(200, &json!({"count": count, "items": items}))
+        }
+        Gw::AccessPolicyGet => data
+            .access_policies
+            .iter()
+            .find(|policy| policy.get("id").and_then(Value::as_str) == Some(last.as_str()))
+            .map_or_else(
+                || Planned::json(404, &json!({"message": "Access policy not found"})),
+                |policy| Planned::json(200, policy),
             ),
         Gw::Chart => data.charts.get(&last).map_or_else(
             || Planned::json(404, &json!({"message": "Unknown chart"})),

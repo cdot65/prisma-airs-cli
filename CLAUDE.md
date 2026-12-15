@@ -51,6 +51,8 @@ airs workspaces list --output json
 airs workspaces create --name Production --description "Production workloads" --output json
 airs workspaces get <id-or-slug> --plane admin --output json
 airs scopes list --output json
+airs scopes assign ws_production_bx7qw0 --principal alice@example.com --role view_only_admin --output json
+airs scopes access-policies list --scope ws_production_bx7qw0 --output json
 
 # Runtime scanning, workspace-scoped profiles/topics/exception patterns & Enterprise DLP
 airs runtime profiles list --output json

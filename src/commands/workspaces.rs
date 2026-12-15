@@ -12,8 +12,8 @@ use super::gateway::{GwPlan, WorkspaceList};
 use super::gateway_writes::attempt;
 use super::{Invocation, Plan};
 use crate::cli::{
-    GwScopesGroup, WorkspaceCreateArgs, WorkspaceGetArgs, WorkspaceListArgs, WorkspaceUpdateArgs,
-    WorkspacesCommand, WorkspacesGroup,
+    ScopesCommand, ScopesGroup, WorkspaceCreateArgs, WorkspaceGetArgs, WorkspaceListArgs,
+    WorkspaceUpdateArgs, WorkspacesCommand, WorkspacesGroup,
 };
 use crate::clients::{SINGLE_REQUEST_BUDGET, TOKEN_BUDGET, WorkspaceClients};
 use crate::error::{CliError, InterruptContext};
@@ -165,9 +165,56 @@ pub fn plan(group: &WorkspacesGroup, explicit: Option<&str>) -> Result<Plan, Cli
 }
 
 /// Plan top-level `airs scopes ...`.
-pub fn plan_scopes(group: &GwScopesGroup, explicit: Option<&str>) -> Result<Plan, CliError> {
+pub fn plan_scopes(group: &ScopesGroup, explicit: Option<&str>) -> Result<Plan, CliError> {
     let format = output::validate_explicit(explicit)?;
-    super::gateway::plan_scopes(group, format, &["scopes"])
+    let Some(command) = &group.command else {
+        return Ok(Plan::GroupHelp(&["scopes"]));
+    };
+    let gw_plan = match command {
+        ScopesCommand::AccessPolicies(sub) => {
+            return super::gateway_access_policies::plan(sub, format);
+        }
+        ScopesCommand::Assign(args) => GwPlan::AccessPolicy(Box::new(
+            super::gateway_access_policies::plan_assign(args, format)?,
+        )),
+        ScopesCommand::List => GwPlan::ScopesList { format },
+        ScopesCommand::Get(args) => {
+            gateway::check_scope_name(&args.name)?;
+            GwPlan::ScopesGet {
+                name: args.name.clone(),
+                format,
+            }
+        }
+        ScopesCommand::Create(args) => {
+            gateway::check_scope_name(&args.name)?;
+            GwPlan::ScopeCreate {
+                name: args.name.clone(),
+                description: args.description.clone(),
+                format,
+            }
+        }
+        ScopesCommand::Bind(args) => {
+            gateway::check_scope_name(&args.name)?;
+            gateway::check_resolved_ref("--workspace", &args.workspace)?;
+            GwPlan::ScopeBind {
+                name: args.name.clone(),
+                workspace: args.workspace.clone(),
+                format,
+            }
+        }
+        ScopesCommand::Delete(args) => {
+            gateway::check_scope_name(&args.name)?;
+            super::write_common::gate_on_terminals(
+                args.force,
+                &format!("delete IAM scope {}", args.name),
+            )?;
+            GwPlan::ScopeDelete {
+                name: args.name.clone(),
+                force: args.force,
+            }
+        }
+    };
+    Ok(Plan::Gateway(Box::new(gw_plan)))
 }
 
 fn plan_list(args: &WorkspaceListArgs, format: Option<Format>) -> Result<Plan, CliError> {
