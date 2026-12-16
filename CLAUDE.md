@@ -46,6 +46,10 @@ airs tenant list --output json
 airs doctor --output json
 airs --tenant <name> doctor --output json
 
+# Guided 4-step workspace bootstrap (IAM scope -> workspace -> bind -> assign CLI SA & users)
+airs workflows workspace-bootstrap --name Billing --description "Billing workloads" --dry-run --output json
+airs workflows workspace-bootstrap --name Billing --assign alice@example.com:view_only_admin --output json
+
 # Workspaces & IAM scopes (Workspace Service default; 3-step IAM scope -> workspace -> bind)
 airs workspaces list --output json
 airs workspaces create --name Production --description "Production workloads" --output json

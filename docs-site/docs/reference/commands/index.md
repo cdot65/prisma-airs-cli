@@ -21,6 +21,7 @@ Every page in this section is the `--help` text of `airs`, generated from its cl
 | [`airs redteam`](./redteam.md) | AI Red Team scan operations |
 | [`airs scopes`](./scopes.md) | Manage SCM IAM scopes and access policies (/iam/v1) |
 | [`airs supplychain`](./supplychain.md) | AI Supply Chain agent and skill scan telemetry (experimental, OAuth) |
+| [`airs workflows`](./workflows.md) | Run guided multi-step operational workflows across Prisma AIRS resources |
 | [`airs workspaces`](./workspaces.md) | Manage Prisma AIRS workspaces (Workspace Service primary, Gateway planes via --plane) |
 
 ## airs
@@ -40,6 +41,7 @@ Commands:
   redteam         AI Red Team scan operations
   scopes          Manage SCM IAM scopes and access policies (/iam/v1) [aliases: scope]
   supplychain     AI Supply Chain agent and skill scan telemetry (experimental, OAuth)
+  workflows       Run guided multi-step operational workflows across Prisma AIRS resources [aliases: workflow]
   workspaces      Manage Prisma AIRS workspaces (Workspace Service primary, Gateway planes via --plane) [aliases: workspace]
   help            Print this message or the help of the given subcommand(s)
 

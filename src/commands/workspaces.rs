@@ -202,6 +202,15 @@ pub fn plan_scopes(group: &ScopesGroup, explicit: Option<&str>) -> Result<Plan, 
                 format,
             }
         }
+        ScopesCommand::Unbind(args) => {
+            gateway::check_scope_name(&args.name)?;
+            gateway::check_resolved_ref("--workspace", &args.workspace)?;
+            GwPlan::ScopeUnbind {
+                name: args.name.clone(),
+                workspace: args.workspace.clone(),
+                format,
+            }
+        }
         ScopesCommand::Delete(args) => {
             gateway::check_scope_name(&args.name)?;
             super::write_common::gate_on_terminals(
@@ -497,11 +506,11 @@ async fn connect_service(
     Ok((clients, format))
 }
 
-fn write_options() -> scm::Result<scm::RequestOptions> {
+pub(crate) fn write_options() -> scm::Result<scm::RequestOptions> {
     gateway::sdk_options(SINGLE_REQUEST_BUDGET)?.with_retries(0)
 }
 
-fn service_error(invocation: &Invocation, error: &scm::Error) -> CliError {
+pub(crate) fn service_error(invocation: &Invocation, error: &scm::Error) -> CliError {
     invocation.management_error(error, SINGLE_REQUEST_BUDGET)
 }
 
@@ -547,7 +556,7 @@ async fn run_list(
 }
 
 /// Resolve a Workspace Service reference: UUID directly via `get`, else exact name via `list`.
-async fn resolve_service_workspace(
+pub(crate) async fn resolve_service_workspace(
     invocation: &Invocation,
     clients: &WorkspaceClients,
     reference: &str,
@@ -754,13 +763,13 @@ async fn run_create(
         }
     };
 
-    // Step 3: bind workspace id to IAM scope.
+    // Step 3: bind workspace UUID to IAM scope (`resource_type: "airs_workspace"`).
     let shown_id = terminal_safe(&created.id).into_owned();
     let binding_ctx = InterruptContext::Context(format!(
         "the workspace {shown_id} was created; IAM scope {shown_scope} may not bind it yet"
     ));
     invocation.interrupt = Some(binding_ctx.clone());
-    if let Err(error) = crate::writes::attempt(async || {
+    match crate::writes::attempt(async || {
         clients
             .iam
             .bind_workspace(&scope_name, &created.id, Some(&write_options()?))
@@ -768,45 +777,62 @@ async fn run_create(
     })
     .await
     {
-        let rejected = matches!(
-            crate::writes::classify(&error),
-            crate::writes::Failure::Rejected(_) | crate::writes::Failure::Local
-        );
-        let failure = crate::writes::in_contexts(
-            crate::writes::describe(
-                &error,
-                &Lines {
-                    unknown: format!(
-                        "Outcome unknown: IAM scope {shown_scope} may now bind workspace {shown_id}."
+        Ok(bound) => {
+            let confirmed = bound.resources.iter().any(|resource| {
+                resource.resource_type == scm::shared::iam::IamScopeResourceType::AIRS_WORKSPACE
+                    && resource.resource_id == created.id
+            });
+            if !confirmed {
+                return Err(CliError::Operational(crate::error::Failure {
+                    message: format!(
+                        "IAM scope {shown_scope} was updated, but it does not bind workspace {shown_id}; another change may have replaced it. Finish with '{PROGRAM} scopes bind {shown_scope} --workspace {shown_id}'."
                     ),
-                    unreadable: format!(
-                        "Outcome: IAM scope {shown_scope} was bound to workspace {shown_id}, but the response could not be read."
-                    ),
-                    hint: Some(format!(
-                        "Check '{PROGRAM} scopes get {shown_scope}' and finish with '{PROGRAM} scopes bind {shown_scope} --workspace {shown_id}'."
-                    )),
-                },
-                &invocation.secrets,
-            ),
-            &binding_ctx,
-            &binding_ctx,
-        );
-        return Err(if rejected {
-            match failure {
-                CliError::Operational(mut f) => {
-                    f.details.push(format!(
-                        "The workspace {shown_id} was created, but IAM scope {shown_scope} could not be bound to it."
-                    ));
-                    f.details.push(format!(
-                        "Finish with '{PROGRAM} scopes bind {shown_scope} --workspace {shown_id}'."
-                    ));
-                    CliError::Operational(f)
-                }
-                other => other,
+                    status: None,
+                    details: Vec::new(),
+                }));
             }
-        } else {
-            failure
-        });
+        }
+        Err(error) => {
+            let rejected = matches!(
+                crate::writes::classify(&error),
+                crate::writes::Failure::Rejected(_) | crate::writes::Failure::Local
+            );
+            let failure = crate::writes::in_contexts(
+                crate::writes::describe(
+                    &error,
+                    &Lines {
+                        unknown: format!(
+                            "Outcome unknown: IAM scope {shown_scope} may now bind workspace {shown_id}."
+                        ),
+                        unreadable: format!(
+                            "Outcome: IAM scope {shown_scope} was bound to workspace {shown_id}, but the response could not be read."
+                        ),
+                        hint: Some(format!(
+                            "Check '{PROGRAM} scopes get {shown_scope}' and finish with '{PROGRAM} scopes bind {shown_scope} --workspace {shown_id}'."
+                        )),
+                    },
+                    &invocation.secrets,
+                ),
+                &binding_ctx,
+                &binding_ctx,
+            );
+            return Err(if rejected {
+                match failure {
+                    CliError::Operational(mut f) => {
+                        f.details.push(format!(
+                            "The workspace {shown_id} was created, but IAM scope {shown_scope} could not be bound to it."
+                        ));
+                        f.details.push(format!(
+                            "Finish with '{PROGRAM} scopes bind {shown_scope} --workspace {shown_id}'."
+                        ));
+                        CliError::Operational(f)
+                    }
+                    other => other,
+                }
+            } else {
+                failure
+            });
+        }
     }
 
     invocation.committed = true;
@@ -823,7 +849,7 @@ async fn run_create(
     };
     let status_text = created.status.as_str();
     invocation.output.status(&format!(
-        "{scope_note} Provisioning status: {status_text} (check progress with '{PROGRAM} workspaces get {shown_id}'). Grant the scope to service accounts in SCM Access Management."
+        "{scope_note} Provisioning status: {status_text} (check progress with '{PROGRAM} workspaces get {shown_id}'). Assign principals with '{PROGRAM} scopes assign {shown_scope} --principal <principal> --role <superuser|view_only_admin>'."
     ));
     views::render_workspace_detail(&mut invocation.output, &record, format)
 }

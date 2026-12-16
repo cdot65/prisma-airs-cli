@@ -34,9 +34,9 @@ pub const DEFAULT_RED_TEAM_MGMT_ENDPOINT: &str =
     "https://api.apps.paloaltonetworks.com/ai-red-teaming/mgmt-plane";
 pub const DEFAULT_RED_TEAM_BROKER_ENDPOINT: &str =
     "https://api.apps.paloaltonetworks.com/ai-red-teaming/data-plane/network-broker";
-/// The official Prisma AIRS Workspace Service production base (`scm-sdk 0.3.0`).
+/// The official Prisma AIRS Workspace Service production base (`scm-sdk 0.7.0`).
 pub const DEFAULT_WORKSPACE_SERVICE_ENDPOINT: &str =
-    "https://api.sase.paloaltonetworks.com/airs/workspace/v1";
+    scm::airs::gateway::DEFAULT_WORKSPACE_SERVICE_ENDPOINT;
 
 /// The SDK default budget for one request without explicit `RequestOptions`.
 pub const SINGLE_REQUEST_BUDGET: Duration = Duration::from_secs(60);
@@ -980,11 +980,13 @@ impl GatewayClients {
 }
 
 /// The official AIRS Workspace Service client (`/airs/workspace/v1`, no `x-tsg-id`) paired
-/// with the tenant's IAM scopes client (`/iam/v1`, with `x-tsg-id`) on one OAuth identity.
+/// with the tenant's IAM scopes and access-policies clients (`/iam/v1`, with `x-tsg-id`)
+/// on one OAuth identity.
 pub struct WorkspaceClients {
     pub provider: Arc<RecordingProvider>,
     pub workspaces: scm::airs::gateway::WorkspaceServiceClient,
     pub iam: scm::shared::iam::IamScopesClient,
+    pub access_policies: scm::shared::iam::IamAccessPoliciesClient,
 }
 
 impl WorkspaceClients {
@@ -1046,11 +1048,15 @@ impl WorkspaceClients {
             .map_err(|_| failed())?;
         let workspaces =
             scm::airs::gateway::WorkspaceServiceClient::new(client).map_err(|_| failed())?;
-        let iam = scm::shared::iam::IamScopesClient::new(iam_client).map_err(|_| failed())?;
+        let iam =
+            scm::shared::iam::IamScopesClient::new(iam_client.clone()).map_err(|_| failed())?;
+        let access_policies =
+            scm::shared::iam::IamAccessPoliciesClient::new(iam_client).map_err(|_| failed())?;
         Ok(Self {
             provider,
             workspaces,
             iam,
+            access_policies,
         })
     }
 

@@ -7,7 +7,7 @@ sidebar_position: 1
 
 `airs` is a native command line for Palo Alto Networks Prisma AIRS. It is a single
 self-contained executable, written in Rust on the published
-[`scm-sdk` 0.6.0](https://cdot65.github.io/scm-sdk-rs/) crate, and it replaces the TypeScript
+[`scm-sdk` 0.7.0](https://cdot65.github.io/scm-sdk-rs/) crate, and it replaces the TypeScript
 Prisma AIRS CLI (7.x). From 8.0.0 it is published from this repository on every channel:
 Homebrew, npm, crates.io and prebuilt release tarballs.
 
@@ -26,6 +26,7 @@ It covers:
 | AI Model Security | [`airs model-security`](./commands/model-security.md): security groups, rules, scans, models, labels, supply chain artifact scanning (`artifact-scans`, `artifacts`, `supply-chain-groups`, `artifact-overrides`), the PyPI index and `install` |
 | AI Gateway | [`airs gateway`](./commands/gateway.md): telemetry, inventory, egress allowlists, integration/MCP tags, writes, inference (`chat`, `responses`, `embeddings`, `messages`, `count-tokens`, `decisions`) and the report |
 | Workspaces and scopes | [`airs workspaces` and `airs scopes`](./commands/workspaces.md): Workspace Service (`/airs/workspace/v1`) lifecycle, 3-step IAM scope provisioning, IAM access policies (`scopes assign`, `scopes access-policies`), users, defaults and legacy Gateway plane fallback |
+| Guided workflows | [`airs workflows`](./reference/commands/workflows.md): multi-step operational workflows starting with `airs workflows workspace-bootstrap` (scope → workspace → bind → principal/service-account assignment, with `--dry-run` and structured resume receipts) |
 | AI Supply Chain | [`airs supplychain`](./commands/supplychain.md): scans, findings, statistics, rules and the report |
 
 ## Want history, schedules and reports?

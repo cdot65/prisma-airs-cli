@@ -1832,7 +1832,7 @@ mod workspaces {
         );
         assert_eq!(
             f.body(Gw::ScopeUpdate),
-            json!({"description": "Recipes", "name": SCOPE, "resources": [{"metadata": [], "resource_id": slug, "resource_type": "workspace"}]})
+            json!({"description": "Recipes", "name": SCOPE, "resources": [{"resource_id": created_id(), "resource_type": "airs_workspace"}]})
         );
         assert!(
             out.stdout
@@ -1850,9 +1850,11 @@ mod workspaces {
                 created_id()
             )
         );
-        // The scope now binds the workspace (the fixture state).
+        // The scope now binds the workspace UUID as airs_workspace (the fixture state).
         let scopes = f.server.gateway_data().scopes;
-        assert!(scopes.iter().any(|scope| scope["name"] == SCOPE && scope["resources"][0]["resource_id"] == slug));
+        assert!(scopes.iter().any(|scope| scope["name"] == SCOPE
+            && scope["resources"][0]["resource_type"] == "airs_workspace"
+            && scope["resources"][0]["resource_id"] == created_id()));
     }
 
     /// TS "provisions with a generated scope when --scope-name is omitted": `ws_<stem>_<6>`.
@@ -2485,7 +2487,7 @@ mod scopes {
         );
         assert_eq!(
             f.body(Gw::ScopeUpdate)["resources"],
-            json!([{"metadata": [], "resource_id": "ws-main-a-349e0e", "resource_type": "workspace"}])
+            json!([{"resource_id": fx::uuid(1), "resource_type": "airs_workspace"}])
         );
         assert_eq!(
             strip_gw_deprecated(&["scopes"], &out.stderr),
@@ -2493,7 +2495,7 @@ mod scopes {
         );
         assert_eq!(
             out.json()["resources"],
-            json!([{"resourceType": "workspace", "resourceId": "ws-main-a-349e0e"}])
+            json!([{"resourceType": "airs_workspace", "resourceId": fx::uuid(1)}])
         );
         let f = fx();
         let out = f.gw(&[
@@ -2522,7 +2524,10 @@ mod scopes {
         assert_eq!(
             strip_gw_deprecated(&["scopes"], &out.stderr),
             error_block(
-                "IAM scope ws_orphan_zzzzzz was updated, but it does not bind workspace ws-main-a-349e0e; another change may have replaced it. Check it with 'airs gateway scopes get ws_orphan_zzzzzz'.",
+                &format!(
+                    "IAM scope ws_orphan_zzzzzz was updated, but it does not bind workspace {}; another change may have replaced it. Check it with 'airs scopes get ws_orphan_zzzzzz'.",
+                    fx::uuid(1)
+                ),
                 None,
                 &[]
             )

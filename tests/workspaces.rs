@@ -186,7 +186,10 @@ fn workspaces_create_runs_three_step_iam_scope_workspace_service_and_bind() {
     // Verify IAM scope now binds the created workspace id.
     let scope = f.run(&["scopes", "get", "ws_analytics_123456", "--output", "json"]);
     scope.assert_success();
-    assert_eq!(scope.json()["resources"][0]["resourceType"], "workspace");
+    assert_eq!(
+        scope.json()["resources"][0]["resourceType"],
+        "airs_workspace"
+    );
     assert_eq!(scope.json()["resources"][0]["resourceId"], new_id);
 }
 
@@ -338,6 +341,51 @@ fn workspaces_archive_and_top_level_scopes_work() {
     ]);
     created.assert_success();
     assert_eq!(created.json()["name"], "ws_top_scope_123");
+
+    // Bind by workspace display name -> resolves UUID and binds airs_workspace:<uuid>.
+    f.server.clear_requests();
+    let bound = f.run(&[
+        "scopes",
+        "bind",
+        "ws_top_scope_123",
+        "--workspace",
+        "Main A",
+        "--output",
+        "json",
+    ]);
+    bound.assert_success();
+    assert_eq!(
+        bound.json()["resources"],
+        json!([{"resourceType": "airs_workspace", "resourceId": fx::uuid(1)}])
+    );
+    let put = f.server.gw_requests(Gw::ScopeUpdate);
+    assert_eq!(put.len(), 1);
+    assert_eq!(
+        put[0].body_json().unwrap()["resources"],
+        json!([{"resource_type": "airs_workspace", "resource_id": fx::uuid(1)}])
+    );
+
+    // Unbind directly by UUID (no admin-plane list required) removes the binding.
+    f.server.clear_requests();
+    let unbound = f.run(&[
+        "scopes",
+        "unbind",
+        "ws_top_scope_123",
+        "--workspace",
+        &fx::uuid(1),
+        "--output",
+        "json",
+    ]);
+    unbound.assert_success();
+    assert_eq!(
+        f.routes(),
+        [
+            Route::Gateway(Gw::ScopeGet),
+            Route::Gateway(Gw::ScopeUpdate),
+            Route::Gateway(Gw::ScopeGet),
+        ]
+    );
+    assert_eq!(unbound.json()["resources"], json!([]));
 }
 
 #[test]

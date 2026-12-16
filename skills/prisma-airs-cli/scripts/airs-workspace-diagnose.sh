@@ -325,7 +325,7 @@ if found_anywhere:
             f"Verify scope '{scope_name}' exists (`airs scopes list --output json`) and your service account has IAM scope read permissions."
         )
     elif not bound:
-        target_ref = merged.get("slug") or merged.get("id") or ref
+        target_ref = merged.get("id") or merged.get("slug") or ref
         findings.append(
             {
                 "severity": "error",
@@ -345,7 +345,7 @@ if found_anywhere:
         )
         if scope_name and bound:
             next_steps.append(
-                f"Scope '{scope_name}' is bound, so grant your SCM service account access to scope '{scope_name}' in Strata Cloud Manager IAM."
+                f"Scope '{scope_name}' is bound; inspect assignments with `airs scopes access-policies list --scope {scope_name} --output json` or grant access with `airs scopes assign {scope_name} --principal <principal> --role <superuser|view_only_admin>`."
             )
 
 ok = found_anywhere and not any(f["severity"] == "error" for f in findings)

@@ -134,6 +134,12 @@ pub enum GwPlan {
         workspace: String,
         format: Option<Format>,
     },
+    /// `scopes unbind <name> --workspace <ref>` (`scm-sdk 0.7.0`).
+    ScopeUnbind {
+        name: String,
+        workspace: String,
+        format: Option<Format>,
+    },
     /// `scopes delete|rm <name>` (§19.7).
     ScopeDelete {
         name: String,
@@ -158,6 +164,7 @@ impl GwPlan {
             | Self::WorkspaceArchive { .. }
             | Self::ScopeCreate { .. }
             | Self::ScopeBind { .. }
+            | Self::ScopeUnbind { .. }
             | Self::ScopeDelete { .. } => InterruptContext::NothingChanged,
             Self::AccessPolicy(plan) => plan.interrupt_context(),
             Self::Inference(_) => {
@@ -648,6 +655,11 @@ pub async fn dispatch(invocation: &mut Invocation, plan: GwPlan) -> Result<(), C
             workspace,
             format,
         } => super::gateway_provision::scope_bind(invocation, &name, &workspace, format).await,
+        GwPlan::ScopeUnbind {
+            name,
+            workspace,
+            format,
+        } => super::gateway_provision::scope_unbind(invocation, &name, &workspace, format).await,
         GwPlan::ScopeDelete { name, force } => {
             super::gateway_provision::scope_delete(invocation, &name, force).await
         }

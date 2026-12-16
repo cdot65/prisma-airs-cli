@@ -262,10 +262,11 @@ pub const PROGRAM_NEXT: &[&str] = &[
     "model-security",
     "gateway",
     "supplychain",
-    // The optional runtime MCP client (D350–D354) and promoted top-level workspace/scope
+    // The optional runtime MCP client (D350–D354) and promoted top-level workspace/scope/workflow
     // groups: Rust-only top-level commands, included in the root's command words.
     "mcp",
     "scopes",
+    "workflows",
     "workspaces",
     "help",
     "--tenant",

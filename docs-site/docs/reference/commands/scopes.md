@@ -16,7 +16,8 @@ Usage: airs scopes [OPTIONS] [COMMAND]
 Commands:
   access-policies  Manage SCM IAM access policies (role assignments on scopes or tenant root, /iam/v1/access_policies) [aliases: policies]
   assign           Assign a user or service account a role on an IAM scope (POST /iam/v1/access_policies)
-  bind             Bind a workspace to an existing IAM scope (step 3 of provisioning, on its own)
+  bind             Bind a workspace (airs_workspace:<uuid>) to an existing IAM scope (step 3 of provisioning, on its own)
+  unbind           Unbind a workspace (airs_workspace:<uuid>) from an existing IAM scope
   create           Create an unbound IAM scope (step 1 of provisioning, on its own)
   delete           Delete an IAM scope by name (not live-verified upstream; the API may decline) [aliases: rm]
   get              Get one IAM scope by name
@@ -172,7 +173,7 @@ Examples:
 ## airs scopes bind
 
 ```text
-Bind a workspace to an existing IAM scope (step 3 of provisioning, on its own)
+Bind a workspace (airs_workspace:<uuid>) to an existing IAM scope (step 3 of provisioning, on its own)
 
 Usage: airs scopes bind [OPTIONS] --workspace <ref> <name>
 
@@ -188,7 +189,31 @@ Options:
   -h, --help             Print help
 
 Examples:
-  $ airs scopes bind ws_production_bx7qw0 --workspace ws-produc-985697
+  $ airs scopes bind ws_production_bx7qw0 --workspace 35fb1b16-e94a-48ce-861e-55eb136b6069
+  $ airs scopes bind ws_production_bx7qw0 --workspace Production
+```
+
+## airs scopes unbind
+
+```text
+Unbind a workspace (airs_workspace:<uuid>) from an existing IAM scope
+
+Usage: airs scopes unbind [OPTIONS] --workspace <ref> <name>
+
+Arguments:
+  <name>  
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --workspace <ref>  Workspace slug, UUID, or unique display name
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+
+Examples:
+  $ airs scopes unbind ws_production_bx7qw0 --workspace 35fb1b16-e94a-48ce-861e-55eb136b6069
+  $ airs scopes unbind ws_production_bx7qw0 --workspace Production
 ```
 
 ## airs scopes create

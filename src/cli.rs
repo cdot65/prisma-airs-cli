@@ -669,6 +669,7 @@ pub const LEAF_OUTPUT: &[(&[&str], FormatPolicy)] = &[
     (&["scopes", "get"], TENANT_DEFAULT),
     (&["scopes", "create"], TENANT_DEFAULT),
     (&["scopes", "bind"], TENANT_DEFAULT),
+    (&["scopes", "unbind"], TENANT_DEFAULT),
     (&["scopes", "delete"], FormatPolicy::NoData),
     (&["scopes", "assign"], TENANT_DEFAULT),
     (&["scopes", "access-policies", "list"], TENANT_DEFAULT),
@@ -678,6 +679,8 @@ pub const LEAF_OUTPUT: &[(&[&str], FormatPolicy)] = &[
         &["scopes", "access-policies", "delete"],
         FormatPolicy::NoData,
     ),
+    // Top-level workflows.
+    (&["workflows", "workspace-bootstrap"], TENANT_DEFAULT),
 ];
 
 /// The `--output` help line of a leaf command.
@@ -812,9 +815,71 @@ pub enum TopCommand {
     Scopes(ScopesGroup),
     /// AI Supply Chain agent and skill scan telemetry (experimental, OAuth)
     Supplychain(SupplychainGroup),
+    /// Run guided multi-step operational workflows across Prisma AIRS resources
+    #[command(visible_alias = "workflow")]
+    Workflows(WorkflowsGroup),
     /// Manage Prisma AIRS workspaces (Workspace Service primary, Gateway planes via --plane)
     #[command(visible_alias = "workspace")]
     Workspaces(WorkspacesGroup),
+}
+
+const WORKFLOW_WORKSPACE_BOOTSTRAP_EXAMPLES: &str = "\
+Examples:
+  $ airs workflows workspace-bootstrap --name Billing --description 'Billing workloads'
+  $ airs workflows workspace-bootstrap --name Billing --assign alice@example.com:view_only_admin --dry-run
+  $ airs workflows workspace-bootstrap --name Billing --skip-bind --assign alice@example.com:superuser --output json
+  $ airs workflows workspace-bootstrap --workspace Billing --existing-scope --skip-bind --assign bob@example.com:view_only_admin";
+
+#[derive(Args)]
+pub struct WorkflowsGroup {
+    #[command(subcommand)]
+    pub command: Option<WorkflowsCommand>,
+}
+
+#[derive(Subcommand)]
+pub enum WorkflowsCommand {
+    /// Bootstrap a workspace end-to-end: IAM scope → workspace → bind → assign principals
+    #[command(after_help = WORKFLOW_WORKSPACE_BOOTSTRAP_EXAMPLES)]
+    WorkspaceBootstrap(Box<WorkflowWorkspaceBootstrapArgs>),
+}
+
+#[derive(Args, Clone, Debug)]
+pub struct WorkflowWorkspaceBootstrapArgs {
+    /// Display name for a new Workspace Service workspace (mutually exclusive with --workspace)
+    #[arg(long, value_name = "name", allow_hyphen_values = true)]
+    pub name: Option<String>,
+    /// Description for the new IAM scope and workspace
+    #[arg(long, value_name = "text", allow_hyphen_values = true)]
+    pub description: Option<String>,
+    /// Explicit IAM scope name (defaults to ws_<name>_<suffix> when creating a new scope)
+    #[arg(long = "scope-name", value_name = "name", allow_hyphen_values = true)]
+    pub scope_name: Option<String>,
+    /// Reuse an existing IAM scope instead of creating one (skips Step 1)
+    #[arg(long = "existing-scope")]
+    pub existing_scope: bool,
+    /// Reuse an existing workspace by UUID or exact name instead of creating one (skips Step 2)
+    #[arg(long, value_name = "ref", allow_hyphen_values = true)]
+    pub workspace: Option<String>,
+    /// Skip Step 3 (binding the workspace to the IAM scope)
+    #[arg(long = "skip-bind")]
+    pub skip_bind: bool,
+    /// Do not assign the active tenant's CLI service account (mgmtClientId) to the scope
+    #[arg(long = "no-assign-self")]
+    pub no_assign_self: bool,
+    /// IAM role slug for the CLI service account (mgmtClientId) when self-assignment is enabled (default: superuser)
+    #[arg(long = "self-role", value_name = "role", allow_hyphen_values = true)]
+    pub self_role: Option<String>,
+    /// Assign an additional user or service account to the scope as <principal>:<role> (repeatable)
+    #[arg(
+        long,
+        value_name = "principal:role",
+        action = clap::ArgAction::Append,
+        allow_hyphen_values = true
+    )]
+    pub assign: Vec<String>,
+    /// Plan every step offline without making any API calls
+    #[arg(long = "dry-run")]
+    pub dry_run: bool,
 }
 
 #[derive(Args)]
@@ -3962,7 +4027,12 @@ const SCOPES_CREATE_EXAMPLES: &str = "Examples:
   $ airs scopes create --name ws_production_bx7qw0 --description 'All production applications'";
 
 const SCOPES_BIND_EXAMPLES: &str = "Examples:
-  $ airs scopes bind ws_production_bx7qw0 --workspace ws-produc-985697";
+  $ airs scopes bind ws_production_bx7qw0 --workspace 35fb1b16-e94a-48ce-861e-55eb136b6069
+  $ airs scopes bind ws_production_bx7qw0 --workspace Production";
+
+const SCOPES_UNBIND_EXAMPLES: &str = "Examples:
+  $ airs scopes unbind ws_production_bx7qw0 --workspace 35fb1b16-e94a-48ce-861e-55eb136b6069
+  $ airs scopes unbind ws_production_bx7qw0 --workspace Production";
 
 const SCOPES_DELETE_EXAMPLES: &str = "Examples:
   $ airs scopes delete ws_truffles_ggolfu --force";
@@ -4332,9 +4402,12 @@ pub enum ScopesCommand {
     /// Assign a user or service account a role on an IAM scope (POST /iam/v1/access_policies)
     #[command(after_help = SCOPES_ASSIGN_EXAMPLES)]
     Assign(ScopeAssignArgs),
-    /// Bind a workspace to an existing IAM scope (step 3 of provisioning, on its own)
+    /// Bind a workspace (airs_workspace:<uuid>) to an existing IAM scope (step 3 of provisioning, on its own)
     #[command(after_help = SCOPES_BIND_EXAMPLES)]
     Bind(GwScopeBindArgs),
+    /// Unbind a workspace (airs_workspace:<uuid>) from an existing IAM scope
+    #[command(after_help = SCOPES_UNBIND_EXAMPLES)]
+    Unbind(GwScopeBindArgs),
     /// Create an unbound IAM scope (step 1 of provisioning, on its own)
     #[command(after_help = SCOPES_CREATE_EXAMPLES)]
     Create(GwScopeCreateArgs),
@@ -8931,7 +9004,7 @@ mod tests {
                     ["workspaces", "update"] => &["w", "--name", "n"][..],
                     ["workspaces", "archive" | "delete"] => &["w", "--force"][..],
                     ["scopes", "create"] => &["--name", "s_x"][..],
-                    ["scopes", "bind"] => &["s_x", "--workspace", "w"][..],
+                    ["scopes", "bind" | "unbind"] => &["s_x", "--workspace", "w"][..],
                     ["scopes", "delete"] => &["s_x", "--force"][..],
                     ["scopes", "assign"] => &[
                         "s_x",
@@ -8954,6 +9027,7 @@ mod tests {
                     ["scopes", "access-policies", "delete"] => {
                         &["11111111-1111-4111-8111-000000000001", "--force"][..]
                     }
+                    ["workflows", "workspace-bootstrap"] => &["--name", "n"][..],
                     ["gateway", "report"] => &["--workspace", "w"][..],
                     ["gateway", "inference", "decisions"] => &["--file", "d.json"][..],
                     ["gateway", "inference", _] => &["hello"][..],

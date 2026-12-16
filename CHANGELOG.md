@@ -3,6 +3,27 @@
 Release notes for each version are in [docs/RELEASE-NOTES/](docs/RELEASE-NOTES/). This
 file records the changes to the repository itself.
 
+## 9.5.0 (2026-12-16)
+
+- **Adopt `scm-sdk = "=0.7.0"` (`airs_workspace` UUID binding, `scopes unbind`, and `airs workflows workspace-bootstrap`).**
+  Release notes: [9.5.0](docs/RELEASE-NOTES/9.5.0.md).
+  - **SDK bump.** Updated workspace crates to `scm-sdk = "=0.7.0"` (`PAN-AIRS/0.7.0-rust-sdk`),
+    matching live SCM's verified `PUT /iam/v1/scopes/{name}` contract (`resource_type:
+    "airs_workspace"` + workspace UUID, omitting unset `metadata`).
+  - **Guided workflows (`airs workflows`, alias `workflow`).** Added top-level `airs workflows`
+    starting with `airs workflows workspace-bootstrap`: one declarative easy-button command
+    running IAM scope → Workspace Service workspace → `airs_workspace` binding → principal
+    assignments (automatically assigning the active tenant's `mgmtClientId` service account as
+    `--self-role`, default `superuser`, plus repeatable `--assign <principal>:<role>`). Supports
+    offline `--dry-run` (zero network calls), per-step toggles (`--existing-scope`,
+    `--workspace <ref>`, `--skip-bind`, `--no-assign-self`, `--self-role`), safe Step 2 scope
+    rollback, `409` duplicate tolerance, and structured `pretty|table|json` receipts with
+    actionable `resumeCommands` on mid-flight failures.
+  - **Fixed `airs scopes bind` & added `airs scopes unbind`.** `airs scopes bind`, `airs workspaces
+    create`, and `gateway_provision` now bind `airs_workspace:<uuid>` and verify the returned
+    binding receipt; added `airs scopes unbind <name> --workspace <ref>` (accepting a UUID
+    directly or resolving by workspace name/slug).
+
 ## 9.4.0 (2026-12-15)
 
 - **Adopt `scm-sdk = "=0.6.0"` (canonical SCM IAM access policies & scope role assignment).**

@@ -67,6 +67,7 @@ pub mod topic_assign;
 pub mod topic_eval;
 pub mod topic_write;
 pub mod topics;
+pub mod workflows;
 pub mod workspaces;
 pub mod write_common;
 
@@ -478,6 +479,8 @@ pub enum Plan {
     Gateway(Box<gateway::GwPlan>),
     /// A top-level `workspaces` (Workspace Service) command.
     Workspace(Box<workspaces::WorkspacePlan>),
+    /// A top-level `workflows` guided multi-step workflow.
+    Workflow(Box<workflows::WorkflowPlan>),
     /// A `supplychain` command (§20).
     Supplychain(Box<supplychain::ScPlan>),
     /// The optional runtime MCP client (contract §7).
@@ -521,6 +524,7 @@ impl Plan {
             Self::RuntimeExtras(plan) => plan.interrupt_context(),
             Self::Gateway(plan) => plan.interrupt_context(),
             Self::Workspace(plan) => plan.interrupt_context(),
+            Self::Workflow(plan) => plan.interrupt_context(),
             Self::Supplychain(plan) => plan.interrupt_context(),
             Self::GroupHelp(_)
             | Self::TenantList(_)
@@ -546,6 +550,7 @@ impl Plan {
             Self::RuntimeExtras(plan) => plan.debug_policy(),
             Self::Gateway(plan) => plan.debug_policy(),
             Self::Workspace(plan) => plan.debug_policy(),
+            Self::Workflow(plan) => plan.debug_policy(),
             Self::Supplychain(plan) => plan.debug_policy(),
             Self::Doctor(_)
             | Self::Scan(..)
@@ -639,6 +644,7 @@ pub fn plan(cli: &Cli) -> Result<Plan, CliError> {
                 | TopCommand::Gateway(_)
                 | TopCommand::Supplychain(_)
                 | TopCommand::Workspaces(_)
+                | TopCommand::Workflows(_)
                 | TopCommand::Scopes(_)
         )
     ) || dlp_group(cli).is_some()
@@ -1044,6 +1050,7 @@ pub fn plan(cli: &Cli) -> Result<Plan, CliError> {
         TopCommand::Gateway(group) => gateway::plan(group, explicit, cli.global.debug)?,
         TopCommand::Scopes(group) => workspaces::plan_scopes(group, explicit)?,
         TopCommand::Supplychain(group) => supplychain::plan(group, explicit, cli.global.debug)?,
+        TopCommand::Workflows(group) => workflows::plan(group, explicit)?,
         TopCommand::Workspaces(group) => workspaces::plan(group, explicit)?,
         TopCommand::Mcp(group) => mcp_client::plan(group, output::resolve(explicit)?)?,
     })
@@ -1156,6 +1163,7 @@ pub async fn dispatch(invocation: &mut Invocation, plan: Plan) -> Result<(), Cli
         Plan::RuntimeExtras(plan) => runtime_extras::dispatch(invocation, *plan).await,
         Plan::Gateway(plan) => gateway::dispatch(invocation, *plan).await,
         Plan::Workspace(plan) => workspaces::dispatch(invocation, *plan).await,
+        Plan::Workflow(plan) => workflows::dispatch(invocation, *plan).await,
         Plan::Supplychain(plan) => supplychain::dispatch(invocation, *plan).await,
     }
 }

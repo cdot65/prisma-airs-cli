@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "airs-cli"
-version = "9.4.0"
+version = "9.5.0"
 dependencies = [
  "airs-mcp",
  "airs-mcp-client",
@@ -48,7 +48,7 @@ dependencies = [
 
 [[package]]
 name = "airs-history-store"
-version = "9.4.0"
+version = "9.5.0"
 dependencies = [
  "airs-runtime-core",
  "airs-test-harness",
@@ -67,7 +67,7 @@ dependencies = [
 
 [[package]]
 name = "airs-mcp"
-version = "9.4.0"
+version = "9.5.0"
 dependencies = [
  "airs-history-store",
  "airs-runtime-core",
@@ -100,7 +100,7 @@ dependencies = [
 
 [[package]]
 name = "airs-mcp-client"
-version = "9.4.0"
+version = "9.5.0"
 dependencies = [
  "airs-runtime-core",
  "async-trait",
@@ -118,7 +118,7 @@ dependencies = [
 
 [[package]]
 name = "airs-runtime-core"
-version = "9.4.0"
+version = "9.5.0"
 dependencies = [
  "airs-test-harness",
  "futures-util",
@@ -1951,9 +1951,9 @@ dependencies = [
 
 [[package]]
 name = "scm-sdk"
-version = "0.6.0"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1271ba91ce7a73aa1b7c4904170879f2d777f16a2b037106abe0e771a4ba5a1c"
+checksum = "b7a9235ae451a554a9e59b5e8b06279b117454b53a781220e60afd9897c29157"
 dependencies = [
  "base64 0.22.1",
  "bytes",

@@ -42,7 +42,8 @@ workspace endpoints.
 airs scopes list
 airs scopes get ws_production_bx7qw0 --output json
 airs scopes create --name ws_production_bx7qw0
-airs scopes bind ws_production_bx7qw0 --workspace ws-produc-985697
+airs scopes bind ws_production_bx7qw0 --workspace 35fb1b16-e94a-48ce-861e-55eb136b6069
+airs scopes unbind ws_production_bx7qw0 --workspace 35fb1b16-e94a-48ce-861e-55eb136b6069
 airs scopes assign ws_production_bx7qw0 --principal alice@example.com --role superuser --output json
 airs scopes assign ws_production_bx7qw0 --principal alice@example.com --role view_only_admin --output json
 airs scopes delete ws_production_bx7qw0 --force
@@ -65,8 +66,33 @@ airs scopes access-policies delete <policy-id> --force
 Common built-in SCM IAM role slugs include `superuser` (full admin) and `view_only_admin`
 (read-only admin); custom role identifiers are also accepted verbatim.
 
+## Guided 4-Step Bootstrap (`airs workflows workspace-bootstrap`)
+
+To run all four onboarding steps in one declarative command — **IAM scope → Workspace Service
+workspace → bind workspace to scope → assign the CLI service account (`mgmtClientId`) and any
+additional users/service accounts** — use `airs workflows workspace-bootstrap` (alias
+`workflow`):
+
+```sh
+# Preview every step offline without calling any API
+airs workflows workspace-bootstrap --name Billing --description "Billing workloads" --dry-run
+
+# Easy-button 4-step run (assigns the active tenant's mgmtClientId as superuser by default)
+airs workflows workspace-bootstrap --name Billing --description "Billing workloads" \
+  --assign alice@example.com:view_only_admin --output json
+
+# Customize or toggle individual steps (--existing-scope, --workspace, --skip-bind, --no-assign-self, --self-role)
+airs workflows workspace-bootstrap --workspace Billing --existing-scope --skip-bind \
+  --self-role view_only_admin --assign bob@example.com:superuser --output json
+```
+
+Duplicate role assignments (`HTTP 409`) are recorded as `already_present` rather than failing
+the workflow. If binding or a later assignment fails mid-flight, the structured receipt is
+still emitted to stdout with the created resource IDs and exact `resumeCommands` to finish.
+
 ## Every flag
 
 Every command and flag is in the command reference for
-[`airs workspaces`](../reference/commands/workspaces.md) and
-[`airs scopes`](../reference/commands/scopes.md).
+[`airs workspaces`](../reference/commands/workspaces.md),
+[`airs scopes`](../reference/commands/scopes.md), and
+[`airs workflows`](../reference/commands/workflows.md).

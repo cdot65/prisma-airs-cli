@@ -170,9 +170,8 @@ struct Provisioning<'a> {
     existing: bool,
 }
 
-/// The workspace step 2 created: its `slug` and `id` as sent and as shown.
+/// The workspace step 2 created: its `slug` (for display) and `id` as sent and as shown.
 struct Created {
-    raw_slug: String,
     raw_id: String,
     slug: String,
     id: String,
@@ -329,7 +328,6 @@ async fn create_workspace(
     Ok(Created {
         slug: shown("slug"),
         id: shown("id"),
-        raw_slug: raw("slug"),
         raw_id: raw("id"),
     })
 }
@@ -381,7 +379,7 @@ async fn bind_scope(
     invocation.interrupt = Some(binding.clone());
     let iam = run.gateway.iam_scopes();
     let bound = crate::writes::attempt(async || {
-        iam.bind_workspace(&run.scope, &created.raw_slug, Some(&options()?))
+        iam.bind_workspace(&run.scope, &created.raw_id, Some(&options()?))
             .await
     })
     .await;
@@ -640,20 +638,22 @@ pub async fn scope_create(
     views::render_scope_detail(&mut invocation.output, &views::scope(&scope), format)
 }
 
-/// Whether `scope` binds workspace `slug`.
-fn binds(scope: &OValue, slug: &str) -> bool {
+/// Whether `scope` binds workspace UUID `workspace_id` (`resource_type: "airs_workspace"`).
+fn binds(scope: &OValue, workspace_id: &str) -> bool {
     scope
         .get("resources")
         .and_then(OValue::as_array)
         .unwrap_or_default()
         .iter()
         .any(|resource| {
-            resource.get("resource_type").and_then(OValue::as_str) == Some("workspace")
-                && resource.get("resource_id").and_then(OValue::as_str) == Some(slug)
+            resource.get("resource_type").and_then(OValue::as_str)
+                == Some(scm::shared::iam::IamScopeResourceType::AIRS_WORKSPACE)
+                && resource.get("resource_id").and_then(OValue::as_str) == Some(workspace_id)
         })
 }
 
-/// `scopes bind <name> --workspace <ref>` (§19.7, D235, D236).
+/// `scopes bind <name> --workspace <ref>` (§19.7, D235, D236; `scm-sdk 0.7.0` binds
+/// `resource_type: "airs_workspace"` with the workspace UUID).
 pub async fn scope_bind(
     invocation: &mut Invocation,
     name: &str,
@@ -662,24 +662,37 @@ pub async fn scope_bind(
 ) -> Result<(), CliError> {
     let (clients, format) = connect(invocation, explicit).await?;
     let gateway = &clients.gateway;
-    let (slug, _) = resolve_admin(invocation, gateway, workspace).await?;
+    let (slug, id) = resolve_admin(invocation, gateway, workspace).await?;
+    let workspace_id = match id {
+        Some(id) if gateway::check_uuid("--workspace", &id).is_ok() => id,
+        _ if gateway::check_uuid("--workspace", workspace).is_ok() => workspace.to_owned(),
+        _ => {
+            let shown_slug = terminal_safe(&slug);
+            return Err(CliError::operational(format!(
+                "Workspace '{shown_slug}' did not return a UUID from the admin plane; cannot bind as airs_workspace"
+            )));
+        }
+    };
     let shown = terminal_safe(name).into_owned();
-    let shown_slug = terminal_safe(&slug).into_owned();
+    let shown_id = terminal_safe(&workspace_id).into_owned();
     let iam = gateway.iam_scopes();
-    let check = format!("Check it with '{PROGRAM} gateway scopes get {shown}'.");
+    let check = format!("Check it with '{PROGRAM} scopes get {shown}'.");
     attempt(
         invocation,
         GwPlane::Iam,
         &Lines {
-            unknown: format!("Outcome unknown: IAM scope {shown} may now bind workspace {shown_slug}."),
+            unknown: format!("Outcome unknown: IAM scope {shown} may now bind workspace {shown_id}."),
             unreadable: format!(
-                "Outcome: IAM scope {shown} was updated to bind workspace {shown_slug}, but the response could not be read."
+                "Outcome: IAM scope {shown} was updated to bind workspace {shown_id}, but the response could not be read."
             ),
             hint: Some(check.clone()),
         },
         &InterruptContext::NothingChanged,
         &InterruptContext::ChangeMayBeApplied,
-        async || iam.bind_workspace(name, &slug, Some(&options()?)).await,
+        async || {
+            iam.bind_workspace(name, &workspace_id, Some(&options()?))
+                .await
+        },
     )
     .await?;
     invocation.committed = true;
@@ -705,10 +718,100 @@ pub async fn scope_bind(
         }
     };
     let mut scope = crate::json::model_value(&read)?;
-    if !binds(&scope, &slug) {
+    if !binds(&scope, &workspace_id) {
         return Err(CliError::Operational(Failure {
             message: format!(
-                "IAM scope {shown} was updated, but it does not bind workspace {shown_slug}; another change may have replaced it. {check}"
+                "IAM scope {shown} was updated, but it does not bind workspace {shown_id}; another change may have replaced it. {check}"
+            ),
+            status: None,
+            details: Vec::new(),
+        }));
+    }
+    withhold::apply(&mut scope, &withhold::PLAIN, &invocation.secrets);
+    let count = scope
+        .get("resources")
+        .and_then(OValue::as_array)
+        .map_or(0, <[OValue]>::len);
+    invocation
+        .output
+        .success(&format!("IAM scope {shown} now binds {count} resource(s)"));
+    views::render_scope_detail(&mut invocation.output, &views::scope(&scope), format)
+}
+
+/// `scopes unbind <name> --workspace <ref>` (`scm-sdk 0.7.0` `IamScopesClient::unbind_workspace`).
+pub async fn scope_unbind(
+    invocation: &mut Invocation,
+    name: &str,
+    workspace: &str,
+    explicit: Option<Format>,
+) -> Result<(), CliError> {
+    let (clients, format) = connect(invocation, explicit).await?;
+    let gateway = &clients.gateway;
+    let workspace_id = if gateway::check_uuid("--workspace", workspace).is_ok() {
+        workspace.to_owned()
+    } else {
+        let (slug, id) = resolve_admin(invocation, gateway, workspace).await?;
+        match id {
+            Some(id) if gateway::check_uuid("--workspace", &id).is_ok() => id,
+            _ => {
+                let shown_slug = terminal_safe(&slug);
+                return Err(CliError::operational(format!(
+                    "Workspace '{shown_slug}' did not return a UUID from the admin plane; pass the workspace UUID directly"
+                )));
+            }
+        }
+    };
+    let shown = terminal_safe(name).into_owned();
+    let shown_id = terminal_safe(&workspace_id).into_owned();
+    let iam = gateway.iam_scopes();
+    let check = format!("Check it with '{PROGRAM} scopes get {shown}'.");
+    attempt(
+        invocation,
+        GwPlane::Iam,
+        &Lines {
+            unknown: format!(
+                "Outcome unknown: IAM scope {shown} may have unbound workspace {shown_id}."
+            ),
+            unreadable: format!(
+                "Outcome: IAM scope {shown} was updated to unbind workspace {shown_id}, but the response could not be read."
+            ),
+            hint: Some(check.clone()),
+        },
+        &InterruptContext::NothingChanged,
+        &InterruptContext::ChangeMayBeApplied,
+        async || {
+            iam.unbind_workspace(name, &workspace_id, Some(&options()?))
+                .await
+        },
+    )
+    .await?;
+    invocation.committed = true;
+    let read = match gateway
+        .iam_scopes()
+        .get(name, Some(&gateway::options(SINGLE_REQUEST_BUDGET)?))
+        .await
+    {
+        Ok(scope) => scope,
+        Err(error) => {
+            let failure = read_failure(
+                invocation,
+                &error,
+                GwPlane::Iam,
+                InterruptContext::ChangeSaved,
+            );
+            return Err(with_detail(
+                failure,
+                &[format!(
+                    "Outcome: IAM scope {shown} was updated, but reading it back failed."
+                )],
+            ));
+        }
+    };
+    let mut scope = crate::json::model_value(&read)?;
+    if binds(&scope, &workspace_id) {
+        return Err(CliError::Operational(Failure {
+            message: format!(
+                "IAM scope {shown} was updated, but it still binds workspace {shown_id}; another change may have replaced it. {check}"
             ),
             status: None,
             details: Vec::new(),

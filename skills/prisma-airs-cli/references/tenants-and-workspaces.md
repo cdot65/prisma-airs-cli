@@ -114,6 +114,27 @@ airs workspaces create --name Production --plane admin \
   --rate-limits '[{"type":"requests","unit":"rpm","value":100}]' --output json
 ```
 
+### Guided 4-step easy button (`airs workflows workspace-bootstrap`, alias `workflow`)
+
+Orchestrate **IAM scope → Workspace Service workspace → bind → assign CLI service account
+(`mgmtClientId`) and additional principals** in one declarative command, with offline
+`--dry-run` planning, per-step toggles, idempotent `409` duplicate handling, and structured
+partial-failure receipts with exact `resumeCommands`:
+
+```bash
+# Preview the 4-step plan offline (zero API calls)
+airs workflows workspace-bootstrap --name Billing --description "Billing workloads" --dry-run --output json
+
+# Run all 4 steps (assigns active tenant mgmtClientId as superuser by default) + extra user
+airs workflows workspace-bootstrap --name Billing --description "Billing workloads" \
+  --assign alice@example.com:view_only_admin --output json
+
+# Reuse an existing workspace/scope, skip bind, customize self-role, or opt out of self-assignment
+airs workflows workspace-bootstrap --workspace Billing --existing-scope --skip-bind \
+  --self-role view_only_admin --assign bob@example.com:superuser --output json
+airs workflows workspace-bootstrap --name Staging --skip-bind --no-assign-self --output json
+```
+
 ## 4. IAM scopes & access policies (`airs scopes`, alias `scope`)
 
 Manage SCM IAM scopes (`/iam/v1/scopes`) and IAM access policies (`/iam/v1/access_policies`,
@@ -124,7 +145,8 @@ to scopes, or executing the 3-step provisioning flow manually:
 airs scopes list --output json
 airs scopes get ws_production_bx7qw0 --output json
 airs scopes create --name ws_production_bx7qw0 --description "Production scope" --output json
-airs scopes bind ws_production_bx7qw0 --workspace ws-produc-985697 --output json
+airs scopes bind ws_production_bx7qw0 --workspace 35fb1b16-e94a-48ce-861e-55eb136b6069 --output json
+airs scopes unbind ws_production_bx7qw0 --workspace 35fb1b16-e94a-48ce-861e-55eb136b6069 --output json
 airs scopes assign ws_production_bx7qw0 --principal alice@example.com --role superuser --output json
 airs scopes assign ws_production_bx7qw0 --principal alice@example.com --role view_only_admin --output json
 airs scopes delete ws_production_bx7qw0 --force
