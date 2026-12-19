@@ -9,6 +9,7 @@ use super::gateway::Gw;
 use super::modelsec::Ms;
 use super::redteam::Rt;
 use super::runtime::Rx;
+use super::strata::St;
 use super::supplychain::Sc;
 use crate::encoding::form_decode;
 
@@ -65,6 +66,8 @@ pub enum Route {
     /// A supplychain route under `/agentguard/data` or `/agentguard/mgmt` (DESIGN §10
     /// M6f).
     Supplychain(Sc),
+    /// A Strata Cloud Manager route under `/strata` (`docs/STRATA_CLI_DESIGN.md`).
+    Strata(St),
     /// `GET /uv-release/<file>` (no tenant prefix, no credential): the fake uv archive of
     /// the `--fetch-uv` tests (DESIGN §10 M6c).
     UvRelease,
@@ -122,6 +125,7 @@ impl Route {
             Route::Runtime(rx) => rx.label(),
             Route::Gateway(gw) => gw.label(),
             Route::Supplychain(sc) => sc.label(),
+            Route::Strata(st) => st.label(),
             Route::UvRelease => "uv-release",
             Route::Unknown => "unknown",
         }
@@ -151,6 +155,9 @@ impl Route {
         }
         if let Some(sc) = Sc::classify(method, path) {
             return (Route::Supplychain(sc), None);
+        }
+        if let Some(st) = St::classify(method, path) {
+            return (Route::Strata(st), None);
         }
         if method == "GET"
             && path
@@ -222,6 +229,9 @@ impl Route {
         }
         if let Route::Gateway(gw) = self {
             return gw.is_write();
+        }
+        if let Route::Strata(st) = self {
+            return st.is_write();
         }
         matches!(
             self,

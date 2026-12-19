@@ -1,5 +1,5 @@
-//! `doctor`: nine scoped preflight checks (DESIGN §9; `Gateway API` from 0.10, §19.16;
-//! `Executable` from 8.0, §21.15).
+//! `doctor`: ten scoped preflight checks (DESIGN §9; `Gateway API` from 0.10, §19.16;
+//! `Executable` from 8.0, §21.15; `Strata API` from Wave 1, `docs/STRATA_CLI_DESIGN.md` §5.3).
 //!
 //! Probes run sequentially, each bounded by one 5 s `RequestOptions` budget that
 //! really cancels the request. Details carry key names, paths and the registered
@@ -50,6 +50,7 @@ pub const MANAGEMENT_CREDENTIALS: &str = "Management credentials";
 pub const SCANNER_API: &str = "Scanner API";
 pub const MANAGEMENT_OAUTH: &str = "Management OAuth";
 pub const GATEWAY_API: &str = "Gateway API";
+pub const STRATA_API: &str = "Strata API";
 
 const NOT_EVALUATED: &str = "not evaluated — fix the failed checks above first";
 const VERIFY_MANAGEMENT: &str =
@@ -115,14 +116,15 @@ pub fn summary(checks: &[Check]) -> (bool, String) {
 }
 
 /// The names this program answers to on `PATH` (DESIGN §21.2): `airs`, the TypeScript
-/// CLI's name and the 0.x/1.x compatibility name, i.e. `airs`, `airs-cli` or `airs-cli-rs`.
-pub const PROGRAM_NAMES: [&str; 3] = ["airs", "airs-cli", "airs-cli-rs"];
+/// CLI's name, the 0.x/1.x compatibility name and the Strata Cloud Manager alias, i.e.
+/// `airs`, `airs-cli`, `airs-cli-rs` or `scm`.
+pub const PROGRAM_NAMES: [&str; 4] = ["airs", "airs-cli", "airs-cli-rs", "scm"];
 
 /// The environment variable the npm launcher sets to its own real path (§21.16), so the
 /// npm links to it count as this program.
 pub const NPM_LAUNCHER_VAR: &str = "AIRS_NPM_LAUNCHER";
 
-const EXECUTABLE_PASS: &str = "no other airs, airs-cli or airs-cli-rs earlier on PATH";
+const EXECUTABLE_PASS: &str = "no other airs, airs-cli, airs-cli-rs or scm earlier on PATH";
 const EXECUTABLE_HINT: &str = "Remove the other installation or put this one first on PATH; install airs through one channel only (Homebrew, npm, cargo or a release tarball)";
 
 /// What the Executable check knows about this process (§21.15).
@@ -179,7 +181,7 @@ fn first_on_path(path: &OsStr, name: &str) -> Option<(PathBuf, PathBuf)> {
         })
 }
 
-/// The Executable check (§21.15): warns when another `airs`, `airs-cli` or `airs-cli-rs`
+/// The Executable check (§21.15): warns when another `airs`, `airs-cli`, `airs-cli-rs` or `scm`
 /// earlier on `PATH` resolves to a different file than this program; never fails.
 pub fn check_executable(path: Option<&OsStr>, program: &RunningProgram) -> Check {
     if program.exe.is_none() {
@@ -736,7 +738,121 @@ async fn probe_gateway(
     }
 }
 
-/// Run every check in order: `Executable` first, then the eight of §9.
+/// The RBAC hint of the `Strata API` check on HTTP 403 (`docs/STRATA_CLI_DESIGN.md` §5.3).
+pub const STRATA_GRANT_HINT: &str = "Verify the service account has Strata Cloud Manager RBAC permissions (AIRS-only TSGs can ignore this warning)";
+/// The availability hint of the `Strata API` check on HTTP 404 (`docs/STRATA_CLI_DESIGN.md` §5.3).
+pub const STRATA_UNAVAILABLE_HINT: &str =
+    "This tenant may be AIRS-only without Strata Cloud Manager enabled";
+
+/// Classify a `Strata API` probe failure (`docs/STRATA_CLI_DESIGN.md` §5.3).
+pub fn classify_strata(facts: &ErrorFacts, message: &str, token: bool) -> Result<Check, CliError> {
+    let fail = |detail: String| Check::new(STRATA_API, Status::Fail, detail);
+    Ok(match (facts.kind, facts.http_status()) {
+        (ErrorKind::Cancelled, _) => {
+            return Err(CliError::Interrupted(InterruptContext::NoDataWritten));
+        }
+        (ErrorKind::Deadline, None) => fail(timeout_detail()).hint(
+            "Check network connectivity and the strataTokenEndpoint / strataEndpoint settings",
+        ),
+        (ErrorKind::Authentication, Some(status)) if token => {
+            fail(format!("strata OAuth error (HTTP {status}): {message}")).hint(VERIFY_MANAGEMENT)
+        }
+        (ErrorKind::Authentication, None) if token => {
+            fail(format!("authentication failed: {message}")).hint(VERIFY_MANAGEMENT)
+        }
+        (ErrorKind::Decode, _) if token => {
+            fail(format!("authentication failed: {message}")).hint(VERIFY_MANAGEMENT)
+        }
+        (_, Some(403)) if !token => Check::new(
+            STRATA_API,
+            Status::Warn,
+            format!("endpoint reachable, but access denied (HTTP 403): {message}"),
+        )
+        .hint(STRATA_GRANT_HINT),
+        (_, Some(404)) if !token => Check::new(
+            STRATA_API,
+            Status::Warn,
+            format!("endpoint reachable, but Strata setup API not available (HTTP 404): {message}"),
+        )
+        .hint(STRATA_UNAVAILABLE_HINT),
+        (_, Some(429)) if !token => Check::new(
+            STRATA_API,
+            Status::Warn,
+            format!("endpoint reachable, but rate limited (HTTP 429): {message}"),
+        )
+        .hint("Retry later"),
+        (_, Some(status)) if status >= 500 => {
+            fail(format!("strata API error (HTTP {status}): {message}"))
+                .hint("Retry later; check the Strata Cloud Manager service status")
+        }
+        (_, Some(status)) => fail(format!("strata API error (HTTP {status}): {message}"))
+            .hint("Verify the tenant credentials and network connectivity"),
+        (ErrorKind::Transport | ErrorKind::Io, None) => {
+            fail(format!("network unreachable: {message}"))
+                .hint("Check network connectivity, proxy settings, and DNS")
+        }
+        _ if token => fail(message.to_owned()).hint(VERIFY_MANAGEMENT),
+        _ => fail(format!("strata API error: {message}"))
+            .hint("Fix strataEndpoint in the tenant file"),
+    })
+}
+
+/// The `Strata API` probe (`docs/STRATA_CLI_DESIGN.md` §5.3): `GET {strataEndpoint}/config/setup/v1/folders?limit=1`
+/// using `strataBearerToken` or management OAuth, one attempt within its own 5 s budget.
+async fn probe_strata(
+    invocation: &Invocation,
+    config: &TenantConfig,
+    shared_provider: Option<Arc<RecordingProvider>>,
+) -> Result<Check, CliError> {
+    let (strata, fresh_provider, last_status) = match clients::strata_probe(
+        config,
+        shared_provider,
+        &invocation.session,
+        &invocation.secrets,
+        invocation.debug.as_ref(),
+    ) {
+        Ok(built) => built,
+        Err(setup) => {
+            let key = setup.key.unwrap_or("strataEndpoint");
+            return Ok(Check::new(STRATA_API, Status::Fail, setup.message())
+                .hint(format!("Fix {key} in the tenant file")));
+        }
+    };
+    let options = probe_options()?.without_response_defaults();
+    if let Some(provider) = fresh_provider
+        && let Err(failure) = provider.get_token(Some(&options)).await
+    {
+        let message = error::sdk_message(
+            &failure,
+            &probe_context(invocation, Plane::Management, Phase::Token),
+        );
+        return classify_strata(&ErrorFacts::of(&failure), &message, true);
+    }
+    let query = scm::strata::ListOptions::new().limit(1);
+    match strata.folders().list(&query, Some(&options)).await {
+        Ok(page) => {
+            let count = page
+                .total
+                .and_then(|total| usize::try_from(total).ok())
+                .unwrap_or(page.data.len());
+            Ok(Check::new(
+                STRATA_API,
+                Status::Pass,
+                format!("endpoint reachable ({} in scope)", plural(count, "folder")),
+            ))
+        }
+        Err(failure) => {
+            let facts = probe_facts(&failure, &last_status);
+            let message = error::facts_message(
+                &facts,
+                &probe_context(invocation, Plane::Management, Phase::Api),
+            );
+            classify_strata(&facts, &message, false)
+        }
+    }
+}
+
+/// Run every check in order: `Executable` first, then the eight of §9, then `Strata API`.
 pub async fn checks(invocation: &mut Invocation) -> Result<Vec<Check>, CliError> {
     // Always evaluated: it reads only PATH and the running executable (§21.15).
     let executable = check_executable(
@@ -775,6 +891,7 @@ pub async fn checks(invocation: &mut Invocation) -> Result<Vec<Check>, CliError>
                 SCANNER_API,
                 MANAGEMENT_OAUTH,
                 GATEWAY_API,
+                STRATA_API,
             ]
             .map(Check::not_evaluated),
         );
@@ -835,7 +952,7 @@ pub async fn checks(invocation: &mut Invocation) -> Result<Vec<Check>, CliError>
     };
     // The gateway probe shares the Management OAuth token; without one (a token or
     // client failure) it is not evaluated (choice 52).
-    let gateway_api = match (&config, management_credentials.status, provider) {
+    let gateway_api = match (&config, management_credentials.status, provider.clone()) {
         (Some(config), Status::Pass, Some(provider)) => {
             probe_gateway(invocation, config, provider).await?
         }
@@ -843,6 +960,21 @@ pub async fn checks(invocation: &mut Invocation) -> Result<Vec<Check>, CliError>
         _ if management_credentials.is_not_evaluated() => Check::not_evaluated(GATEWAY_API),
         _ => Check::new(
             GATEWAY_API,
+            Status::Skip,
+            "skipped — management credentials not configured",
+        ),
+    };
+    let strata_api = match (&config, management_credentials.status, provider) {
+        (Some(config), _, _) if config.is_present("strataBearerToken") => {
+            probe_strata(invocation, config, None).await?
+        }
+        (Some(config), Status::Pass, Some(provider)) => {
+            probe_strata(invocation, config, Some(provider)).await?
+        }
+        (_, Status::Pass, None) => Check::not_evaluated(STRATA_API),
+        _ if management_credentials.is_not_evaluated() => Check::not_evaluated(STRATA_API),
+        _ => Check::new(
+            STRATA_API,
             Status::Skip,
             "skipped — management credentials not configured",
         ),
@@ -857,6 +989,7 @@ pub async fn checks(invocation: &mut Invocation) -> Result<Vec<Check>, CliError>
         scanner_api,
         management_oauth,
         gateway_api,
+        strata_api,
     ])
 }
 
@@ -1014,7 +1147,9 @@ mod tests {
         let exe = dir.write("install/bin/airs", b"x", 0o755);
         dir.write("install/bin/airs-cli", b"copy", 0o755);
         dir.write(&format!("install/bin/{}", PROGRAM_NAMES[2]), b"copy", 0o755);
+        dir.write("install/bin/scm", b"copy", 0o755);
         let other = dir.write("other/airs", b"y", 0o755);
+        let other_scm = dir.write("other-scm/scm", b"y", 0o755);
         dir.write("noexec/airs", b"z", 0o644);
         dir.write("npm/lib/node_modules/pkg/bin/airs.js", b"js", 0o755);
         std::fs::create_dir_all(root.join("links")).unwrap();
@@ -1078,6 +1213,17 @@ mod tests {
                     .display()
             )
         );
+        // Another scm first: a warning naming it.
+        let check = check_executable(Some(&path(&["other-scm", "install/bin"])), &program);
+        assert_eq!(check.status, Status::Warn);
+        assert_eq!(
+            check.detail,
+            format!(
+                "scm on PATH is another program: {}",
+                std::fs::canonicalize(&other_scm).unwrap().display()
+            )
+        );
+        assert_eq!(check.hint.as_deref(), Some(EXECUTABLE_HINT));
         // Started by that npm launcher, the link is this program.
         let npm = RunningProgram {
             launcher: Some(

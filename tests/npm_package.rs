@@ -305,7 +305,7 @@ mod staging {
         assert_eq!(main["version"], VERSION);
         assert_eq!(
             main["bin"],
-            serde_json::json!({"airs": "bin/airs.js", "airs-cli": "bin/airs.js"})
+            serde_json::json!({"airs": "bin/airs.js", "airs-cli": "bin/airs.js", "scm": "bin/airs.js"})
         );
         assert_eq!(
             main["optionalDependencies"],
@@ -429,12 +429,13 @@ mod staging {
                 "installed": {"darwin-arm64": true, "linux-x64": false, "linux-arm64": false},
                 "airs": {"code": 0, "stdout": version, "stderr": ""},
                 "airsCli": {"code": 0, "stdout": version, "stderr": ""},
+                "scm": {"code": 0, "stdout": version, "stderr": ""},
                 "helpUsage": "Usage: airs [OPTIONS] [COMMAND]",
                 "doctorCode": 1,
                 "doctorFirst": {
                     "name": "Executable",
                     "status": "pass",
-                    "detail": "no other airs, airs-cli or airs-cli-rs earlier on PATH"
+                    "detail": "no other airs, airs-cli, airs-cli-rs or scm earlier on PATH"
                 }
             })
         );

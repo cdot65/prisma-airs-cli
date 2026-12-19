@@ -226,6 +226,7 @@ fn release_sh_builds_airs_and_packages_the_link() {
     for line in [
         "BIN=\"airs\"",
         "COMPAT_BIN=\"airs-cli-rs\"",
+        "SCM_BIN=\"scm\"",
         "run cargo build --release --locked --target \"$MAC_TARGET\" --bin \"$BIN\"",
         "  run cargo zigbuild --release --locked --target \"$target\" --bin \"$BIN\"",
         "act codesign --force --options runtime --timestamp --sign \"$SIGN_IDENTITY\" \"$mac_bin\"",
@@ -412,7 +413,7 @@ mod packaging {
         assert_eq!(stderr, "");
         assert!(
             stdout.contains(
-                "    ok: airs-cli-1.0.0-aarch64-apple-darwin.tar.gz: ./airs, ./airs-cli and ./airs-cli-rs --version print 1.0.0\n"
+                "    ok: airs-cli-1.0.0-aarch64-apple-darwin.tar.gz: ./airs, ./airs-cli, ./airs-cli-rs and ./scm --version print 1.0.0\n"
             ),
             "{stdout}"
         );
@@ -457,7 +458,7 @@ mod packaging {
             let file = file.to_str().unwrap();
             assert_eq!(
                 tar(&["-tzf", file]),
-                "airs\nairs-cli\nairs-cli-rs\nREADME.md\nLICENSE\nNOTICE\n",
+                "airs\nairs-cli\nairs-cli-rs\nscm\nREADME.md\nLICENSE\nNOTICE\n",
                 "{tarball}"
             );
             let listing = tar(&["-tvzf", file]);
@@ -465,12 +466,12 @@ mod packaging {
                 .lines()
                 .map(|line| line.split_whitespace().collect())
                 .collect();
-            assert_eq!(rows.len(), 6, "{listing}");
+            assert_eq!(rows.len(), 7, "{listing}");
             for row in &rows {
                 assert_eq!((row[2], row[3]), ("root", "root"), "{listing}");
             }
             assert_eq!(rows[0][0], "-rwxr-xr-x", "{listing}");
-            for (row, link) in [(1, "airs-cli"), (2, "airs-cli-rs")] {
+            for (row, link) in [(1, "airs-cli"), (2, "airs-cli-rs"), (3, "scm")] {
                 assert!(rows[row][0].starts_with('l'), "{listing}");
                 assert_eq!(
                     rows[row][rows[row].len() - 3..],
@@ -479,7 +480,7 @@ mod packaging {
                 );
             }
             assert_eq!(
-                (rows[3][0], rows[4][0], rows[5][0]),
+                (rows[4][0], rows[5][0], rows[6][0]),
                 ("-rw-r--r--", "-rw-r--r--", "-rw-r--r--"),
                 "{listing}"
             );
@@ -500,7 +501,7 @@ mod packaging {
                 fs::read(binary).unwrap(),
                 "{tarball}"
             );
-            for name in ["airs-cli", "airs-cli-rs"] {
+            for name in ["airs-cli", "airs-cli-rs", "scm"] {
                 let link = fs::symlink_metadata(out.join(name)).unwrap();
                 assert!(
                     link.file_type().is_symlink(),
@@ -529,7 +530,8 @@ mod packaging {
                     "README.md",
                     "airs",
                     "airs-cli",
-                    "airs-cli-rs"
+                    "airs-cli-rs",
+                    "scm"
                 ]
             );
         }

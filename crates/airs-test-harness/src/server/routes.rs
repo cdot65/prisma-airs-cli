@@ -9,6 +9,7 @@ use serde_json::{Map, Value, json};
 
 use super::plan::Planned;
 use super::record::{AuthIdentity, BasicEncoding, RecordedRequest, Route};
+use super::strata::St;
 use crate::encoding::{base64_decode, form_decode, payload_hash, percent_decode_plus};
 use crate::fixtures;
 
@@ -68,6 +69,8 @@ pub(crate) struct State {
     pub gateway: super::gateway::GatewayData,
     /// The supplychain dataset (DESIGN §10 M6f).
     pub supplychain: super::supplychain::SupplychainData,
+    /// The Strata Cloud Manager dataset (`docs/STRATA_CLI_DESIGN.md`).
+    pub strata: super::strata::StrataData,
     /// The bytes `GET /uv-release/<file>` serves (the fake uv archive, M6c).
     pub uv_archive: Option<Vec<u8>>,
     pub disconnects: usize,
@@ -152,6 +155,8 @@ impl State {
             Route::Supplychain(sc) => {
                 super::supplychain::answer(&mut self.supplychain, sc, request)
             }
+            Route::Strata(St::Token) => self.token(request),
+            Route::Strata(st) => super::strata::answer(&self.strata, st, request),
             Route::UvRelease => match &self.uv_archive {
                 Some(bytes) => Planned::raw(200, "application/gzip", bytes.clone()),
                 None => Planned::empty_json(404),
@@ -567,7 +572,7 @@ impl State {
                 .map(|(_, value)| value.as_str())
         };
         let authorization = header("authorization");
-        if route == Route::Token {
+        if route == Route::Token || route == Route::Strata(St::Token) {
             return self.identify_token_client(authorization, body);
         }
         (

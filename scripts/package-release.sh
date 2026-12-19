@@ -5,8 +5,9 @@
 #
 # Each tarball, <dist>/airs-cli-<version>-<target>.tar.gz, holds exactly airs (0755),
 # airs-cli (a relative symlink to airs, the TypeScript CLI's name, from 8.0), airs-cli-rs
-# (a relative symlink to airs, the 1.x compatibility name), README.md, LICENSE and NOTICE
-# (0644), owned by root:root, with no AppleDouble files or extended attributes.
+# (a relative symlink to airs, the 1.x compatibility name), scm (a relative symlink to
+# airs, the Strata Cloud Manager CLI alias), README.md, LICENSE and NOTICE (0644), owned
+# by root:root, with no AppleDouble files or extended attributes.
 # SHA256SUMS lists the tarballs. Every tarball is listed and extracted again to check
 # its layout. A refusal writes nothing; a failure removes what this run wrote.
 set -Eeuo pipefail
@@ -16,8 +17,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="airs"
 ALIAS_BIN="airs-cli"
 COMPAT_BIN="airs-cli-rs"
+SCM_BIN="scm"
 PKG="airs-cli"
-LINKS=("$ALIAS_BIN" "$COMPAT_BIN")
+LINKS=("$ALIAS_BIN" "$COMPAT_BIN" "$SCM_BIN")
 TEXTS=(README.md LICENSE NOTICE)
 ENTRIES=("$BIN" "${LINKS[@]}" "${TEXTS[@]}")
 
@@ -29,7 +31,7 @@ usage() {
   <version>                    the release version (e.g. 1.0.0, no leading v)
   <dist>                       the output directory; it must be absent or empty
   <target>=<binary>            a rust target and the airs binary built for it
-  --run-check <target>         run the packaged airs, airs-cli and airs-cli-rs
+  --run-check <target>         run the packaged airs, airs-cli, airs-cli-rs and scm
                                --version for this target (it must run on this machine)
   --verify-signature <target>  run codesign --verify --strict on this target's
                                packaged airs (macOS)
@@ -224,7 +226,7 @@ while [ "$i" -lt "${#targets[@]}" ]; do
   owners="$(awk '{ print $3 ":" $4 }' <<<"$listing" | sort -u)"
   [ "$owners" = "root:root" ] || die "${tarballs[$i]} has entries not owned by root:root"
   modes="$(awk '{ print $1 }' <<<"$listing" | tr '\n' ' ')"
-  [[ "$modes" =~ ^-rwxr-xr-x\ l[rwx-]{9}\ l[rwx-]{9}\ -rw-r--r--\ -rw-r--r--\ -rw-r--r--\ $ ]] \
+  [[ "$modes" =~ ^-rwxr-xr-x\ l[rwx-]{9}\ l[rwx-]{9}\ l[rwx-]{9}\ -rw-r--r--\ -rw-r--r--\ -rw-r--r--\ $ ]] \
     || die "${tarballs[$i]} has the modes $modes"
   line=2
   for link in "${LINKS[@]}"; do
@@ -253,14 +255,14 @@ while [ "$i" -lt "${#targets[@]}" ]; do
       got="$(cd "$verify" && "./$name" --version)" || die "${tarballs[$i]}: ./$name --version failed"
       [ "$got" = "$version" ] || die "${tarballs[$i]}: ./$name --version prints '$got', expected '$version'"
     done
-    echo "    ok: ${tarballs[$i]}: ./$BIN, ./$ALIAS_BIN and ./$COMPAT_BIN --version print $version"
+    echo "    ok: ${tarballs[$i]}: ./$BIN, ./$ALIAS_BIN, ./$COMPAT_BIN and ./$SCM_BIN --version print $version"
   fi
   if [ "$target" = "$verify_signature" ]; then
     codesign --verify --strict "$verify/$BIN" \
       || die "${tarballs[$i]}: the packaged $BIN fails codesign --verify --strict"
     echo "    ok: ${tarballs[$i]}: the packaged $BIN passes codesign --verify --strict"
   fi
-  echo "    ok: ${tarballs[$i]}: ${ENTRIES[*]}; $ALIAS_BIN -> $BIN, $COMPAT_BIN -> $BIN; modes 0755/0644; root:root"
+  echo "    ok: ${tarballs[$i]}: ${ENTRIES[*]}; $ALIAS_BIN -> $BIN, $COMPAT_BIN -> $BIN, $SCM_BIN -> $BIN; modes 0755/0644; root:root"
   i=$((i + 1))
 done
 rm -rf "$dist/.verify"

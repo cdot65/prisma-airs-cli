@@ -27,8 +27,8 @@ use crate::sandbox::{is_loopback_url, replace_surrogate_escapes};
 /// A TOML syntax error: the bytes provisioned for a file one CLI must reject.
 pub const INVALID_TOML: &str = "invalid = [\n";
 
-/// The 28 airs-cli-rs keys in schema order (DESIGN §3.3 + `workspaceServiceEndpoint`).
-pub const RUST_KEYS: [&str; 28] = [
+/// The 33 airs-cli-rs keys in schema order (DESIGN §3.3 + `workspaceServiceEndpoint` + Strata keys).
+pub const RUST_KEYS: [&str; 33] = [
     "airsApiKey",
     "airsApiToken",
     "airsApiEndpoint",
@@ -55,12 +55,17 @@ pub const RUST_KEYS: [&str; 28] = [
     "gatewayInferenceApiKey",
     "gatewayInferenceModel",
     "gatewayEmbeddingModel",
+    "strataEndpoint",
+    "strataTokenEndpoint",
+    "strataRegion",
+    "strataDefaultFolder",
+    "strataBearerToken",
     "scanConcurrency",
     "defaultOutput",
 ];
 
-/// The 17 airs-cli-rs endpoint keys; the Rust loopback guard checks each.
-pub const RUST_ENDPOINT_KEYS: [&str; 17] = [
+/// The 19 airs-cli-rs endpoint keys; the Rust loopback guard checks each.
+pub const RUST_ENDPOINT_KEYS: [&str; 19] = [
     "airsApiEndpoint",
     "mgmtEndpoint",
     "mgmtDashboardEndpoint",
@@ -78,14 +83,18 @@ pub const RUST_ENDPOINT_KEYS: [&str; 17] = [
     "iamEndpoint",
     "workspaceServiceEndpoint",
     "gatewayInferenceEndpoint",
+    "strataEndpoint",
+    "strataTokenEndpoint",
 ];
 
 /// The keys whose read rule is "parses as a WHATWG URL" (DESIGN §3.3).
-pub const URL_RULE_KEYS: [&str; 4] = [
+pub const URL_RULE_KEYS: [&str; 6] = [
     "mgmtDashboardEndpoint",
     "supplychainDataEndpoint",
     "supplychainMgmtEndpoint",
     "workspaceServiceEndpoint",
+    "strataEndpoint",
+    "strataTokenEndpoint",
 ];
 
 /// Renamed keys, TypeScript → airs-cli-rs.
@@ -378,6 +387,8 @@ fn ts_rule(key: &str) -> Option<&'static str> {
         | "agentGuardDataEndpoint"
         | "agentGuardMgmtEndpoint"
         | "workspaceServiceEndpoint"
+        | "strataEndpoint"
+        | "strataTokenEndpoint"
         | "typesafeBaseUrl" => "url",
         "airsApiKey"
         | "airsApiToken"
@@ -400,6 +411,9 @@ fn ts_rule(key: &str) -> Option<&'static str> {
         | "aiGwInferenceApiKey"
         | "aiGwInferenceModel"
         | "aiGwEmbeddingModel"
+        | "strataRegion"
+        | "strataDefaultFolder"
+        | "strataBearerToken"
         | "typesafeApiKey"
         | "typesafeModel"
         | "dataDir" => "text",

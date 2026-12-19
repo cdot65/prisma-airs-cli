@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use airs_test_harness::{
     AuthIdentity, Cli, ClosedPort, FixtureConfig, FixtureServer, FixtureTenant, Gw, Planned,
-    RecordedRequest, RegistryEntry, Route, Run, RunOptions, Sandbox, fixtures, paths, run,
+    RecordedRequest, RegistryEntry, Route, Run, RunOptions, Sandbox, St, fixtures, paths, run,
 };
 use serde_json::{Value, json};
 
@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 // Fixed DESIGN §9 strings
 // ---------------------------------------------------------------------------------------
 
-const NAMES: [&str; 8] = [
+const NAMES: [&str; 9] = [
     "Tenant",
     "Config file",
     "Environment",
@@ -28,11 +28,12 @@ const NAMES: [&str; 8] = [
     "Scanner API",
     "Management OAuth",
     "Gateway API",
+    "Strata API",
 ];
 /// The `Executable` check (DESIGN §21.15) every run starts with. The harness removes
-/// every `PATH` entry holding an `airs`, `airs-cli` or `airs-cli-rs`, so it passes unless
+/// every `PATH` entry holding an `airs`, `airs-cli`, `airs-cli-rs` or `scm`, so it passes unless
 /// a test sets `PATH` itself (the `executable` module).
-const EXECUTABLE_PASS: &str = "no other airs, airs-cli or airs-cli-rs earlier on PATH";
+const EXECUTABLE_PASS: &str = "no other airs, airs-cli, airs-cli-rs or scm earlier on PATH";
 const NOT_EVALUATED: &str = "not evaluated — fix the failed checks above first";
 /// The runner always sets `NO_PROXY=127.0.0.1,localhost`, so the suffix is always there.
 const ENV_PASS: &str = "no configuration variables set; proxy variables in effect: NO_PROXY";
@@ -235,6 +236,15 @@ fn gateway_pass(count: &str) -> C {
     )
 }
 
+/// The `Strata API` pass (`docs/STRATA_CLI_DESIGN.md` §5.3): setup folders in scope.
+fn strata_pass(count: &str) -> C {
+    c(
+        "Strata API",
+        "pass",
+        format!("endpoint reachable ({count} in scope)"),
+    )
+}
+
 fn healthy_checks(fx: &Fx, tenant: &FixtureTenant) -> Vec<C> {
     vec![
         tenant_pass(fx, &tenant.name, &tenant.tsg),
@@ -245,6 +255,7 @@ fn healthy_checks(fx: &Fx, tenant: &FixtureTenant) -> Vec<C> {
         scanner_api_pass(),
         mgmt_oauth_pass("0 custom topics"),
         gateway_pass("0 workspaces"),
+        strata_pass("0 folders"),
     ]
 }
 
@@ -259,6 +270,7 @@ fn after_no_tenant(tenant: C) -> Vec<C> {
         ne("Scanner API"),
         ne("Management OAuth"),
         ne("Gateway API"),
+        ne("Strata API"),
     ]
 }
 
@@ -280,6 +292,7 @@ fn after_config_failure(fx: &Fx, config: C) -> Vec<C> {
         ne("Scanner API"),
         ne("Management OAuth"),
         ne("Gateway API"),
+        ne("Strata API"),
     ]
 }
 
@@ -550,18 +563,41 @@ fn assert_topics_request(request: &RecordedRequest, tsg: &str, offset: u32) {
     );
 }
 
-/// The healthy request log: scan probe, token, one topics page (in that order).
+/// The healthy request log: scan probe, token, one topics page, gateway workspaces, strata folders.
 fn assert_healthy_requests(fx: &Fx, tsg: &str) {
     let requests = fx.server.requests();
     assert_eq!(
         fx.server.routes(),
-        vec![Route::ScanResults, Route::Token, Route::Topics, GATEWAY],
+        vec![
+            Route::ScanResults,
+            Route::Token,
+            Route::Topics,
+            GATEWAY,
+            STRATA
+        ],
         "{requests:?}"
     );
     assert_scan_probe(&requests[0], tsg);
     assert_token_request(&requests[1], tsg);
     assert_topics_request(&requests[2], tsg, 0);
     assert_gateway_request(&requests[3], tsg);
+    assert_strata_request(&requests[4], tsg);
+}
+
+/// `GET <strataEndpoint>/config/setup/v1/folders?limit=1` with the shared OAuth bearer.
+fn assert_strata_request(request: &RecordedRequest, tsg: &str) {
+    assert_eq!(
+        request.line(),
+        "GET /strata/config/setup/v1/folders?limit=1"
+    );
+    assert_eq!(request.query_value("limit"), Some("1"));
+    assert_eq!(
+        request.auth,
+        AuthIdentity::Bearer {
+            tsg: Some(tsg.into())
+        }
+    );
+    assert!(request.body.is_empty());
 }
 
 /// `GET <gatewayDataEndpoint>/workspaces` with the Management OAuth bearer (one token for
@@ -586,6 +622,8 @@ const PROBE_WAIT: Duration = Duration::from_secs(10);
 
 /// The `Gateway API` probe route (`GET <data>/workspaces`, §19.16).
 const GATEWAY: Route = Route::Gateway(Gw::DataWorkspaces);
+/// The `Strata API` probe route (`GET <strata>/config/setup/v1/folders?limit=1`).
+const STRATA: Route = Route::Strata(St::FoldersList);
 
 // ---------------------------------------------------------------------------------------
 // Healthy tenant: JSON, requests, pretty
@@ -650,7 +688,7 @@ mod healthy {
         let config = tenant.store_path.display().to_string();
         let expected = format!(
             "\n  Doctor\n  Prisma AIRS CLI preflight checks\n\n\
-             \x20 ✓ Executable — no other airs, airs-cli or airs-cli-rs earlier on PATH\n\
+             \x20 ✓ Executable — no other airs, airs-cli, airs-cli-rs or scm earlier on PATH\n\
              \x20 ✓ Tenant — prod (TSG 100) selected in {registry}\n\
              \x20 ✓ Config file — valid tenant config at {config} (TSG 100 matches registration)\n\
              \x20 ✓ Environment — no configuration variables set; proxy variables in effect: NO_PROXY\n\
@@ -659,6 +697,7 @@ mod healthy {
              \x20 ✓ Scanner API — endpoint reachable, API key accepted\n\
              \x20 ✓ Management OAuth — OAuth token obtained, topics API answered (0 custom topics)\n\
              \x20 ✓ Gateway API — endpoint reachable (0 workspaces in scope)\n\
+             \x20 ✓ Strata API — endpoint reachable (0 folders in scope)\n\
              \n  ✓ All checks passed\n\n"
         );
         assert_eq!(out.stdout, expected);
@@ -708,6 +747,7 @@ mod pretty {
             c("Scanner API", "skip", SCANNER_API_SKIP),
             mgmt_oauth_pass("0 custom topics"),
             gateway_pass("0 workspaces"),
+            strata_pass("0 folders"),
         ];
         let (stdout, stderr) = render_pretty(&expected, false);
         assert!(stdout.contains("\n  ✓ All checks passed (1 warning, 2 skipped)\n\n"));
@@ -716,7 +756,7 @@ mod pretty {
         assert_eq!(out.stderr, stderr);
         assert_eq!(
             fx.server.routes(),
-            vec![Route::Token, Route::Topics, GATEWAY]
+            vec![Route::Token, Route::Topics, GATEWAY, STRATA]
         );
     }
 
@@ -805,6 +845,7 @@ mod pretty {
             c("Scanner API", "skip", SCANNER_API_SKIP),
             mgmt_oauth_pass("0 custom topics"),
             gateway_pass("0 workspaces"),
+            strata_pass("0 folders"),
         ];
         let (stdout, stderr) = render_pretty(&expected, true);
         assert!(!stdout.contains("Doctor") && !stdout.contains("airs tenant"));
@@ -1253,6 +1294,7 @@ mod tenant {
                 scanner_api_pass(),
                 mgmt_oauth_pass("0 custom topics"),
                 gateway_pass("0 workspaces"),
+                strata_pass("0 folders"),
             ];
             assert_json_report(&out, &expected, 0);
             assert_healthy_requests(&fx, "200");
@@ -1846,7 +1888,7 @@ mod credentials {
         assert_json_report(&out, &expected, 0);
         assert_eq!(
             fx.server.routes(),
-            vec![Route::Token, Route::Topics, GATEWAY]
+            vec![Route::Token, Route::Topics, GATEWAY, STRATA]
         );
     }
 
@@ -1880,6 +1922,7 @@ mod credentials {
         expected[4] = mgmt_creds_missing("warn", "prod", "mgmtClientId, mgmtClientSecret");
         expected[6] = c("Management OAuth", "skip", MGMT_OAUTH_SKIP);
         expected[7] = c("Gateway API", "skip", MGMT_OAUTH_SKIP);
+        expected[8] = c("Strata API", "skip", MGMT_OAUTH_SKIP);
         assert_json_report(&out, &expected, 0);
         assert_eq!(fx.server.routes(), vec![Route::ScanResults]);
     }
@@ -1926,6 +1969,7 @@ mod credentials {
         expected[5] = c("Scanner API", "skip", SCANNER_API_SKIP);
         expected[6] = c("Management OAuth", "skip", MGMT_OAUTH_SKIP);
         expected[7] = c("Gateway API", "skip", MGMT_OAUTH_SKIP);
+        expected[8] = c("Strata API", "skip", MGMT_OAUTH_SKIP);
         assert_json_report(&out, &expected, 1);
         assert_zero_requests(&fx);
     }
@@ -1953,7 +1997,13 @@ mod scanner_api {
         let requests = fx.server.requests();
         assert_eq!(
             fx.server.routes(),
-            vec![Route::ScanResults, Route::Token, Route::Topics, GATEWAY],
+            vec![
+                Route::ScanResults,
+                Route::Token,
+                Route::Topics,
+                GATEWAY,
+                STRATA
+            ],
             "{requests:?}"
         );
         assert_scan_probe(&requests[0], "100");
@@ -2114,7 +2164,13 @@ mod scanner_api {
         );
         assert_eq!(
             fx.server.routes(),
-            vec![Route::ScanResults, Route::Token, Route::Topics, GATEWAY]
+            vec![
+                Route::ScanResults,
+                Route::Token,
+                Route::Topics,
+                GATEWAY,
+                STRATA
+            ]
         );
     }
 
@@ -2138,7 +2194,7 @@ mod scanner_api {
         );
         assert_eq!(
             fx.server.routes(),
-            vec![Route::Token, Route::Topics, GATEWAY]
+            vec![Route::Token, Route::Topics, GATEWAY, STRATA]
         );
     }
 
@@ -2169,7 +2225,7 @@ mod scanner_api {
             assert!(!out.stdout.contains("example.test") && !out.stdout.contains("user:pw"));
             assert_eq!(
                 fx.server.routes(),
-                vec![Route::Token, Route::Topics, GATEWAY]
+                vec![Route::Token, Route::Topics, GATEWAY, STRATA]
             );
         }
     }
@@ -2209,7 +2265,13 @@ mod scanner_api {
         );
         assert_eq!(
             fx.server.routes(),
-            vec![Route::ScanResults, Route::Token, Route::Topics, GATEWAY]
+            vec![
+                Route::ScanResults,
+                Route::Token,
+                Route::Topics,
+                GATEWAY,
+                STRATA
+            ]
         );
     }
 }
@@ -2352,7 +2414,8 @@ mod management_oauth {
                 Route::Token,
                 Route::Topics,
                 Route::Token,
-                GATEWAY
+                GATEWAY,
+                STRATA
             ]
         );
     }
@@ -2378,7 +2441,13 @@ mod management_oauth {
         // D10: the SDK retries 429/502/503/504, not 500.
         assert_eq!(
             fx.server.routes(),
-            vec![Route::ScanResults, Route::Token, Route::Topics, GATEWAY]
+            vec![
+                Route::ScanResults,
+                Route::Token,
+                Route::Topics,
+                GATEWAY,
+                STRATA
+            ]
         );
     }
 
@@ -2395,7 +2464,13 @@ mod management_oauth {
         assert!(fx.server.wait_for_disconnects(1, PROBE_WAIT));
         assert_eq!(
             fx.server.routes(),
-            vec![Route::ScanResults, Route::Token, Route::Topics, GATEWAY]
+            vec![
+                Route::ScanResults,
+                Route::Token,
+                Route::Topics,
+                GATEWAY,
+                STRATA
+            ]
         );
     }
 
@@ -2489,7 +2564,8 @@ mod management_oauth {
                 Route::Topics,
                 Route::Topics,
                 Route::Topics,
-                GATEWAY
+                GATEWAY,
+                STRATA
             ]
         );
         assert_token_request(&requests[1], "100");
@@ -2583,7 +2659,7 @@ mod exit_codes {
             .set_default(Route::Token, Planned::empty_json(401));
         let out = fx.json();
         out.assert_code(1);
-        assert_eq!(all_checks(&out).len(), 9);
+        assert_eq!(all_checks(&out).len(), 10);
         assert_eq!(out.stderr, "");
     }
 
@@ -3006,6 +3082,154 @@ mod gateway_api {
 }
 
 // ---------------------------------------------------------------------------------------
+// Strata API (`docs/STRATA_CLI_DESIGN.md` §5.3)
+// ---------------------------------------------------------------------------------------
+
+mod strata_api {
+    use super::*;
+
+    const GRANT_HINT: &str = "Verify the service account has Strata Cloud Manager RBAC permissions (AIRS-only TSGs can ignore this warning)";
+    const UNAVAILABLE_HINT: &str =
+        "This tenant may be AIRS-only without Strata Cloud Manager enabled";
+
+    fn strata(fx: &Fx) -> (C, Run) {
+        let out = fx.json();
+        (get(&checks(&out), "Strata API").clone(), out)
+    }
+
+    #[test]
+    fn pass_counts_folders_in_scope_and_reuses_oauth_token() {
+        let (fx, _) = Fx::healthy();
+        fx.server.strata(|data| {
+            data.folders = vec![
+                json!({"id": "00000000-0000-0000-0000-000000000001", "name": "Prisma Access", "parent": "All"}),
+                json!({"id": "00000000-0000-0000-0000-000000000002", "name": "Texas", "parent": "All"}),
+            ];
+        });
+        let (check, out) = strata(&fx);
+        out.assert_success();
+        assert_eq!(check, strata_pass("2 folders"));
+        assert_eq!(fx.server.requests_for(Route::Token).len(), 1);
+        assert_eq!(fx.server.requests_for(STRATA).len(), 1);
+    }
+
+    #[test]
+    fn bearer_token_probes_strata_even_without_management_oauth() {
+        let (fx, _) = Fx::with(|config| {
+            config.remove("mgmtClientId");
+            config.remove("mgmtClientSecret");
+            config.set("strataBearerToken", "FAKE-STRATA-BEARER-999");
+        });
+        fx.server.strata(|data| {
+            data.bearer_tokens.push("FAKE-STRATA-BEARER-999".into());
+            data.folders = vec![json!({"id": "00000000-0000-0000-0000-000000000001", "name": "Texas", "parent": "All"})];
+        });
+        let (check, out) = strata(&fx);
+        out.assert_success();
+        assert_eq!(check, strata_pass("1 folder"));
+        assert!(fx.server.requests_for(Route::Token).is_empty());
+        assert_eq!(fx.server.requests_for(STRATA).len(), 1);
+    }
+
+    #[test]
+    fn distinct_strata_token_endpoint_fetches_its_own_token() {
+        let (fx, _) = Fx::healthy();
+        let strata_token = fx.server.url("/strata/oauth/token");
+        fx.sandbox.set_tenant_line(
+            "prod",
+            "strataTokenEndpoint",
+            &format!("strataTokenEndpoint = \"{strata_token}\""),
+        );
+        let (check, out) = strata(&fx);
+        out.assert_success();
+        assert_eq!(check, strata_pass("0 folders"));
+        assert_eq!(fx.server.requests_for(Route::Token).len(), 1);
+        assert_eq!(fx.server.requests_for(Route::Strata(St::Token)).len(), 1);
+        assert_eq!(fx.server.requests_for(STRATA).len(), 1);
+    }
+
+    #[test]
+    fn http_403_and_404_and_429_warn_without_failing_airs_only_tenants() {
+        for (status, expected_prefix, expected_hint) in [
+            (
+                403u16,
+                "endpoint reachable, but access denied (HTTP 403): ",
+                GRANT_HINT,
+            ),
+            (
+                404u16,
+                "endpoint reachable, but Strata setup API not available (HTTP 404): ",
+                UNAVAILABLE_HINT,
+            ),
+            (
+                429u16,
+                "endpoint reachable, but rate limited (HTTP 429): ",
+                "Retry later",
+            ),
+        ] {
+            let (fx, _) = Fx::healthy();
+            fx.server.set_default(STRATA, Planned::empty_json(status));
+            let (check, out) = strata(&fx);
+            out.assert_success();
+            assert_eq!(check.status, "warn", "HTTP {status}");
+            assert!(
+                check.detail.starts_with(expected_prefix),
+                "HTTP {status}: {}",
+                check.detail
+            );
+            assert_eq!(check.hint.as_deref(), Some(expected_hint), "HTTP {status}");
+        }
+    }
+
+    #[test]
+    fn http_500_fails_without_retry() {
+        let (fx, _) = Fx::healthy();
+        fx.server.set_default(STRATA, Planned::empty_json(500));
+        let (check, out) = strata(&fx);
+        out.assert_code(1);
+        assert_eq!(check.status, "fail");
+        assert!(check.detail.starts_with("strata API error (HTTP 500): "));
+        assert_eq!(fx.server.requests_for(STRATA).len(), 1);
+    }
+
+    #[test]
+    fn invalid_strata_endpoint_fails_locally_without_requests() {
+        let (fx, _) = Fx::with_external_endpoints(|config| {
+            config.set("strataEndpoint", "http://strata.example.test");
+        });
+        let (check, out) = strata(&fx);
+        out.assert_code(1);
+        assert_eq!(
+            check,
+            c(
+                "Strata API",
+                "fail",
+                format!("Invalid strataEndpoint: {ENDPOINT_RULE}")
+            )
+            .hint("Fix strataEndpoint in the tenant file")
+        );
+        assert!(fx.server.requests_for(STRATA).is_empty());
+    }
+
+    #[test]
+    fn gating_follows_management_checks_when_bearer_token_unset() {
+        let (fx, _) = Fx::healthy();
+        fx.server
+            .set_default(Route::Token, Planned::empty_json(401));
+        let (check, _) = strata(&fx);
+        assert_eq!(check, ne("Strata API"));
+        assert!(fx.server.requests_for(STRATA).is_empty());
+
+        let (fx, _) = Fx::with(|config| {
+            config.remove("mgmtClientSecret");
+        });
+        let (check, _) = strata(&fx);
+        assert_eq!(check, c("Strata API", "skip", MGMT_OAUTH_SKIP));
+        assert!(fx.server.requests_for(STRATA).is_empty());
+    }
+}
+
+// ---------------------------------------------------------------------------------------
 // The Executable check (8.0, DESIGN §21.15, D331)
 // ---------------------------------------------------------------------------------------
 
@@ -3084,6 +3308,7 @@ mod executable {
         let links = fx.sandbox.bin_dir();
         std::fs::create_dir_all(&links).unwrap();
         symlink(env!("CARGO_BIN_EXE_airs"), links.join("airs-cli")).unwrap();
+        symlink(env!("CARGO_BIN_EXE_airs"), links.join("scm")).unwrap();
         let out = run_doctor(&fx, &format!("{}:/usr/bin:/bin", links.display()), &[]);
         assert_eq!(all_checks(&out)[0], exe_pass());
 
@@ -3104,6 +3329,25 @@ mod executable {
             )
             .hint(HINT)
         );
+
+        std::fs::remove_file(links.join("airs-cli-rs")).unwrap();
+        std::fs::remove_file(links.join("scm")).unwrap();
+        symlink(&other, links.join("scm")).unwrap();
+        let out = run_doctor(&fx, &format!("{}:/usr/bin:/bin", links.display()), &[]);
+        out.assert_success();
+        assert_eq!(
+            all_checks(&out)[0],
+            c(
+                "Executable",
+                "warn",
+                format!(
+                    "scm on PATH is another program: {} ({})",
+                    links.join("scm").display(),
+                    canonical(&other)
+                )
+            )
+            .hint(HINT)
+        );
     }
 
     /// Started by the npm launcher, the npm links to that launcher are this program
@@ -3116,6 +3360,7 @@ mod executable {
         std::fs::create_dir_all(&bin).unwrap();
         symlink(&launcher, bin.join("airs")).unwrap();
         symlink(&launcher, bin.join("airs-cli")).unwrap();
+        symlink(&launcher, bin.join("scm")).unwrap();
         let path = format!("{}:/usr/bin:/bin", bin.display());
         let out = run_doctor(
             &fx,
@@ -3129,9 +3374,10 @@ mod executable {
         assert_eq!(
             check.detail,
             format!(
-                "airs on PATH is another program: {} ({launcher}); airs-cli on PATH is another program: {} ({launcher})",
+                "airs on PATH is another program: {} ({launcher}); airs-cli on PATH is another program: {} ({launcher}); scm on PATH is another program: {} ({launcher})",
                 bin.join("airs").display(),
                 bin.join("airs-cli").display(),
+                bin.join("scm").display(),
                 launcher = canonical(&launcher)
             )
         );

@@ -60,7 +60,7 @@ describe("platforms", () => {
       (await import("node:fs")).readFileSync(path.join(NPM_DIR, "package.json"), "utf8"),
     );
     assert.equal(manifest.name, PACKAGE);
-    assert.deepEqual(manifest.bin, { airs: "bin/airs.js", "airs-cli": "bin/airs.js" });
+    assert.deepEqual(manifest.bin, { airs: "bin/airs.js", "airs-cli": "bin/airs.js", scm: "bin/airs.js" });
     assert.deepEqual(manifest.engines, { node: ">=18" });
     assert.equal(manifest.license, "Apache-2.0");
     assert.equal(manifest.scripts, undefined, "no install scripts");
@@ -260,8 +260,10 @@ describe("end to end", { skip: !HOST_SUPPORTED && `no prebuilt platform for ${HO
   test("the binary runs under its own name and learns the launcher's real path", () => {
     const launcher = installed("name", `basename "$0"; printf '%s\\n' "$${LAUNCHER_VAR}"`);
     const alias = path.join(scratch, "name", "airs-cli");
+    const scmAlias = path.join(scratch, "name", "scm");
     symlinkSync(launcher, alias);
-    for (const start of [launcher, alias]) {
+    symlinkSync(launcher, scmAlias);
+    for (const start of [launcher, alias, scmAlias]) {
       const out = launch(start, []);
       assert.equal(out.status, 0, out.stderr);
       assert.equal(out.stdout, `airs\n${realpathSync(launcher)}\n`);

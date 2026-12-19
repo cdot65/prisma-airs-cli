@@ -1087,9 +1087,9 @@ pub(crate) fn rust_store_dir(env: &BTreeMap<String, String>, cwd: &Path) -> Opti
 }
 
 /// The program names the doctor's `Executable` check looks for on `PATH` (DESIGN §21.15).
-pub const PROGRAM_NAMES: [&str; 3] = ["airs", "airs-cli", "airs-cli-rs"];
+pub const PROGRAM_NAMES: [&str; 4] = ["airs", "airs-cli", "airs-cli-rs", "scm"];
 
-/// `path` without the entries that hold an `airs`, `airs-cli` or `airs-cli-rs` (any
+/// `path` without the entries that hold an `airs`, `airs-cli`, `airs-cli-rs` or `scm` (any
 /// file type): an installed copy, or an unrelated program of that name, on the
 /// developer's `PATH` would otherwise change the doctor's `Executable` check (DESIGN
 /// §21.15), so the inherited `PATH` never carries one. A test that wants one sets `PATH`

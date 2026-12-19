@@ -118,6 +118,6 @@ pub use server::{
     AsyncReceipt, AsyncRow, AsyncRule, AuthIdentity, BasicEncoding, Collection, Dl, DlpData,
     FixtureServer, GatewayData, GroupDeleteMode, Gw, ModelSecData, Ms, Multipart, PageStyle, Part,
     Planned, REGISTRY_EXPIRY, REGISTRY_TOKEN, RecordedRequest, RedTeamData, Route, Rt, RuntimeData,
-    Rx, Sc, SupplychainData, TOKEN_PREFIX, multipart, paths, sha256_hex,
-    validate_auth_token_preview,
+    Rx, STRATA_PREFIX, STRATA_TOKEN_PATH, Sc, St, StrataData, SupplychainData, TOKEN_PREFIX,
+    multipart, paths, sha256_hex, validate_auth_token_preview,
 };

@@ -738,14 +738,16 @@ exit 1
         )
     };
 
-    // 9.1.0 is older than 9.5.0 -> fails with explicit Version issue + upgrade hint.
+    let expected_min = env!("CARGO_PKG_VERSION");
+
+    // 9.1.0 is older than expected_min -> fails with explicit Version issue + upgrade hint.
     let old = make_stub("airs-9.1.0", "9.1.0");
     let (code, stdout, stderr) = run(&old, &["--output", "json"]);
     assert_eq!(code, 1, "expected exit 1 for 9.1.0; stderr={stderr}");
     let json: serde_json::Value = serde_json::from_str(&stdout).expect("valid JSON");
     assert_eq!(json["ok"], false);
     assert_eq!(json["binary"]["version"], "9.1.0");
-    assert_eq!(json["binary"]["minVersion"], "9.5.0");
+    assert_eq!(json["binary"]["minVersion"], expected_min);
     assert_eq!(json["binary"]["meetsMinVersion"], false);
     let version_issue = json["issues"]
         .as_array()
@@ -755,7 +757,7 @@ exit 1
         .expect("Version fail issue present");
     let detail = version_issue["detail"].as_str().unwrap();
     assert!(
-        detail.contains("9.1.0") && detail.contains("9.5.0"),
+        detail.contains("9.1.0") && detail.contains(expected_min),
         "{detail}"
     );
     let hint = version_issue["hint"].as_str().unwrap();
@@ -770,19 +772,20 @@ exit 1
     let (code, text_out, _) = run(&old, &["--output", "text"]);
     assert_eq!(code, 1);
     assert!(
-        text_out.contains("min: 9.5.0") && text_out.contains("[FAIL] Version:"),
+        text_out.contains(&format!("min: {expected_min}")) && text_out.contains("[FAIL] Version:"),
         "{text_out}"
     );
 
-    // 9.5.0-rc.1 < 9.5.0 per semver.
-    let rc = make_stub("airs-9.5.0-rc.1", "9.5.0-rc.1");
+    // <expected_min>-rc.1 < <expected_min> per semver.
+    let rc_ver = format!("{expected_min}-rc.1");
+    let rc = make_stub(&format!("airs-{rc_ver}"), &rc_ver);
     let (code, stdout, _) = run(&rc, &["--output", "json"]);
     assert_eq!(code, 1);
     let json: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(json["binary"]["meetsMinVersion"], false);
 
-    // 9.5.0 and 9.6.0 pass cleanly.
-    for ver in ["9.5.0", "9.6.0"] {
+    // expected_min and a higher version pass cleanly.
+    for ver in [expected_min, "99.0.0"] {
         let stub = make_stub(&format!("airs-{ver}"), ver);
         let (code, stdout, stderr) = run(&stub, &["--output", "json"]);
         assert_eq!(
@@ -795,11 +798,11 @@ exit 1
     }
 
     // --min-version override is honored.
-    let v95 = make_stub("airs-9.5.0-override", "9.5.0");
-    let (code, stdout, _) = run(&v95, &["--min-version", "9.6.0", "--output", "json"]);
+    let cur = make_stub("airs-cur-override", expected_min);
+    let (code, stdout, _) = run(&cur, &["--min-version", "99.0.0", "--output", "json"]);
     assert_eq!(code, 1);
     let json: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(json["binary"]["minVersion"], "9.6.0");
+    assert_eq!(json["binary"]["minVersion"], "99.0.0");
     assert_eq!(json["binary"]["meetsMinVersion"], false);
 
     let _ = fs::remove_dir_all(&scratch);

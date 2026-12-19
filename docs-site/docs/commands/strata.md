@@ -1,0 +1,213 @@
+---
+title: strata
+sidebar_position: 10
+---
+
+# `airs strata`
+
+`airs strata` (equivalently `scm strata`) manages Palo Alto Networks Strata Cloud Manager
+configuration and operations on top of `scm-sdk` 0.8.0. It reuses the active tenant's management
+OAuth credentials (`mgmtClientId`, `mgmtClientSecret`, `mgmtTsgId`) or an optional stateless
+`strataBearerToken`, and supports full first-class ad-hoc CLI flags alongside optional YAML/JSON
+`backup` and `load`.
+
+## Configuration keys
+
+Optional tenant keys in `~/.config/airs-cli/tenants/<name>.toml` (set via `airs tenant set`):
+
+| Key | Purpose |
+|---|---|
+| `strataEndpoint` | Strata API base URL (default `https://api.strata.paloaltonetworks.com`) |
+| `strataTokenEndpoint` | OAuth2 token URL (defaults to `mgmtTokenEndpoint` or Palo Alto Networks auth) |
+| `strataRegion` | Default `X-PANW-Region` routing header (default `americas`) |
+| `strataDefaultFolder` | Optional default `--folder` fallback when `--folder`/`--snippet`/`--device` is omitted |
+| `strataBearerToken` | Optional stateless bearer token (secret; mutually exclusive with OAuth refresh) |
+
+Run `airs doctor` to check the `Strata API` probe alongside the AIRS probes.
+
+## Container scoping (fail-closed)
+
+Container-scoped resources require exactly one of `--folder <name>`, `--snippet <name>`, or
+`--device <name>` (or `strataDefaultFolder` on the tenant). `applications` and
+`application-filters` accept only `--folder` or `--snippet` and reject `--device` locally with
+exit code `2`. Passing more than one container flag or omitting all of them without
+`strataDefaultFolder` fails locally before reading credentials or sending HTTP requests.
+
+## Command families
+
+### Setup (`airs strata setup`)
+
+Manage tenant-wide setup objects: `devices`, `folders`, `labels`, `snippets` (including folder
+`associate` and `disassociate`), and `variables`.
+
+```sh
+airs strata setup folders list --output json
+airs strata setup folders create --name Texas --parent All --label us-south
+airs strata setup snippets associate dns-snip --folder Texas
+airs strata setup variables create --folder Texas --name '$dns_primary' --type ip-netmask --value 10.1.0.53
+```
+
+### Operations (`airs strata operations`, plus `airs strata commit` and `airs strata jobs`)
+
+Push candidate configurations, watch jobs, download local configuration XML, and run live device
+operational queries (`route-table`, `fib-table`, `dns-proxy`, `interfaces`, `rules`,
+`bgp-policy-export`, `logging-service-status`, `job-status`).
+
+```sh
+airs strata commit --folder Texas --description "Deploy web tier" --wait
+airs strata jobs list --limit 20 --output table
+airs strata jobs wait 1042 --timeout 300
+airs strata operations local-config list --device 001234567890 --output json
+airs strata operations local-config download --device 001234567890 --config-version 12 --output-file running.xml
+airs strata operations device route-table --device 001234567890 --wait --output json
+```
+
+### Objects (`airs strata objects`)
+
+Manage all 19 Strata Cloud Manager object types with full ad-hoc flags, read-modify-write list
+edits (`--add-*`, `--remove-*`, `--clear-*`), structured `k=v,...` specs for nested servers/rules,
+and safe secret channels (`--*-stdin`, `--*-file`) for EDL and HTTP server passwords:
+
+- Core network & tagging: `addresses`, `address-groups`, `services`, `service-groups`, `regions`, `tags`, `schedules`
+- Applications & dynamic lists: `applications`, `application-filters`, `application-groups`, `dynamic-user-groups`, `external-dynamic-lists` (alias `edl`)
+- Profiles, HIP & quarantine: `hip-objects`, `hip-profiles`, `http-profiles`, `syslog-profiles`, `log-forwarding-profiles`, `auto-tag-actions`, `quarantined-devices`
+
+```sh
+airs strata objects addresses create --folder Texas --name web-01 --ip-netmask 10.1.1.10/32 --tag prod,web
+airs strata objects addresses update web-01 --folder Texas --add-tag edge --remove-tag web
+airs strata objects address-groups create --folder Texas --name web-tier --member web-01,web-02
+airs strata objects syslog-profiles create --folder Texas --name soc-syslog --server name=s1,server=10.1.5.20,transport=TCP,port=514,format=BSD,facility=LOG_USER
+printf '%s\n' "$EDL_PASS" | airs strata objects external-dynamic-lists create --folder Texas --name threat-ips --type ip --url https://feeds.example.com/ips.txt --recurring daily --at 03 --auth-username reader --auth-password-stdin
+```
+
+### Additive overrides and bulk YAML/JSON (`backup` / `load`)
+
+Every `create` and `update` command also accepts `--file <path>` (JSON or YAML base payload),
+`--set path=value`, `--set-string path=value`, and `--clear path`. Every collection supports
+`backup` (YAML default, or `--format json`) and `load` with `--dry-run` and fail-closed
+`--on-conflict error` default (`skip` or `update` opt-in).
+
+```sh
+airs strata objects addresses backup --folder Texas --file addresses.yaml
+airs strata objects addresses load --folder Texas --file addresses.yaml --dry-run --on-conflict update
+```
+
+### Security (`airs strata security`)
+
+Manage all 12 Strata Cloud Manager security services — **4 ordered policy rulebases** (`rules`,
+`decryption-rules`, `app-override-rules`, `auth-rules`) with `--position pre|post` (default `pre`)
+and `move` (`--destination top|bottom|before|after`, resolving `<name-or-id>` for both the rule
+and `--destination-rule`), plus **8 security profiles** (`anti-spyware`, `decryption-profiles`,
+`dns-security`, `file-blocking`, `url-access`, `url-categories`, `vulnerability-protection`,
+`wildfire-antivirus`):
+
+```sh
+airs strata security rules create --folder Texas --position pre --name allow-https --from trust --to untrust --source 10.0.0.0/8 --destination any --application ssl --service application-default --action allow --profile-group best-practice
+airs strata security rules move allow-https --folder Texas --position pre --destination before --destination-rule deny-all
+airs strata security decryption-profiles create --folder Texas --name strict-tls --min-version tls1-2 --max-version max
+airs strata security url-categories create --folder Texas --name blocked-domains --type url-list --entry bad.example.com,phish.example.org
+airs strata security url-access update corp-url --folder Texas --add-block command-and-control --remove-block phishing
+```
+
+### Identity (`airs strata identity`)
+
+Manage all 6 Strata Cloud Manager identity and authentication server profiles (`auth-profiles`,
+`kerberos-profiles`, `ldap-profiles`, `radius-profiles`, `saml-profiles`, `tacacs-profiles`).
+Secret-bearing profiles (`ldap-profiles` `bind_password`, `radius-profiles` / `tacacs-profiles`
+server `secret`) support all 4 secret input modes (`--*-stdin`, `--*-file`, `--*-prompt`, or
+plaintext `--*` with stderr warning) and register every secret for `--debug` JSONL and error
+redaction:
+
+```sh
+printf '%s\n' "$LDAP_BIND_PW" | airs strata identity ldap-profiles create --folder Texas --name corp-ldap --ldap-type active-directory --base "dc=corp,dc=local" --bind-dn "cn=svc,dc=corp,dc=local" --bind-password-stdin --server name=dc1,address=10.0.1.10,port=389 --ssl true
+airs strata identity radius-profiles create --folder Texas --name corp-radius --protocol CHAP --server name=rad1,ip_address=10.0.1.20,port=1812 --server-secret-file ./radius.secret
+airs strata identity auth-profiles create --folder Texas --name corp-auth --method ldap --server-profile corp-ldap --allow-list all --failed-attempts 5 --lockout-time 15
+```
+
+### Incidents & Insights (`airs strata incidents`, `airs strata insights`)
+
+Search unified Strata Cloud Manager incidents (`/incidents/v1`) and query Prisma Access Insights
+v3.0 alerts and custom resources (`/insights/v3.0`). Both attach `X-PANW-Region` (default from
+tenant `strataRegion` or `americas`, overridable per command via `--region`) and `prisma-tenant`:
+
+```sh
+airs strata incidents search --region europe --severity Critical,High --status Raised --page-size 25 --output json
+airs strata incidents get inc-9001 --region europe --output json
+airs strata insights alerts list --severity Critical --start-time 7 --max-results 50 --output json
+airs strata insights alerts stats --time-range 30 --group-by severity --output table
+airs strata insights alerts timeline --time-range 7 --interval day --all-statuses --output json
+airs strata insights alerts query --resource prisma_sase_external_alerts_current --property property=alert_id --count 20 --output json
+```
+
+### Deployment (`airs strata deployment`, alias `dep`)
+
+Manage all 6 Prisma Access Deployment services:
+
+- **`remote-networks`** (`remote-network`): container-scoped (`--folder`/`--snippet`/`--device`) via dual-host SASE routing (`/sse/config/v1/remote-networks` against `https://api.sase.paloaltonetworks.com` by default, or `strataEndpoint` when explicitly overridden), with 4-mode BGP/BGP-peer secret channels (`--bgp-secret-*`, `--bgp-peer-secret-*`)
+- **`service-connections`** (`service-connection`): fixed `folder="Service Connections"`, with 4-mode BGP/BGP-peer secret channels
+- **`bandwidth-allocations`** (`bandwidth-allocation`): unscoped; name-addressed `get`/`update` and query-addressed `delete --name <region> --spn-name <spn,...>`
+- **`bgp-routing`** (`bgp`): singleton (`get`, `update`, `reset`)
+- **`internal-dns-servers`** (`internal-dns-server`): unscoped CRUD + YAML/JSON `backup`/`load`
+- **`locations`** (`network-locations`): read-only (`list` with `--continent`/`--region`/`--aggregate-region`, case-insensitive `get <value>`)
+
+```sh
+airs strata deployment locations list --continent "North America" --output table
+printf '%s\n' "$BGP_SECRET" | airs strata deployment remote-networks create --folder "Remote Networks" --name branch-nyc --region us-east-1 --ipsec-tunnel tun-nyc --spn-name us-east-spn --subnets 10.10.0.0/16 --bgp enable=true,peer_as=65001 --bgp-secret-stdin
+airs strata deployment service-connections create --name dc-primary --region us-west-1 --ipsec-tunnel tun-dc1 --subnets 172.16.0.0/16 --source-nat true
+airs strata deployment bandwidth-allocations delete --name us-east-1 --spn-name us-east-spn-1,us-east-spn-2 --force
+airs strata deployment bgp-routing update --routing-preference hot-potato-routing --accept-route-over-sc true
+airs strata deployment internal-dns-servers create --name corp-dns --primary 10.0.0.53 --secondary 10.0.0.54 --domain-name corp.local
+```
+
+### Mobile Agent / GlobalProtect (`airs strata mobile-agent`, aliases `mobile`, `gp`)
+
+Manage all 11 Prisma Access Mobile Agent services (folder-scoped resources automatically target
+`folder="Mobile Users"`):
+
+- **`agent-profiles`** (`agent-profile`): name-addressed CRUD + `backup`/`load`, with 4-mode secret channels for `agent_ui.passcode` (`--passcode-*`) and `agent_ui.uninstall_password` (`--uninstall-password-*`)
+- **`agent-versions`** (`agent-version`): read-only (`list`, case-insensitive `get <version>`)
+- **`auth-settings`** (`authentication-settings`): ID+name CRUD + `move` (`--destination top|bottom|before|after` and `--destination-rule <name-or-id>`)
+- **Forwarding profiles & objects**: `forwarding-profiles`, `forwarding-destinations`, `forwarding-proxies`, `forwarding-source-apps`, `forwarding-user-locations` (ID+name CRUD + RMW list edits + `backup`/`load`)
+- **`global-settings`**: singleton (`get`, `update`)
+- **`infrastructure-settings`**: name-addressed CRUD (`list --name <name>`, `backup --name <name>`)
+- **`tunnel-profiles`**: name-addressed CRUD + RMW split-tunneling + `backup`/`load`
+
+```sh
+airs strata mobile-agent agent-versions list --output table
+airs strata mobile-agent auth-settings create --name corp-sso --authentication-profile okta-auth --os Any
+airs strata mobile-agent auth-settings move corp-sso --destination before --destination-rule fallback-auth
+airs strata mobile-agent global-settings update --agent-version 6.3.0
+airs strata mobile-agent tunnel-profiles create --name corp-tunnel --os Windows,Mac --access-route 10.0.0.0/8 --include-domain name=*.corp.local
+```
+
+### Network (`airs strata network`, alias `net`)
+
+Manage all 30 Strata Cloud Manager Network services (all container-scoped via `--folder`,
+`--snippet`, `--device`, or tenant `strataDefaultFolder`), with full ad-hoc flags, read-modify-write
+updates, YAML/JSON `backup`/`load`, and 4-mode secrets with `--debug` JSONL redaction:
+
+- **VPN, Zones, QoS, DNS & Policy Rules (11):** `ike-crypto-profiles`, `ike-gateways` (4-mode `--pre-shared-key-*`), `ipsec-crypto-profiles`, `ipsec-tunnels`, `zones` (`security-zones`), `zone-protection-profiles`, `qos-profiles`, `qos-rules` (optional `--position` on `list` + `move`), `dns-proxies`, `nat-rules` (`--position pre|post` rulebase), `pbf-rules`
+- **Interfaces (9):** `aggregate-interfaces`, `dhcp-interfaces`, `ethernet-interfaces` (4-mode `--pppoe-password-*`), `interface-management-profiles`, `layer2-subinterfaces`, `layer3-subinterfaces`, `loopback-interfaces`, `tunnel-interfaces`, `vlan-interfaces`
+- **Routing & BGP/OSPF (10):** `logical-routers`, `bgp-address-family-profiles`, `bgp-auth-profiles` (4-mode `--secret-*`), `bgp-filtering-profiles`, `bgp-redistribution-profiles`, `bgp-route-maps`, `bgp-route-map-redistributions`, `ospf-auth-profiles` (4-mode `--password-*` & `--md5-key-*`), `route-access-lists`, `route-prefix-lists`
+
+```sh
+printf '%s\n' "$IKE_PSK" | airs strata network ike-gateways create --folder Texas --name gw-branch --peer-ip 203.0.113.10 --ikev2-crypto-profile ike-aes256 --pre-shared-key-stdin
+airs strata network zones create --folder Texas --name trust --layer3 ethernet1/1
+airs strata network ethernet-interfaces create --folder Texas --name ethernet1/1 --mode layer3 --ip 10.1.1.1/24 --management-profile mgmt-https
+airs strata network logical-routers create --folder Texas --name lr-main --routing-stack advanced --default-vrf-interface ethernet1/1,loopback.1 --bgp enable=true,router_id=10.255.0.1,local_as=65001
+airs strata network qos-rules move voice-priority --folder Texas --position pre --destination top
+airs strata network nat-rules create --folder Texas --position pre --name outbound-nat --from trust --to untrust --source 10.0.0.0/8 --destination any --source-translation-type dynamic-ip-and-port --source-interface ethernet1/1
+```
+
+### Multi-step deployment workflow (`airs workflows strata-deploy`)
+
+Load a directory (`--dir`) and/or explicit resource files (`--file <resource>=<path>`) across 60
+Strata Cloud Manager resource types in deterministic 8-tier dependency order (Objects → Identity →
+Network → Security), with optional candidate push (`--commit`) and job wait (`--wait`).
+`--dry-run` validates every YAML/JSON payload locally against the exact `scm-sdk` schema with zero
+HTTP requests, and partial failures emit structured receipts with actionable `resumeCommands`:
+
+```sh
+airs workflows strata-deploy --dir ./strata-bundle --folder Texas --commit --wait --dry-run --output json
+scm workflows strata-deploy --dir ./strata-bundle --folder Texas --on-conflict update --commit --description "Deploy branch bundle" --wait
+```

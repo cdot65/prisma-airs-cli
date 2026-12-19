@@ -5,6 +5,7 @@
 //! receipts, safe rollback when nothing downstream depends on an earlier step, and
 //! actionable resume commands when a multi-step run stops mid-flight.
 
+pub mod strata_deploy;
 pub mod workspace_bootstrap;
 
 use super::{Invocation, Plan};
@@ -25,18 +26,21 @@ pub const BANNER_SUBTITLE: &str = "Guided multi-step operations";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorkflowPlan {
     WorkspaceBootstrap(Box<workspace_bootstrap::WorkspaceBootstrapPlan>),
+    StrataDeploy(Box<strata_deploy::StrataDeployPlan>),
 }
 
 impl WorkflowPlan {
     pub fn interrupt_context(&self) -> InterruptContext {
         match self {
             Self::WorkspaceBootstrap(plan) => plan.interrupt_context(),
+            Self::StrataDeploy(plan) => plan.interrupt_context(),
         }
     }
 
     pub fn debug_policy(&self) -> DebugPolicy {
         match self {
             Self::WorkspaceBootstrap(plan) => plan.debug_policy(),
+            Self::StrataDeploy(plan) => plan.debug_policy(),
         }
     }
 }
@@ -54,6 +58,12 @@ pub fn plan(group: &WorkflowsGroup, explicit: Option<&str>) -> Result<Plan, CliE
                 Box::new(planned),
             ))))
         }
+        WorkflowsCommand::StrataDeploy(args) => {
+            let planned = strata_deploy::plan(args, format)?;
+            Ok(Plan::Workflow(Box::new(WorkflowPlan::StrataDeploy(
+                Box::new(planned),
+            ))))
+        }
     }
 }
 
@@ -63,6 +73,7 @@ pub async fn dispatch(invocation: &mut Invocation, plan: WorkflowPlan) -> Result
         WorkflowPlan::WorkspaceBootstrap(planned) => {
             workspace_bootstrap::run(invocation, *planned).await
         }
+        WorkflowPlan::StrataDeploy(planned) => strata_deploy::run(invocation, *planned).await,
     }
 }
 
@@ -70,7 +81,10 @@ pub async fn dispatch(invocation: &mut Invocation, plan: WorkflowPlan) -> Result
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StepStatus {
     Planned,
+    Validated,
     Created,
+    Loaded,
+    Committed,
     Reused,
     Bound,
     Assigned,
@@ -84,7 +98,10 @@ impl StepStatus {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Planned => "planned",
+            Self::Validated => "validated",
             Self::Created => "created",
+            Self::Loaded => "loaded",
+            Self::Committed => "committed",
             Self::Reused => "reused",
             Self::Bound => "bound",
             Self::Assigned => "assigned",
@@ -97,9 +114,14 @@ impl StepStatus {
 
     fn bullet(self) -> pretty::Bullet {
         match self {
-            Self::Created | Self::Reused | Self::Bound | Self::Assigned | Self::AlreadyPresent => {
-                pretty::Bullet::Pass
-            }
+            Self::Created
+            | Self::Validated
+            | Self::Loaded
+            | Self::Committed
+            | Self::Reused
+            | Self::Bound
+            | Self::Assigned
+            | Self::AlreadyPresent => pretty::Bullet::Pass,
             Self::Planned => pretty::Bullet::Neutral,
             Self::Skipped => pretty::Bullet::Skip,
             Self::Unknown => pretty::Bullet::Warn,

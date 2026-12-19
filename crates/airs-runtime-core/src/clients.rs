@@ -37,6 +37,12 @@ pub const DEFAULT_RED_TEAM_BROKER_ENDPOINT: &str =
 /// The official Prisma AIRS Workspace Service production base (`scm-sdk 0.7.0`).
 pub const DEFAULT_WORKSPACE_SERVICE_ENDPOINT: &str =
     scm::airs::gateway::DEFAULT_WORKSPACE_SERVICE_ENDPOINT;
+/// The Strata Cloud Manager API production base (`scm-sdk 0.8.0`).
+pub const DEFAULT_STRATA_ENDPOINT: &str = scm::strata::DEFAULT_STRATA_ENDPOINT;
+/// The Strata Cloud Manager OAuth2 token endpoint (`scm-sdk 0.8.0`).
+pub const DEFAULT_STRATA_TOKEN_ENDPOINT: &str = scm::strata::DEFAULT_STRATA_TOKEN_ENDPOINT;
+/// The default `X-PANW-Region` routing header for Strata Incidents & Insights.
+pub const DEFAULT_STRATA_REGION: &str = scm::strata::DEFAULT_STRATA_REGION;
 
 /// The SDK default budget for one request without explicit `RequestOptions`.
 pub const SINGLE_REQUEST_BUDGET: Duration = Duration::from_secs(60);
@@ -1222,6 +1228,297 @@ pub fn gateway_probe(
     Ok((gateway, last_status))
 }
 
+/// The Strata Cloud Manager client (`docs/STRATA_CLI_DESIGN.md` §5.2): either a
+/// caller-supplied `strataBearerToken` (stateless bearer, no token exchange) or OAuth2
+/// reusing `mgmtClientId`/`mgmtClientSecret`/`mgmtTsgId` against `strataTokenEndpoint`
+/// (default `DEFAULT_STRATA_TOKEN_ENDPOINT`).
+pub struct StrataClients {
+    pub provider: Option<Arc<RecordingProvider>>,
+    pub strata: scm::strata::StrataClient,
+    pub prisma_access: scm::prisma_access::PrismaAccessClient,
+    pub last_status: LastStatus,
+}
+
+impl StrataClients {
+    /// Build from the effective config (`require_strata` already checked): admits
+    /// `strataEndpoint` (and `strataTokenEndpoint` when using OAuth2), sets `region`
+    /// (`region_override` > `strataRegion` > `DEFAULT_STRATA_REGION`), and configures
+    /// `max_retries = 5` for replay-safe reads.
+    pub fn build(
+        config: &TenantConfig,
+        region_override: Option<&str>,
+        session: &Session,
+        secrets: &SecretSet,
+        debug: Option<&DebugLog>,
+    ) -> Result<Self, SetupError> {
+        let custom_strata = config.effective_str("strataEndpoint");
+        let base = admit("strataEndpoint", custom_strata, DEFAULT_STRATA_ENDPOINT)?;
+        let sase_base = match custom_strata {
+            Some(_) => base.clone(),
+            None => admit(
+                "strataEndpoint",
+                None,
+                scm::prisma_access::DEFAULT_SASE_ENDPOINT,
+            )?,
+        };
+        let admitted_endpoints = if custom_strata.is_some() {
+            vec![base.clone()]
+        } else {
+            vec![base.clone(), sase_base.clone()]
+        };
+        let region = region_override
+            .or_else(|| config.effective_str("strataRegion"))
+            .unwrap_or(DEFAULT_STRATA_REGION);
+        let last_status = LastStatus::default();
+        let failed =
+            || SetupError::sdk("AISEC_SDK_ERROR:The Strata client could not be configured");
+        let mut limits = Limits::default();
+        limits.max_retries = MANAGEMENT_RETRIES;
+
+        let (provider, client) = if let Some(bearer) = config
+            .effective_str("strataBearerToken")
+            .filter(|v| !js_trim(v).is_empty())
+        {
+            secrets.add(bearer);
+            let secret = Secret::new(bearer.to_owned()).map_err(|_| {
+                SetupError::config(
+                    "strataBearerToken",
+                    "Invalid strataBearerToken: token could not be accepted by the SDK",
+                )
+            })?;
+            let refs: Vec<&Endpoint> = admitted_endpoints.iter().collect();
+            let transport = transport(&refs, &last_status, debug)?;
+            let policy = Arc::new(OriginPolicy::new(admitted_endpoints));
+            let client = Client::builder(base)
+                .transport(transport)
+                .destination_policy(policy)
+                .bearer_token(secret)
+                .session(session.clone())
+                .limits(limits)
+                .build()
+                .map_err(|_| {
+                    SetupError::config(
+                        "strataBearerToken",
+                        "Invalid strataBearerToken: token could not be accepted by the SDK",
+                    )
+                })?;
+            (None, client)
+        } else {
+            let issuer = admit(
+                "strataTokenEndpoint",
+                config.effective_str("strataTokenEndpoint"),
+                DEFAULT_STRATA_TOKEN_ENDPOINT,
+            )?;
+            let OAuthParts {
+                provider,
+                transport,
+                policy,
+            } = oauth_parts(
+                config,
+                &issuer,
+                &admitted_endpoints,
+                session,
+                secrets,
+                debug,
+                &last_status,
+            )?;
+            let client = Client::builder(base)
+                .transport(transport)
+                .destination_policy(policy)
+                .authentication(Authentication::oauth(
+                    provider.clone() as Arc<dyn TokenProvider>,
+                    false,
+                ))
+                .session(session.clone())
+                .limits(limits)
+                .build()
+                .map_err(|_| failed())?;
+            (Some(provider), client)
+        };
+
+        let mut strata = scm::strata::StrataClient::new(client.clone()).map_err(|_| failed())?;
+        let mut prisma_access = scm::prisma_access::PrismaAccessClient::new(client)
+            .and_then(|c| c.with_sase_endpoint(sase_base))
+            .map_err(|_| failed())?;
+        strata = strata.with_region(region).map_err(|_| {
+            SetupError::config(
+                "strataRegion",
+                "Invalid strataRegion: region must be non-empty without control characters",
+            )
+        })?;
+        prisma_access = prisma_access.with_region(region).map_err(|_| {
+            SetupError::config(
+                "strataRegion",
+                "Invalid strataRegion: region must be non-empty without control characters",
+            )
+        })?;
+        if provider.is_none()
+            && let Some(tsg) = config
+                .effective_str("mgmtTsgId")
+                .filter(|v| !js_trim(v).is_empty())
+        {
+            strata = strata.with_tenant_id(tsg).map_err(|_| {
+                SetupError::config(
+                    "mgmtTsgId",
+                    "Invalid mgmtTsgId: the Rust SDK requires 1-32 ASCII digits",
+                )
+            })?;
+            prisma_access = prisma_access.with_tenant_id(tsg).map_err(|_| {
+                SetupError::config(
+                    "mgmtTsgId",
+                    "Invalid mgmtTsgId: the Rust SDK requires 1-32 ASCII digits",
+                )
+            })?;
+        }
+
+        Ok(Self {
+            provider,
+            strata,
+            prisma_access,
+            last_status,
+        })
+    }
+
+    /// Fetch the OAuth token explicitly so token failures are reported as such.
+    /// No-op when authenticating with a stateless `strataBearerToken`.
+    pub async fn authenticate(
+        &self,
+        options: Option<&RequestOptions>,
+        budget: Duration,
+    ) -> Result<(), CliError> {
+        let Some(provider) = &self.provider else {
+            return Ok(());
+        };
+        match provider.get_token(options).await {
+            Ok(_) => Ok(()),
+            Err(failure) => Err(error::from_sdk(
+                &failure,
+                &SdkContext {
+                    plane: Plane::Management,
+                    phase: Phase::Token,
+                    operation: Operation::Read,
+                    timeout: budget,
+                    secrets: &provider.secrets,
+                },
+            )),
+        }
+    }
+}
+
+/// The doctor's `Strata API` probe client (`docs/STRATA_CLI_DESIGN.md` §5.3): single
+/// attempt against `strataEndpoint`. Uses `strataBearerToken` when configured; otherwise
+/// reuses `shared_provider` whenever `strataTokenEndpoint` resolves to the same endpoint
+/// as `mgmtTokenEndpoint`, or creates a Strata OAuth provider for a distinct
+/// `strataTokenEndpoint`. Returns `(client, fresh_provider_needing_auth, last_status)`.
+pub fn strata_probe(
+    config: &TenantConfig,
+    shared_provider: Option<Arc<RecordingProvider>>,
+    session: &Session,
+    secrets: &SecretSet,
+    debug: Option<&DebugLog>,
+) -> Result<
+    (
+        scm::strata::StrataClient,
+        Option<Arc<RecordingProvider>>,
+        LastStatus,
+    ),
+    SetupError,
+> {
+    let base = admit(
+        "strataEndpoint",
+        config.effective_str("strataEndpoint"),
+        DEFAULT_STRATA_ENDPOINT,
+    )?;
+    let last_status = LastStatus::default();
+    let failed = || SetupError::sdk("AISEC_SDK_ERROR:The Strata client could not be configured");
+
+    if let Some(bearer) = config
+        .effective_str("strataBearerToken")
+        .filter(|v| !js_trim(v).is_empty())
+    {
+        secrets.add(bearer);
+        let secret = Secret::new(bearer.to_owned()).map_err(|_| {
+            SetupError::config(
+                "strataBearerToken",
+                "Invalid strataBearerToken: token could not be accepted by the SDK",
+            )
+        })?;
+        let transport = transport(&[&base], &last_status, debug)?;
+        let client = Client::builder(base.clone())
+            .transport(transport)
+            .destination_policy(Arc::new(OriginPolicy::new([base])))
+            .bearer_token(secret)
+            .session(session.clone())
+            .build()
+            .map_err(|_| {
+                SetupError::config(
+                    "strataBearerToken",
+                    "Invalid strataBearerToken: token could not be accepted by the SDK",
+                )
+            })?;
+        let strata = scm::strata::StrataClient::new(client).map_err(|_| failed())?;
+        return Ok((strata, None, last_status));
+    }
+
+    let strata_issuer = admit(
+        "strataTokenEndpoint",
+        config.effective_str("strataTokenEndpoint"),
+        DEFAULT_STRATA_TOKEN_ENDPOINT,
+    )?;
+    let mgmt_issuer = admit(
+        "mgmtTokenEndpoint",
+        config.effective_str("mgmtTokenEndpoint"),
+        DEFAULT_TOKEN_ENDPOINT,
+    )
+    .ok();
+
+    if let Some(provider) = shared_provider
+        && mgmt_issuer
+            .as_ref()
+            .is_some_and(|m| m.url() == strata_issuer.url())
+    {
+        let transport = transport(&[&base], &last_status, debug)?;
+        let client = Client::builder(base.clone())
+            .transport(transport)
+            .destination_policy(Arc::new(OriginPolicy::new([base])))
+            .authentication(Authentication::oauth(
+                provider as Arc<dyn TokenProvider>,
+                false,
+            ))
+            .session(session.clone())
+            .build()
+            .map_err(|_| failed())?;
+        let strata = scm::strata::StrataClient::new(client).map_err(|_| failed())?;
+        return Ok((strata, None, last_status));
+    }
+
+    let OAuthParts {
+        provider,
+        transport,
+        policy,
+    } = oauth_parts(
+        config,
+        &strata_issuer,
+        std::slice::from_ref(&base),
+        session,
+        secrets,
+        debug,
+        &last_status,
+    )?;
+    let client = Client::builder(base)
+        .transport(transport)
+        .destination_policy(policy)
+        .authentication(Authentication::oauth(
+            provider.clone() as Arc<dyn TokenProvider>,
+            false,
+        ))
+        .session(session.clone())
+        .build()
+        .map_err(|_| failed())?;
+    let strata = scm::strata::StrataClient::new(client).map_err(|_| failed())?;
+    Ok((strata, Some(provider), last_status))
+}
+
 /// The gateway runtime client of `gateway inference` (DESIGN §19.14, D240, G48): the
 /// runtime-key plane only (no OAuth, no `x-tsg-id`), on `--endpoint` or the tenant's
 /// `gatewayInferenceEndpoint`, with the tenant's `gatewayInferenceApiKey` sent as
@@ -1992,5 +2289,62 @@ mod tests {
             build_scanner(&endpoint, &session, None).err().unwrap().key,
             Some("airsApiEndpoint")
         );
+    }
+
+    #[test]
+    fn strata_clients_support_oauth_bearer_region_and_reject_bad_endpoints() {
+        let session = Session::new();
+        let secrets = SecretSet::default();
+        let defaults = config(r#"{"mgmtClientId":"c","mgmtClientSecret":"s","mgmtTsgId":"1"}"#);
+        let built = StrataClients::build(&defaults, None, &session, &secrets, None).unwrap();
+        assert!(built.provider.is_some());
+        assert_eq!(
+            built
+                .strata
+                .client()
+                .endpoint()
+                .url()
+                .as_str()
+                .trim_end_matches('/'),
+            DEFAULT_STRATA_ENDPOINT
+        );
+        assert_eq!(built.strata.region(), DEFAULT_STRATA_REGION);
+        assert_eq!(built.strata.tenant_id(), Some("1"));
+        assert!(built.prisma_access.remote_networks().is_ok());
+        assert_eq!(
+            built
+                .prisma_access
+                .sase_client()
+                .unwrap()
+                .endpoint()
+                .url()
+                .as_str()
+                .trim_end_matches('/'),
+            scm::prisma_access::DEFAULT_SASE_ENDPOINT
+        );
+
+        let bearer_cfg = config(
+            r#"{"strataBearerToken":"FAKE-STRATA-TOKEN-999","strataEndpoint":"http://127.0.0.1:1","strataRegion":"europe","mgmtTsgId":"42"}"#,
+        );
+        let built = StrataClients::build(&bearer_cfg, None, &session, &secrets, None).unwrap();
+        assert!(built.provider.is_none());
+        assert_eq!(built.strata.region(), "europe");
+        assert_eq!(built.strata.tenant_id(), Some("42"));
+        assert_eq!(secrets.scrub("tok=FAKE-STRATA-TOKEN-999"), "[withheld]");
+
+        let override_region =
+            StrataClients::build(&bearer_cfg, Some("germany"), &session, &secrets, None).unwrap();
+        assert_eq!(override_region.strata.region(), "germany");
+
+        for key in ["strataEndpoint", "strataTokenEndpoint"] {
+            let bad = config(&format!(
+                r#"{{"mgmtClientId":"c","mgmtClientSecret":"s","mgmtTsgId":"1","{key}":"http://strata.example.test"}}"#
+            ));
+            let error = StrataClients::build(&bad, None, &session, &secrets, None)
+                .err()
+                .unwrap();
+            assert_eq!(error.key, Some(key));
+            assert!(!error.message().contains("example.test"));
+        }
     }
 }

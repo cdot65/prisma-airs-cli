@@ -93,7 +93,7 @@ Each step is printed before it runs. The script stops at the first error.
 | Builds: `cargo build --release --bin airs` for `aarch64-apple-darwin`, `cargo zigbuild --release --bin airs` for both musl targets (only `airs` is built: the compatibility name is a link in the tarball); checks the file type of each `target/<target>/release/airs` and the macOS `--version` | runs | runs |
 | Sign `airs`: `codesign --force --options runtime --timestamp --sign <identity>`, then `codesign --verify --strict` and a check for the Developer ID authority, the secure timestamp, the hardened runtime and `Identifier=airs` | runs | printed only |
 | Notarise: `ditto -c -k --keepParent` of `airs` into a zip, `xcrun notarytool submit --keychain-profile airs-cli-notary --wait`; a non-zero exit or anything but `Accepted` prints the submission id and the notary log (when notarytool returned an id) and stops | runs (skipped by `--skip-notarize`) | printed only |
-| Package (`scripts/package-release.sh`): `target/dist/<version>/airs-cli-<version>-<target>.tar.gz`, each holding exactly `airs` (0755), `airs-cli` and `airs-cli-rs` (relative symlinks to `airs`), `README.md`, `LICENSE` and `NOTICE` (0644), root-owned, and `SHA256SUMS` of the three tarballs. Each tarball is then listed and extracted into `.verify/` to check the entries and their order, the link targets, the modes, the owner and that the files equal their sources; the macOS `./airs --version`, `./airs-cli --version` and `./airs-cli-rs --version` must print the version | runs; then `codesign --verify --strict` on the extracted macOS `airs` (the signature survived packaging) | runs, without the signature check (printed); the directory gets a `DRY-RUN` marker because its macOS binary is unsigned |
+| Package (`scripts/package-release.sh`): `target/dist/<version>/airs-cli-<version>-<target>.tar.gz`, each holding exactly `airs` (0755), `airs-cli`, `airs-cli-rs` and `scm` (relative symlinks to `airs`), `README.md`, `LICENSE` and `NOTICE` (0644), root-owned, and `SHA256SUMS` of the three tarballs. Each tarball is then listed and extracted into `.verify/` to check the entries and their order, the link targets, the modes, the owner and that the files equal their sources; the macOS `./airs --version`, `./airs-cli --version`, `./airs-cli-rs --version` and `./scm --version` must print the version | runs; then `codesign --verify --strict` on the extracted macOS `airs` (the signature survived packaging) | runs, without the signature check (printed); the directory gets a `DRY-RUN` marker because its macOS binary is unsigned |
 | Draft release: create a draft release on Forgejo with the notes (a draft creates no tag and is not public), upload the three tarballs and `SHA256SUMS` (up to three attempts each; an asset already on the draft with the local size counts as uploaded, so a retry never duplicates it), check the asset count | runs | printed only |
 | Tag: `git tag -a v<version>` and `git push origin refs/tags/v<version>` | runs | printed only |
 | Publish: `PATCH` the draft to `draft: false`; the release is named `airs-cli <version>` (so is the tag message), and the last line names the next steps (`cargo publish -p airs-cli`, then `scripts/homebrew-formula.sh <version>`) | runs | printed only |
@@ -134,16 +134,17 @@ Notes:
 
 ```sh
 shasum -a 256 -c SHA256SUMS --ignore-missing
-tar -tvzf airs-cli-<version>-aarch64-apple-darwin.tar.gz   # airs, airs-cli -> airs, airs-cli-rs -> airs, README.md, LICENSE, NOTICE
+tar -tvzf airs-cli-<version>-aarch64-apple-darwin.tar.gz   # airs, airs-cli -> airs, airs-cli-rs -> airs, scm -> airs, README.md, LICENSE, NOTICE
 tar -xzf airs-cli-<version>-aarch64-apple-darwin.tar.gz
 codesign --verify --strict --verbose=2 airs
 codesign -dvv airs 2>&1 | grep -E '^(Identifier|Authority|TeamIdentifier|Timestamp)='
 ./airs --version
 ./airs-cli --version
 ./airs-cli-rs --version
+./scm --version
 ```
 
-All three print the bare version. `Identifier=airs` is the signed file's name.
+All four print the bare version. `Identifier=airs` is the signed file's name.
 
 ## 5. Recovery
 
@@ -270,8 +271,8 @@ unset HOMEBREW_NO_AUTO_UPDATE
   (replacing an earlier render whole). It refuses a pre-release. `--checksum <sha256>`
   or `--metadata-file <saved answer>` render without the network, and `--output <path>`
   or `--output -` write elsewhere; `--help` prints the usage.
-- `brew test` runs the formula's `test do` block: `airs --version` and the `airs-cli`
-  and `airs-cli-rs` links' `--version` print the version, and `airs tenant list --output
+- `brew test` runs the formula's `test do` block: `airs --version` and the `airs-cli`,
+  `airs-cli-rs` and `scm` links' `--version` print the version, and `airs tenant list --output
   json` on an empty store prints `[]` (no request is sent).
 - `brew audit --strict` must report nothing.
 - `HOMEBREW_NO_AUTO_UPDATE=1` keeps `brew install` and `brew upgrade` from updating the
@@ -295,8 +296,8 @@ brew upgrade airs-cli
 ## 7. npm
 
 From 8.0.0, `@cdot65/prisma-airs-cli` on npm is a binary-distribution channel in the
-layout of `@openai/codex` (DESIGN §21.16): the launcher version `<version>` (the `airs` and
-`airs-cli` commands) and one platform version per target, `<version>-darwin-arm64`,
+layout of `@openai/codex` (DESIGN §21.16): the launcher version `<version>` (the `airs`,
+`airs-cli` and `scm` commands) and one platform version per target, `<version>-darwin-arm64`,
 `<version>-linux-x64` and `<version>-linux-arm64`, which the launcher depends on as
 aliased optional dependencies. Each platform version holds exactly the released binary:
 the signed, notarised macOS build and the static musl Linux builds from the Forgejo
@@ -312,7 +313,8 @@ cat target/npm/<version>/SHA256SUMS
 
 It checks the tarballs against `SHA256SUMS`, stages and packs the four packages, checks
 their contents and never publishes. `tests/npm_package.rs` installs packages staged the
-same way from a loopback registry and runs `airs --version` and `airs-cli --version`.
+same way from a loopback registry and runs `airs --version`, `airs-cli --version` and
+`scm --version`.
 
 **Publish**, only when every check, review and CI job is green. The dist-tags today are
 `latest` 7.0.1, `next` 7.3.0 and `forgejo-preview` 7.2.1-forgejo.0. With the npm user
@@ -337,6 +339,6 @@ configuration of §1:
 
 Never unpublish: a published version is immutable; fix a bad release with the next patch
 version. Verify with `npm install -g @cdot65/prisma-airs-cli` on this Mac and in Linux x64
-and arm64 containers (`airs --version` and `airs-cli --version` print `<version>`), and
+and arm64 containers (`airs --version`, `airs-cli --version` and `scm --version` print `<version>`), and
 from an npm 7.x install with `npm i -g @cdot65/prisma-airs-cli@latest` (the `airs-cli`
 command must keep working).

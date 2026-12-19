@@ -18,7 +18,8 @@
   "type": "module",
   "bin": {
     "airs": "bin/airs.js",
-    "airs-cli": "bin/airs.js"
+    "airs-cli": "bin/airs.js",
+    "scm": "bin/airs.js"
   },
   "files": [
     "bin/airs.js",

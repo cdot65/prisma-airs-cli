@@ -5,9 +5,9 @@ sidebar_position: 1
 
 # Prisma AIRS CLI
 
-`airs` is a native command line for Palo Alto Networks Prisma AIRS. It is a single
+`airs` is a native command line for Palo Alto Networks Prisma AIRS and Strata Cloud Manager. It is a single
 self-contained executable, written in Rust on the published
-[`scm-sdk` 0.7.0](https://cdot65.github.io/scm-sdk-rs/) crate, and it replaces the TypeScript
+[`scm-sdk` 0.8.0](https://cdot65.github.io/scm-sdk-rs/) crate, and it replaces the TypeScript
 Prisma AIRS CLI (7.x). From 8.0.0 it is published from this repository on every channel:
 Homebrew, npm, crates.io and prebuilt release tarballs.
 
@@ -26,8 +26,9 @@ It covers:
 | AI Model Security | [`airs model-security`](./commands/model-security.md): security groups, rules, scans, models, labels, supply chain artifact scanning (`artifact-scans`, `artifacts`, `supply-chain-groups`, `artifact-overrides`), the PyPI index and `install` |
 | AI Gateway | [`airs gateway`](./commands/gateway.md): telemetry, inventory, egress allowlists, integration/MCP tags, writes, inference (`chat`, `responses`, `embeddings`, `messages`, `count-tokens`, `decisions`) and the report |
 | Workspaces and scopes | [`airs workspaces` and `airs scopes`](./commands/workspaces.md): Workspace Service (`/airs/workspace/v1`) lifecycle, 3-step IAM scope provisioning, IAM access policies (`scopes assign`, `scopes access-policies`), users, defaults and legacy Gateway plane fallback |
-| Guided workflows | [`airs workflows`](./reference/commands/workflows.md): multi-step operational workflows starting with `airs workflows workspace-bootstrap` (scope → workspace → bind → principal/service-account assignment, with `--dry-run` and structured resume receipts) |
+| Guided workflows | [`airs workflows`](./reference/commands/workflows.md): multi-step operational workflows including `workspace-bootstrap` (scope → workspace → bind → principal/service-account assignment) and `strata-deploy` (dependency-ordered YAML/JSON Strata deploy + `--commit` + `--wait`), both with offline `--dry-run` and structured resume receipts |
 | AI Supply Chain | [`airs supplychain`](./commands/supplychain.md): scans, findings, statistics, rules and the report |
+| Strata Cloud Manager | [`airs strata`](./commands/strata.md): Setup (5), Operations (`commit`, `jobs`, `local-config`, live `device` queries), Objects (19), Security (12, incl. 4 ordered rulebases with `move`), Identity (6, 4-mode secrets), Incidents, Insights alerts, Deployment (6, dual-host SASE routing), Mobile Agent / GlobalProtect (11), and Network (30, VPN/zones/QoS/NAT/interfaces/routing/BGP/OSPF) with full ad-hoc flags plus YAML/JSON `backup` & `load` |
 
 ## Want history, schedules and reports?
 
@@ -36,11 +37,12 @@ keeps it in an encrypted archive and answers questions about it from the CLI or 
 
 ## Names
 
-The command is `airs`. Two more names run the same program and print the same output:
+The command is `airs`. Three more names run the same program and print the same output:
 
 - `airs-cli`, the TypeScript CLI's command name, so scripts written for 7.x keep finding a
   command;
-- `airs-cli-rs`, the name of the Rust CLI before 1.0.
+- `airs-cli-rs`, the name of the Rust CLI before 1.0;
+- `scm`, the Strata Cloud Manager CLI alias.
 
 Help texts, hints and examples always say `airs`. See [Install](./getting-started/install.md)
 for how each channel provides the names.

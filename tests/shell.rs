@@ -1480,6 +1480,11 @@ mod compat {
         Cli::rust(env!("CARGO_BIN_EXE_airs-cli"))
     }
 
+    /// The Strata Cloud Manager CLI alias.
+    fn scm() -> Cli {
+        Cli::rust(env!("CARGO_BIN_EXE_scm"))
+    }
+
     fn run_as(fx: &Fixture, cli: &Cli, args: &[&str]) -> Run {
         let before = fx.sandbox.snapshot();
         let out = run(cli, &fx.sandbox, args, &RunOptions::new());
@@ -1487,7 +1492,7 @@ mod compat {
         out
     }
 
-    /// `airs-cli`, `airs-cli-rs` and `airs` give the same exit code, stdout and stderr
+    /// `airs-cli`, `airs-cli-rs`, `scm` and `airs` give the same exit code, stdout and stderr
     /// for help, version, parse errors (the D91 usage line included), a usage error, an
     /// empty store and doctor without a tenant (D326, D330).
     #[test]
@@ -1507,7 +1512,7 @@ mod compat {
         ];
         for args in cases {
             let main = run_as(&fx, &rust(), args);
-            for name in [compat(), alias()] {
+            for name in [compat(), alias(), scm()] {
                 let other = run_as(&fx, &name, args);
                 assert_eq!(
                     (other.code, other.stdout.as_str(), other.stderr.as_str()),
@@ -1518,7 +1523,7 @@ mod compat {
             for text in [&main.stdout, &main.stderr] {
                 // The doctor's Executable check lists the names it looks for on PATH
                 // (DESIGN §21.15); no other text names the program anything but `airs`.
-                let text = &text.replace("airs, airs-cli or airs-cli-rs", "the names");
+                let text = &text.replace("airs, airs-cli, airs-cli-rs or scm", "the names");
                 assert!(!text.contains("airs-cli-rs"), "{args:?}: {text}");
                 for invocation in ["Usage: airs-cli", "$ airs-cli", "'airs-cli "] {
                     assert!(!text.contains(invocation), "{args:?}: {text}");
@@ -1527,6 +1532,7 @@ mod compat {
         }
         assert_eq!(run_as(&fx, &compat(), &["--version"]).stdout, VERSION_LINE);
         assert_eq!(run_as(&fx, &alias(), &["--version"]).stdout, VERSION_LINE);
+        assert_eq!(run_as(&fx, &scm(), &["--version"]).stdout, VERSION_LINE);
         let usage = run_as(&fx, &compat(), &["tenant", "create", "dev", "extra"]);
         usage.assert_code(2);
         assert!(

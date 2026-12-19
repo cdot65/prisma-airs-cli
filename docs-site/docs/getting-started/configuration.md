@@ -77,6 +77,7 @@ airs tenant delete development                            # asks first; --force 
 | `supplychainDataEndpoint`, `supplychainMgmtEndpoint` | AI Supply Chain APIs |
 | `gatewayDataEndpoint`, `gatewayAdminEndpoint`, `iamEndpoint`, `workspaceServiceEndpoint` | AI Gateway data/admin planes, IAM scopes, and AIRS Workspace Service (`/airs/workspace/v1`) |
 | `gatewayInferenceEndpoint`, `gatewayInferenceApiKey`, `gatewayInferenceModel`, `gatewayEmbeddingModel` | `gateway inference` (the API key is secret) |
+| `strataEndpoint`, `strataTokenEndpoint`, `strataRegion`, `strataDefaultFolder`, `strataBearerToken` | Strata Cloud Manager (`airs strata` / `scm strata`): API/token endpoints, `X-PANW-Region` default (`americas`), optional default `--folder`, and optional stateless bearer token (secret) |
 | `scanConcurrency` | carried over from the TypeScript CLI, 1–20 (default 5); `runtime topics eval` takes `--concurrency` |
 | `defaultOutput` | `pretty`, `table` or `json` |
 

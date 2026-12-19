@@ -476,7 +476,8 @@ mod doctor {
                 "Management credentials",
                 "Scanner API",
                 "Management OAuth",
-                "Gateway API"
+                "Gateway API",
+                "Strata API"
             ]
         );
         assert!(

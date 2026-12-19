@@ -13,6 +13,7 @@ mod redteam;
 mod redteam_writes;
 mod routes;
 mod runtime;
+mod strata;
 mod supplychain;
 
 use std::net::SocketAddr;
@@ -39,6 +40,7 @@ pub use redteam::{RedTeamData, Rt};
 pub use redteam_writes::{REGISTRY_EXPIRY, REGISTRY_TOKEN, validate_auth_token_preview};
 pub use routes::{AsyncReceipt, AsyncRow, AsyncRule, TOKEN_PREFIX};
 pub use runtime::{RuntimeData, Rx};
+pub use strata::{STRATA_PREFIX, STRATA_TOKEN_PATH, St, StrataData};
 pub use supplychain::{Sc, SupplychainData};
 
 use crate::encoding::form_decode;
@@ -378,6 +380,16 @@ impl FixtureServer {
     /// The requests on supplychain route `sc`.
     pub fn sc_requests(&self, sc: Sc) -> Vec<RecordedRequest> {
         self.requests_for(Route::Supplychain(sc))
+    }
+
+    /// Edits the Strata dataset in place.
+    pub fn strata(&self, edit: impl FnOnce(&mut StrataData)) {
+        edit(&mut self.shared.lock().strata);
+    }
+
+    /// The requests on Strata route `st`.
+    pub fn st_requests(&self, st: St) -> Vec<RecordedRequest> {
+        self.requests_for(Route::Strata(st))
     }
 
     /// Release the oldest held request ([`Planned::held`]).

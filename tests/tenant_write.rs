@@ -936,6 +936,11 @@ mod set {
                 "gatewayInferenceApiKey",
                 "gatewayInferenceModel",
                 "gatewayEmbeddingModel",
+                "strataEndpoint",
+                "strataTokenEndpoint",
+                "strataRegion",
+                "strataDefaultFolder",
+                "strataBearerToken",
                 "scanConcurrency",
                 "defaultOutput",
             ]

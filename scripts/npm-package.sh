@@ -17,7 +17,7 @@ NAME="@cdot65/prisma-airs-cli"
 PKG="airs-cli"
 # <npm platform>=<rust target>, in the order the platform versions are published.
 PLATFORMS=(darwin-arm64=aarch64-apple-darwin linux-x64=x86_64-unknown-linux-musl linux-arm64=aarch64-unknown-linux-musl)
-ENTRIES=(airs airs-cli airs-cli-rs README.md LICENSE NOTICE)
+ENTRIES=(airs airs-cli airs-cli-rs scm README.md LICENSE NOTICE)
 
 usage() {
   cat <<'USAGE'

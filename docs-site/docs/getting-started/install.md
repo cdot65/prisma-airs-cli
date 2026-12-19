@@ -11,19 +11,20 @@ below; mixing channels puts two copies on `PATH` and the first one wins (see
 
 | Channel | Platforms | Provides |
 |---|---|---|
-| [Homebrew](#homebrew) | macOS and Linux (built from source) | `airs`, with `airs-cli` and `airs-cli-rs` linked to it |
-| [npm](#npm) | Apple Silicon macOS, Linux x86_64 and arm64 | the `airs` and `airs-cli` launchers |
-| [cargo](#cargo) | anywhere Rust 1.89 or newer builds | `airs`, `airs-cli` and `airs-cli-rs` |
-| [Release tarballs](#release-tarballs) | Apple Silicon macOS, Linux x86_64 and arm64 | `airs`, with `airs-cli` and `airs-cli-rs` links |
+| [Homebrew](#homebrew) | macOS and Linux (built from source) | `airs`, with `airs-cli`, `airs-cli-rs` and `scm` linked to it |
+| [npm](#npm) | Apple Silicon macOS, Linux x86_64 and arm64 | the `airs`, `airs-cli` and `scm` launchers |
+| [cargo](#cargo) | anywhere Rust 1.89 or newer builds | `airs`, `airs-cli`, `airs-cli-rs` and `scm` |
+| [Release tarballs](#release-tarballs) | Apple Silicon macOS, Linux x86_64 and arm64 | `airs`, with `airs-cli`, `airs-cli-rs` and `scm` links |
 
 ## Names
 
-The command is `airs`. `airs-cli` and `airs-cli-rs` run the same program and print the same
+The command is `airs`. `airs-cli`, `airs-cli-rs` and `scm` run the same program and print the same
 output, byte for byte:
 
 - `airs-cli` is the TypeScript CLI's command name, so scripts written for 7.x keep finding a
   command after the upgrade;
-- `airs-cli-rs` is the Rust CLI's name before 1.0.
+- `airs-cli-rs` is the Rust CLI's name before 1.0;
+- `scm` is the Strata Cloud Manager CLI alias.
 
 Help, hints and examples always say `airs`, whatever name started the program. Check the
 version with `airs --version`; it prints the bare version, such as `8.0.0`.
@@ -42,7 +43,7 @@ brew install airs-cli
 brew upgrade airs-cli        # later releases
 ```
 
-It installs `airs` and links `airs-cli` and `airs-cli-rs` to it. The tap carries stable
+It installs `airs` and links `airs-cli`, `airs-cli-rs` and `scm` to it. The tap carries stable
 releases only.
 
 ## npm
@@ -52,7 +53,7 @@ npm install -g @cdot65/prisma-airs-cli
 ```
 
 From 8.0.0 the npm package `@cdot65/prisma-airs-cli` distributes the Rust CLI. It installs
-two launchers, `airs` and `airs-cli`, that start the prebuilt binary for your platform. The
+three launchers, `airs`, `airs-cli` and `scm`, that start the prebuilt binary for your platform. The
 binaries come in optional platform packages (versions of the same package such as
 `8.0.0-darwin-arm64`) that npm picks by `os` and `cpu`; nothing is downloaded or built at
 install time and there is no install script.
@@ -85,7 +86,7 @@ The crate is [`airs-cli`](https://crates.io/crates/airs-cli). It needs Rust 1.89
 cargo install --locked airs-cli
 ```
 
-It installs `airs`, `airs-cli` and `airs-cli-rs`, three copies of the same program built
+It installs `airs`, `airs-cli`, `airs-cli-rs` and `scm`, four copies of the same program built
 from one source, so they cannot drift.
 
 ## Release tarballs
@@ -93,7 +94,7 @@ from one source, so they cannot drift.
 Prebuilt binaries are attached to each
 [Forgejo release](https://git.cdot.io/cdot/prisma-airs-cli/releases) (it needs a login),
 with a `SHA256SUMS` file. Each `airs-cli-<version>-<target>.tar.gz` holds `airs`, the
-relative links `airs-cli -> airs` and `airs-cli-rs -> airs`, `README.md` and `LICENSE`.
+relative links `airs-cli -> airs`, `airs-cli-rs -> airs` and `scm -> airs`, `README.md` and `LICENSE`.
 
 | Target | Notes |
 |---|---|
@@ -108,6 +109,7 @@ mkdir -p ~/.local/bin
 install -m 0755 airs ~/.local/bin/airs
 ln -sf airs ~/.local/bin/airs-cli         # the other names, if you want them
 ln -sf airs ~/.local/bin/airs-cli-rs
+ln -sf airs ~/.local/bin/scm
 ```
 
 `~/.local/bin` must be on `PATH`, ahead of any other `airs`.
@@ -123,7 +125,7 @@ cargo build --release
 The SDK, `scm-sdk`, comes from crates.io, so the first build needs access to the crates.io
 index.
 
-This produces `target/release/airs` (and `airs-cli` and `airs-cli-rs`, copies of the same
+This produces `target/release/airs` (and `airs-cli`, `airs-cli-rs` and `scm`, copies of the same
 program). Install it with `cargo install --locked --path .`.
 
 ## Agent skill
@@ -163,19 +165,19 @@ shell runs whichever comes first:
   TypeScript package from every Node version that has it
   (`npm uninstall -g @cdot65/prisma-airs-cli`, and `pnpm remove -g` if you used pnpm), or
   its `airs-cli` keeps answering. Upgrading through npm replaces it in place.
-- **An unrelated `airs`.** Another program named `airs` earlier on `PATH` wins by `PATH`
-  order.
+- **An unrelated `airs` or `scm`.** Another program named `airs` or `scm` (such as Python
+  `pan-scm-cli`) earlier on `PATH` wins by `PATH` order.
 
 Check what runs:
 
 ```sh
-type -a airs airs-cli airs-cli-rs
+type -a airs airs-cli airs-cli-rs scm
 airs --version
 airs doctor
 ```
 
-`airs doctor` has an `Executable` check that warns when another `airs`, `airs-cli` or
-`airs-cli-rs` earlier on `PATH` resolves to a different file than the program that is
+`airs doctor` has an `Executable` check that warns when another `airs`, `airs-cli`,
+`airs-cli-rs` or `scm` earlier on `PATH` resolves to a different file than the program that is
 running. It is a warning only and never fails the run (see [doctor](../commands/doctor.md)).
 
 ## Next steps

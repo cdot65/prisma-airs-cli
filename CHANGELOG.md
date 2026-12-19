@@ -3,6 +3,26 @@
 Release notes for each version are in [docs/RELEASE-NOTES/](docs/RELEASE-NOTES/). This
 file records the changes to the repository itself.
 
+## 9.6.0 (2026-12-19)
+
+- **Adopt `scm-sdk = "=0.8.0"`, `scm` binary alias, full Strata Cloud Manager & Prisma Access CLI (93/93 services), and `airs workflows strata-deploy`.**
+  Release notes: [9.6.0](docs/RELEASE-NOTES/9.6.0.md).
+  - **Pure `scm` binary alias.** Shipped `scm` alongside `airs`, `airs-cli`, and `airs-cli-rs` across Cargo bins, Homebrew formula symlinks, npm launcher, release tarballs, and `airs doctor`.
+  - **SDK bump & tenant configuration.** Updated all workspace crates to `scm-sdk = "=0.8.0"` (`PAN-AIRS/0.8.0-rust-sdk`) with full Strata + Prisma Access feature flags; added optional tenant keys `strataEndpoint`, `strataTokenEndpoint`, `strataRegion`, `strataDefaultFolder`, and secret `strataBearerToken`, plus the `Strata API` probe in `airs doctor`.
+  - **Strata Cloud Manager & Prisma Access (`airs strata` / `scm strata`, 93/93 services):**
+    - `setup` (5): `devices`, `folders`, `labels`, `snippets` (`associate`/`disassociate`), `variables`.
+    - `operations` (+ top-level `commit` & `jobs` shortcuts): candidate push, job polling (`jobs wait`), local config XML download, and 8 live device operational queries.
+    - `objects` (19): network/tagging, applications/filters/groups, DUG, EDL, HIP, HTTP/syslog/log-forwarding profiles, auto-tag actions, and quarantined devices.
+    - `security` (12): 4 ordered rulebases (`rules`, `decryption-rules`, `app-override-rules`, `auth-rules` with `--position pre|post` and `move`) and 8 security profiles.
+    - `identity` (6): `auth-profiles`, `kerberos-profiles`, `ldap-profiles`, `radius-profiles`, `saml-profiles`, `tacacs-profiles` with 4-mode redacted secrets.
+    - `incidents` & `insights alerts`: regional `X-PANW-Region` + `prisma-tenant` search, stats, timeline, and custom resource queries.
+    - `deployment` (6): `remote-networks` (dual-host SASE routing + 4-mode BGP secrets), `service-connections`, `bandwidth-allocations`, `bgp-routing`, `internal-dns-servers`, `locations`.
+    - `mobile-agent` (aliases `mobile`, `gp`, 11): `agent-profiles` (4-mode passcode/uninstall secrets), `agent-versions`, `auth-settings` (with `move`), 5 forwarding services, `global-settings`, `infrastructure-settings`, `tunnel-profiles`.
+    - `network` (alias `net`, 30): VPN/IKE/IPsec (4-mode PSK), zones & zone protection, QoS profiles/rules (with `move`), DNS proxies, NAT (`--position pre|post`) & PBF rules, all 9 interface types (4-mode PPPoE password), logical routers, and all 9 BGP/OSPF/routing policy services (4-mode BGP/OSPF auth secrets).
+    - Full first-class ad-hoc CLI flags, RMW list edits (`--add-*`/`--remove-*`/`--clear-*`), `--file`/`--set`/`--set-string`/`--clear` overrides, and YAML/JSON `backup`/`load` (`--dry-run`, fail-closed `--on-conflict error|skip|update`).
+  - **Declarative Strata deployment workflow (`airs workflows strata-deploy`).** Loads `--dir` bundles and/or `--file <resource>=<path>` across 60 Strata resource types in strict 8-tier dependency order (Objects → Identity → Network → Security) with offline `--dry-run` `scm-sdk` schema validation (zero HTTP calls), optional `--commit` and `--wait`, structured `pretty|table|json` receipts, and partial-failure `resumeCommands`.
+  - **Agent skill hardening & Strata coverage.** Hardened `skills/prisma-airs-cli` security boundaries, added `min-cli-version: "9.6.0"` enforcement in `airs-preflight.sh`, documented Forgejo `.git` skill URLs, and added `references/strata.md`.
+
 ## 9.5.0 (2026-12-16)
 
 - **Adopt `scm-sdk = "=0.7.0"` (`airs_workspace` UUID binding, `scopes unbind`, and `airs workflows workspace-bootstrap`).**

@@ -44,6 +44,7 @@ const sidebars: SidebarsConfig = {
         'commands/model-security',
         'commands/gateway',
         'commands/workspaces',
+        'commands/strata',
         'commands/supplychain',
         'commands/mcp',
       ],

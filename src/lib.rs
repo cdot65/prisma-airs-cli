@@ -27,6 +27,7 @@ mod runtime;
 mod segment;
 mod signals;
 mod store;
+mod strata;
 mod supplychain;
 mod tenant;
 #[cfg(test)]

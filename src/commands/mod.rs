@@ -58,6 +58,7 @@ pub mod runtime_report;
 pub mod runtime_scan_logs;
 pub mod runtime_write;
 pub mod scan;
+pub mod strata;
 pub mod supplychain;
 pub mod supplychain_report;
 pub mod tenant;
@@ -481,6 +482,8 @@ pub enum Plan {
     Workspace(Box<workspaces::WorkspacePlan>),
     /// A top-level `workflows` guided multi-step workflow.
     Workflow(Box<workflows::WorkflowPlan>),
+    /// A `strata` (Strata Cloud Manager) command (`docs/STRATA_CLI_DESIGN.md`).
+    Strata(Box<strata::StrataPlan>),
     /// A `supplychain` command (§20).
     Supplychain(Box<supplychain::ScPlan>),
     /// The optional runtime MCP client (contract §7).
@@ -525,6 +528,7 @@ impl Plan {
             Self::Gateway(plan) => plan.interrupt_context(),
             Self::Workspace(plan) => plan.interrupt_context(),
             Self::Workflow(plan) => plan.interrupt_context(),
+            Self::Strata(_) => InterruptContext::NoDataWritten,
             Self::Supplychain(plan) => plan.interrupt_context(),
             Self::GroupHelp(_)
             | Self::TenantList(_)
@@ -551,6 +555,7 @@ impl Plan {
             Self::Gateway(plan) => plan.debug_policy(),
             Self::Workspace(plan) => plan.debug_policy(),
             Self::Workflow(plan) => plan.debug_policy(),
+            Self::Strata(_) => DebugPolicy::Log,
             Self::Supplychain(plan) => plan.debug_policy(),
             Self::Doctor(_)
             | Self::Scan(..)
@@ -646,6 +651,7 @@ pub fn plan(cli: &Cli) -> Result<Plan, CliError> {
                 | TopCommand::Workspaces(_)
                 | TopCommand::Workflows(_)
                 | TopCommand::Scopes(_)
+                | TopCommand::Strata(_)
         )
     ) || dlp_group(cli).is_some()
         || matches!(
@@ -1049,6 +1055,12 @@ pub fn plan(cli: &Cli) -> Result<Plan, CliError> {
         TopCommand::ModelSecurity(group) => modelsec::plan(group, explicit)?,
         TopCommand::Gateway(group) => gateway::plan(group, explicit, cli.global.debug)?,
         TopCommand::Scopes(group) => workspaces::plan_scopes(group, explicit)?,
+        TopCommand::Strata(group) => {
+            match strata::plan(group, output::validate_explicit(explicit)?)? {
+                strata::StrataPlan::GroupHelp(path) => Plan::GroupHelp(path),
+                other => Plan::Strata(Box::new(other)),
+            }
+        }
         TopCommand::Supplychain(group) => supplychain::plan(group, explicit, cli.global.debug)?,
         TopCommand::Workflows(group) => workflows::plan(group, explicit)?,
         TopCommand::Workspaces(group) => workspaces::plan(group, explicit)?,
@@ -1164,6 +1176,7 @@ pub async fn dispatch(invocation: &mut Invocation, plan: Plan) -> Result<(), Cli
         Plan::Gateway(plan) => gateway::dispatch(invocation, *plan).await,
         Plan::Workspace(plan) => workspaces::dispatch(invocation, *plan).await,
         Plan::Workflow(plan) => workflows::dispatch(invocation, *plan).await,
+        Plan::Strata(plan) => strata::run(invocation, *plan).await,
         Plan::Supplychain(plan) => supplychain::dispatch(invocation, *plan).await,
     }
 }

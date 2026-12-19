@@ -121,7 +121,7 @@ fn render(helps: &[Help]) -> BTreeMap<String, String> {
         "---\ntitle: Command reference\nsidebar_label: Overview\nsidebar_position: 0\n---\n\n{MARKER}\n\n\
          # Command reference\n\n\
          Every page in this section is the `--help` text of `airs`, generated from its clap \
-         definitions. `airs-cli` and `airs-cli-rs` run the same program and print the same \
+         definitions. `airs-cli`, `airs-cli-rs` and `scm` run the same program and print the same \
          help.\n\n| Command | Summary |\n|---|---|\n"
     );
     for top in &tops {

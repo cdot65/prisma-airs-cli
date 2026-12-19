@@ -1,8 +1,8 @@
 ---
 name: prisma-airs-cli
 description: >
-  Operate Palo Alto Networks Prisma AIRS with the native Rust `airs` CLI (also `airs-cli` /
-  `airs-cli-rs`) and bundled preflight, fail-closed scan gate, debug log, and workspace
+  Operate Palo Alto Networks Prisma AIRS with the native Rust `airs` CLI (also `airs-cli`,
+  `airs-cli-rs`, or `scm`) and bundled preflight, fail-closed scan gate, debug log, and workspace
   diagnostic scripts: manage tenants, workspaces and IAM scopes, runtime prompt scanning,
   workspace-scoped runtime profiles, custom topics, exception patterns, Signal Brief agent
   reviews, Enterprise DLP, AI Gateway control plane/inference, AI Red Team, Model Security
@@ -11,7 +11,7 @@ description: >
   create exception patterns, edit directional profiles or DLP/Gateway/Red Team/Model Security
   resources, or diagnose Prisma AIRS CLI errors or 403s.
 metadata:
-  min-cli-version: "9.5.0"
+  min-cli-version: "9.6.0"
 ---
 
 # Prisma AIRS CLI (`airs`)
@@ -22,7 +22,7 @@ preflight/gating/triage tasks, and run `airs <command> --help` for exact JSON sc
 
 ## Quick start (always preflight first)
 
-Requires `airs >= 9.5.0` (verified automatically by `scripts/airs-preflight.sh`).
+Requires `airs >= 9.6.0` (verified automatically by `scripts/airs-preflight.sh`).
 
 ```bash
 # Recommended: one-shot binary, tenant, doctor, and 3-credential-plane readiness check
@@ -72,7 +72,7 @@ Portable stdlib-only scripts (Linux & macOS; support `--tenant`, `--output json|
 
 | Script | Purpose |
 |--------|---------|
-| [airs-preflight.sh](scripts/airs-preflight.sh) | Checks binary/minimum version (`>= 9.5.0`)/PATH shadowing, `tenant list`, `doctor`, and 3-plane readiness (including `gatewayInferenceApiKey`). |
+| [airs-preflight.sh](scripts/airs-preflight.sh) | Checks binary/minimum version (`>= 9.6.0`)/PATH shadowing, `tenant list`, `doctor`, and 3-plane readiness (including `gatewayInferenceApiKey`). |
 | [airs-scan-gate.sh](scripts/airs-scan-gate.sh) | Fail-closed scan gate (`0`=allow, `3`=block, `1`=fail-closed, `2`=usage/UUID guard; optional `--fail-on-triggered`). |
 | [airs-debug-summary.py](scripts/airs-debug-summary.py) | Parses latest `$XDG_STATE_HOME/airs-cli/debug/debug-api-*.jsonl` (HTTP attempts, `x-request-id`, `validation_failure`/`validation_diagnostic`). |
 | [airs-workspace-diagnose.sh](scripts/airs-workspace-diagnose.sh) | Cross-checks a workspace across Workspace Service, Gateway data/admin planes, and IAM scopes to pinpoint `403` mismatches. |
@@ -83,8 +83,9 @@ Load only the reference matching the task:
 
 | Domain | Commands & topics covered | Reference |
 |--------|---------------------------|-----------|
-| Tenants, Diagnostics, Workspaces & Scopes | `tenant`, `tenant scanners`, `doctor`, `workspaces` (3-step create & planes), `scopes` (`bind`, `unbind`, `assign`, `access-policies`), `workflows` (`workspace-bootstrap`) | [tenants-and-workspaces.md](references/tenants-and-workspaces.md) |
+| Tenants, Diagnostics, Workspaces & Scopes | `tenant`, `tenant scanners`, `doctor`, `workspaces` (3-step create & planes), `scopes` (`bind`, `unbind`, `assign`, `access-policies`), `workflows` (`workspace-bootstrap`, `strata-deploy`) | [tenants-and-workspaces.md](references/tenants-and-workspaces.md) |
 | Runtime Security, DLP & Optional MCP | `runtime scan\|bulk-scan\|resume-poll`, workspace-scoped `profiles`, `topics`, `exception-patterns`, `api-keys`, `customer-apps`, `report`, plus `scan-logs`, `dashboard`, `sessions`, `runtime dlp` (14 families), `mcp` | [runtime-and-dlp.md](references/runtime-and-dlp.md) |
 | AI Gateway | `gateway configs\|guardrails\|providers`, `admin-guardrails`, `integrations`, `mcp`, `egress-allowlist`, `api-keys service\|user`, `deployments`, `organisations`, `plugins`, `telemetry`, `audit-logs`, `report`, `inference` | [gateway.md](references/gateway.md) |
 | Red Team, Model Security & Supply Chain | `redteam` (`--workspace`, scans, targets, adapters, prompt sets), `model-security` (groups, rules, scans, `scsg`, `artifact-scans`, `artifacts`, `artifact-overrides`, `pypi-auth`, `install`), `supplychain` | [redteam-and-modelsec.md](references/redteam-and-modelsec.md) |
+| Strata Cloud Manager | `strata` (`setup`, `operations`, `commit`, `jobs`, `objects` 19, `security` 12 + rulebase `move`, `identity` 6, `incidents`, `insights alerts`, `deployment` 6, `mobile-agent` 11, `network` 30) & `workflows strata-deploy` | [strata.md](references/strata.md) |
 | Playbooks & Triage Workflows | Signal Brief coding-agent review loop, directional profiles, dry-run/cross-tenant backup & restore, Gateway `--dry-run`, error triage & secret hygiene | [workflows.md](references/workflows.md) |

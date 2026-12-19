@@ -131,6 +131,7 @@ try {
     });
   const airs = run("airs", ["--version"]);
   const airsCli = run("airs-cli", ["--version"]);
+  const scm = run("scm", ["--version"]);
   const store = path.join(scratch, "store");
   const doctor = run("airs", ["doctor", "--output", "json"], { AIRS_CLI_CONFIG_DIR: store });
   const help = run("airs-cli", ["--help"]);
@@ -138,6 +139,7 @@ try {
     installed: platformDirs,
     airs: { code: airs.status, stdout: airs.stdout, stderr: airs.stderr },
     airsCli: { code: airsCli.status, stdout: airsCli.stdout, stderr: airsCli.stderr },
+    scm: { code: scm.status, stdout: scm.stdout, stderr: scm.stderr },
     helpUsage: help.stdout.split("\n").find((line) => line.startsWith("Usage: ")) ?? null,
     doctorCode: doctor.status,
     doctorFirst: JSON.parse(doctor.stdout || "[]")[0] ?? null,

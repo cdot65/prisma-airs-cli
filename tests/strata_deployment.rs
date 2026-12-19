@@ -1,0 +1,1022 @@
+//! Loopback end-to-end tests for `airs strata deployment` / `scm strata deployment`
+//! covering all 6 Prisma Access Deployment services (`docs/STRATA_CLI_DESIGN.md` §6):
+//! `remote-networks`, `service-connections`, `bandwidth-allocations`, `bgp-routing`,
+//! `internal-dns-servers`, and `locations`.
+
+use airs_test_harness::{Cli, Run, RunOptions, Sandbox, run};
+use axum::{
+    Json, Router,
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    routing::{get, post},
+};
+use serde_json::{Map, Value, json};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
+
+const TSG: &str = "100";
+const TOKEN: &str = "mock-strata-deployment-token-100";
+
+fn airs() -> Cli {
+    Cli::rust(env!("CARGO_BIN_EXE_airs"))
+}
+
+fn scm_bin() -> Cli {
+    Cli::rust(env!("CARGO_BIN_EXE_scm"))
+}
+
+#[derive(Debug, Clone)]
+struct RecordedBandwidthDelete {
+    name: Option<String>,
+    spn_name_list: Option<String>,
+}
+
+struct Store {
+    collections: BTreeMap<String, Vec<Map<String, Value>>>,
+    bgp_routing: Value,
+    locations: Vec<Value>,
+    bandwidth_deletes: Vec<RecordedBandwidthDelete>,
+    next_id: u32,
+}
+
+impl Default for Store {
+    fn default() -> Self {
+        Self {
+            collections: BTreeMap::new(),
+            bgp_routing: json!({
+                "routing_preference": {"default": {}},
+                "backbone_routing": "no-asymmetric-routing",
+                "accept_route_over_SC": false,
+                "outbound_routes_for_services": ["10.10.0.0/16"],
+                "add_host_route_to_ike_peer": false,
+                "withdraw_static_route": false
+            }),
+            locations: vec![
+                json!({
+                    "value": "us-east-1",
+                    "display": "US East",
+                    "continent": "North America",
+                    "region": "us-east",
+                    "aggregate_region": "us-east-agg",
+                    "latitude": 39.04,
+                    "longitude": -77.49
+                }),
+                json!({
+                    "value": "eu-west-1",
+                    "display": "Europe West",
+                    "continent": "Europe",
+                    "region": "eu-west",
+                    "aggregate_region": "eu-west-agg",
+                    "latitude": 50.11,
+                    "longitude": 8.68
+                }),
+            ],
+            bandwidth_deletes: Vec::new(),
+            next_id: 0,
+        }
+    }
+}
+
+impl Store {
+    fn alloc_uuid(&mut self) -> String {
+        self.next_id += 1;
+        format!("00000000-0000-4000-9300-{:012}", self.next_id)
+    }
+}
+
+type Shared = Arc<Mutex<Store>>;
+
+fn check_auth(headers: &HeaderMap) -> Result<(), StatusCode> {
+    let ok = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v == format!("Bearer {TOKEN}"));
+    if ok {
+        Ok(())
+    } else {
+        Err(StatusCode::UNAUTHORIZED)
+    }
+}
+
+async fn token_handler() -> Json<Value> {
+    Json(json!({"access_token": TOKEN, "token_type": "Bearer", "expires_in": 3600}))
+}
+
+fn filter_collection(items: &[Map<String, Value>], query: &HashMap<String, String>) -> Value {
+    let filtered: Vec<Value> = items
+        .iter()
+        .filter(|item| {
+            for key in ["folder", "snippet", "device", "name"] {
+                if let Some(expected) = query.get(key)
+                    && item.get(key).and_then(Value::as_str) != Some(expected.as_str())
+                {
+                    return false;
+                }
+            }
+            true
+        })
+        .cloned()
+        .map(Value::Object)
+        .collect();
+    let total = filtered.len();
+    json!({"data": filtered, "limit": 200, "offset": 0, "total": total})
+}
+
+async fn list_remote_networks(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<Value>, StatusCode> {
+    check_auth(&headers)?;
+    let store = state.lock().unwrap();
+    let empty = Vec::new();
+    let items = store.collections.get("remote-networks").unwrap_or(&empty);
+    Ok(Json(filter_collection(items, &query)))
+}
+
+async fn create_remote_network(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<(StatusCode, Json<Value>), StatusCode> {
+    check_auth(&headers)?;
+    let mut map = body.as_object().cloned().ok_or(StatusCode::BAD_REQUEST)?;
+    let mut store = state.lock().unwrap();
+    let id = store.alloc_uuid();
+    map.insert("id".into(), Value::String(id));
+    store
+        .collections
+        .entry("remote-networks".into())
+        .or_default()
+        .push(map.clone());
+    Ok((StatusCode::CREATED, Json(Value::Object(map))))
+}
+
+async fn get_remote_network(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, StatusCode> {
+    check_auth(&headers)?;
+    let store = state.lock().unwrap();
+    let items = store
+        .collections
+        .get("remote-networks")
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let found = items
+        .iter()
+        .find(|item| item.get("id").and_then(Value::as_str) == Some(id.as_str()))
+        .ok_or(StatusCode::NOT_FOUND)?;
+    Ok(Json(Value::Object(found.clone())))
+}
+
+async fn update_remote_network(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    check_auth(&headers)?;
+    let mut map = body.as_object().cloned().ok_or(StatusCode::BAD_REQUEST)?;
+    map.insert("id".into(), Value::String(id.clone()));
+    let mut store = state.lock().unwrap();
+    let items = store
+        .collections
+        .get_mut("remote-networks")
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let slot = items
+        .iter_mut()
+        .find(|item| item.get("id").and_then(Value::as_str) == Some(id.as_str()))
+        .ok_or(StatusCode::NOT_FOUND)?;
+    *slot = map.clone();
+    Ok(Json(Value::Object(map)))
+}
+
+async fn delete_remote_network(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<StatusCode, StatusCode> {
+    check_auth(&headers)?;
+    let mut store = state.lock().unwrap();
+    let items = store
+        .collections
+        .get_mut("remote-networks")
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let before = items.len();
+    items.retain(|item| item.get("id").and_then(Value::as_str) != Some(id.as_str()));
+    if items.len() == before {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(StatusCode::OK)
+}
+
+async fn list_deployment_resource(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(resource): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<Value>, StatusCode> {
+    check_auth(&headers)?;
+    let store = state.lock().unwrap();
+    let empty = Vec::new();
+    let items = store.collections.get(&resource).unwrap_or(&empty);
+    Ok(Json(filter_collection(items, &query)))
+}
+
+async fn create_deployment_resource(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(resource): Path<String>,
+    Json(body): Json<Value>,
+) -> Result<(StatusCode, Json<Value>), StatusCode> {
+    check_auth(&headers)?;
+    let mut map = body.as_object().cloned().ok_or(StatusCode::BAD_REQUEST)?;
+    let mut store = state.lock().unwrap();
+    if resource != "bandwidth-allocations" {
+        let id = store.alloc_uuid();
+        map.insert("id".into(), Value::String(id));
+    }
+    if resource == "service-connections" && !map.contains_key("folder") {
+        map.insert("folder".into(), Value::String("Service Connections".into()));
+    }
+    store
+        .collections
+        .entry(resource)
+        .or_default()
+        .push(map.clone());
+    Ok((StatusCode::CREATED, Json(Value::Object(map))))
+}
+
+async fn get_deployment_resource(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path((resource, id)): Path<(String, String)>,
+) -> Result<Json<Value>, StatusCode> {
+    check_auth(&headers)?;
+    let store = state.lock().unwrap();
+    let items = store
+        .collections
+        .get(&resource)
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let found = items
+        .iter()
+        .find(|item| item.get("id").and_then(Value::as_str) == Some(id.as_str()))
+        .ok_or(StatusCode::NOT_FOUND)?;
+    Ok(Json(Value::Object(found.clone())))
+}
+
+async fn update_deployment_resource(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path((resource, id)): Path<(String, String)>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    check_auth(&headers)?;
+    let mut map = body.as_object().cloned().ok_or(StatusCode::BAD_REQUEST)?;
+    map.insert("id".into(), Value::String(id.clone()));
+    if resource == "service-connections" && !map.contains_key("folder") {
+        map.insert("folder".into(), Value::String("Service Connections".into()));
+    }
+    let mut store = state.lock().unwrap();
+    let items = store
+        .collections
+        .get_mut(&resource)
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let slot = items
+        .iter_mut()
+        .find(|item| item.get("id").and_then(Value::as_str) == Some(id.as_str()))
+        .ok_or(StatusCode::NOT_FOUND)?;
+    *slot = map.clone();
+    Ok(Json(Value::Object(map)))
+}
+
+async fn delete_deployment_resource(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path((resource, id)): Path<(String, String)>,
+) -> Result<StatusCode, StatusCode> {
+    check_auth(&headers)?;
+    let mut store = state.lock().unwrap();
+    let items = store
+        .collections
+        .get_mut(&resource)
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let before = items.len();
+    items.retain(|item| item.get("id").and_then(Value::as_str) != Some(id.as_str()));
+    if items.len() == before {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(StatusCode::OK)
+}
+
+async fn update_bandwidth_allocation(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    check_auth(&headers)?;
+    let map = body.as_object().cloned().ok_or(StatusCode::BAD_REQUEST)?;
+    let name = map
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or(StatusCode::BAD_REQUEST)?
+        .to_owned();
+    let mut store = state.lock().unwrap();
+    let items = store
+        .collections
+        .get_mut("bandwidth-allocations")
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let slot = items
+        .iter_mut()
+        .find(|item| item.get("name").and_then(Value::as_str) == Some(name.as_str()))
+        .ok_or(StatusCode::NOT_FOUND)?;
+    *slot = map.clone();
+    Ok(Json(Value::Object(map)))
+}
+
+async fn delete_bandwidth_allocation(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<StatusCode, StatusCode> {
+    check_auth(&headers)?;
+    let name = query.get("name").cloned();
+    let spn_name_list = query.get("spn_name_list").cloned();
+    let mut store = state.lock().unwrap();
+    store.bandwidth_deletes.push(RecordedBandwidthDelete {
+        name: name.clone(),
+        spn_name_list: spn_name_list.clone(),
+    });
+    let Some(target) = name else {
+        return Err(StatusCode::BAD_REQUEST);
+    };
+    let items = store
+        .collections
+        .get_mut("bandwidth-allocations")
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let before = items.len();
+    items.retain(|item| item.get("name").and_then(Value::as_str) != Some(target.as_str()));
+    if items.len() == before {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(StatusCode::OK)
+}
+
+async fn get_bgp_routing(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
+    check_auth(&headers)?;
+    let store = state.lock().unwrap();
+    Ok(Json(store.bgp_routing.clone()))
+}
+
+async fn put_bgp_routing(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    check_auth(&headers)?;
+    let mut store = state.lock().unwrap();
+    let Some(patch) = body.as_object() else {
+        return Err(StatusCode::BAD_REQUEST);
+    };
+    let current = store.bgp_routing.as_object_mut().unwrap();
+    for (k, v) in patch {
+        current.insert(k.clone(), v.clone());
+    }
+    Ok(Json(store.bgp_routing.clone()))
+}
+
+async fn list_locations(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
+    check_auth(&headers)?;
+    let store = state.lock().unwrap();
+    Ok(Json(Value::Array(store.locations.clone())))
+}
+
+struct DeploymentFx {
+    sandbox: Sandbox,
+    state: Shared,
+    _shutdown: tokio::sync::oneshot::Sender<()>,
+}
+
+impl DeploymentFx {
+    fn start() -> Self {
+        let state: Shared = Arc::new(Mutex::new(Store::default()));
+        let app = Router::new()
+            .route("/oauth2/access_token", post(token_handler))
+            .route(
+                "/sse/config/v1/remote-networks",
+                get(list_remote_networks).post(create_remote_network),
+            )
+            .route(
+                "/sse/config/v1/remote-networks/{id}",
+                get(get_remote_network)
+                    .put(update_remote_network)
+                    .delete(delete_remote_network),
+            )
+            .route(
+                "/config/deployment/v1/bandwidth-allocations",
+                get(
+                    |s: State<Shared>, h: HeaderMap, q: Query<HashMap<String, String>>| async move {
+                        list_deployment_resource(s, h, Path("bandwidth-allocations".to_owned()), q)
+                            .await
+                    },
+                )
+                .post(
+                    |s: State<Shared>, h: HeaderMap, b: Json<Value>| async move {
+                        create_deployment_resource(
+                            s,
+                            h,
+                            Path("bandwidth-allocations".to_owned()),
+                            b,
+                        )
+                        .await
+                    },
+                )
+                .put(update_bandwidth_allocation)
+                .delete(delete_bandwidth_allocation),
+            )
+            .route(
+                "/config/deployment/v1/bgp-routing",
+                get(get_bgp_routing).put(put_bgp_routing),
+            )
+            .route("/config/deployment/v1/locations", get(list_locations))
+            .route(
+                "/config/deployment/v1/{resource}",
+                get(list_deployment_resource).post(create_deployment_resource),
+            )
+            .route(
+                "/config/deployment/v1/{resource}/{id}",
+                get(get_deployment_resource)
+                    .put(update_deployment_resource)
+                    .delete(delete_deployment_resource),
+            )
+            .with_state(state.clone());
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+                let _ = axum::serve(listener, app)
+                    .with_graceful_shutdown(async {
+                        let _ = rx.await;
+                    })
+                    .await;
+            });
+        });
+
+        let base = format!("http://{addr}");
+        let sandbox = Sandbox::new();
+        let mut tenant = format!(
+            "mgmtClientId = \"cid-{TSG}\"\n\
+             mgmtClientSecret = \"FAKE-SECRET-{TSG}\"\n\
+             mgmtTsgId = \"{TSG}\"\n\
+             strataDefaultFolder = \"Remote Networks\"\n"
+        );
+        for key in airs_test_harness::store::RUST_ENDPOINT_KEYS {
+            let value = match key {
+                "strataEndpoint" => base.clone(),
+                "strataTokenEndpoint" | "mgmtTokenEndpoint" => {
+                    format!("{base}/oauth2/access_token")
+                }
+                _ => format!("{base}/unused/{key}"),
+            };
+            tenant.push_str(&format!("{key} = \"{value}\"\n"));
+        }
+        let index = airs_test_harness::store::index_toml(&[("prod", TSG)], Some("prod"));
+        sandbox.write_store_raw(index.as_bytes(), 0o600);
+        sandbox.write_tenant_file_raw("prod", tenant.as_bytes(), 0o600);
+        sandbox.add_secret("strata client secret", &format!("FAKE-SECRET-{TSG}"));
+        sandbox.add_secret("strata bearer token", TOKEN);
+
+        Self {
+            sandbox,
+            state,
+            _shutdown: tx,
+        }
+    }
+
+    fn run(&self, args: &[&str]) -> Run {
+        let state_home = airs_test_harness::debug_log::xdg_state_home(&self.sandbox);
+        run(
+            &airs(),
+            &self.sandbox,
+            args,
+            &RunOptions::new().env("XDG_STATE_HOME", state_home.to_string_lossy().as_ref()),
+        )
+    }
+
+    fn run_with_stdin(&self, args: &[&str], stdin: &str) -> Run {
+        let state_home = airs_test_harness::debug_log::xdg_state_home(&self.sandbox);
+        run(
+            &airs(),
+            &self.sandbox,
+            args,
+            &RunOptions::new()
+                .env("XDG_STATE_HOME", state_home.to_string_lossy().as_ref())
+                .stdin(stdin),
+        )
+    }
+
+    fn run_write(&self, args: &[&str]) -> Run {
+        let state_home = airs_test_harness::debug_log::xdg_state_home(&self.sandbox);
+        run(
+            &airs(),
+            &self.sandbox,
+            args,
+            &RunOptions::new()
+                .env("XDG_STATE_HOME", state_home.to_string_lossy().as_ref())
+                .allow_writes_under("cwd"),
+        )
+    }
+
+    fn run_scm(&self, args: &[&str]) -> Run {
+        let state_home = airs_test_harness::debug_log::xdg_state_home(&self.sandbox);
+        run(
+            &scm_bin(),
+            &self.sandbox,
+            args,
+            &RunOptions::new().env("XDG_STATE_HOME", state_home.to_string_lossy().as_ref()),
+        )
+    }
+}
+
+fn extract_debug_log(stderr: &str) -> String {
+    let line = stderr
+        .lines()
+        .find(|l| l.contains("Debug: API log"))
+        .expect("expected --debug log path on stderr");
+    let path = line
+        .split('→')
+        .nth(1)
+        .expect("expected arrow separator in debug log line")
+        .trim();
+    std::fs::read_to_string(path).expect("debug log file should be readable")
+}
+
+#[test]
+fn remote_networks_crud_rmw_bgp_secret_redaction_and_backup_load() {
+    let fx = DeploymentFx::start();
+    let bgp_secret = "FAKE-RN-BGP-SECRET-9941";
+
+    let created = fx.run_with_stdin(
+        &[
+            "strata",
+            "deployment",
+            "remote-networks",
+            "create",
+            "--name",
+            "branch-nyc",
+            "--region",
+            "us-east-1",
+            "--ipsec-tunnel",
+            "tun-nyc",
+            "--spn-name",
+            "us-east-spn",
+            "--subnets",
+            "10.10.0.0/16,10.11.0.0/16",
+            "--bgp",
+            "enable=true,peer_as=65001",
+            "--bgp-secret-stdin",
+            "--debug",
+            "--output",
+            "json",
+        ],
+        &format!("{bgp_secret}\n"),
+    );
+    assert_eq!(created.code, 0, "stderr: {}", created.stderr);
+    let body: Value = serde_json::from_str(&created.stdout).unwrap();
+    assert_eq!(body["name"], "branch-nyc");
+    assert_eq!(body["folder"], "Remote Networks");
+    assert_eq!(body["region"], "us-east-1");
+    assert_eq!(body["protocol"]["bgp"]["peer_as"], "65001");
+    assert_eq!(body["protocol"]["bgp"]["secret"], bgp_secret);
+    assert!(
+        !extract_debug_log(&created.stderr).contains(bgp_secret),
+        "BGP secret must never appear in --debug JSONL logs"
+    );
+
+    // RMW update adding and removing subnets, plus `scm` alias get.
+    let updated = fx.run(&[
+        "strata",
+        "dep",
+        "remote-network",
+        "update",
+        "branch-nyc",
+        "--add-subnet",
+        "10.12.0.0/16",
+        "--remove-subnet",
+        "10.11.0.0/16",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(updated.code, 0, "stderr: {}", updated.stderr);
+    let updated_json: Value = serde_json::from_str(&updated.stdout).unwrap();
+    assert_eq!(
+        updated_json["subnets"],
+        json!(["10.10.0.0/16", "10.12.0.0/16"])
+    );
+
+    let via_scm = fx.run_scm(&[
+        "strata",
+        "deployment",
+        "remote-networks",
+        "get",
+        "branch-nyc",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(via_scm.code, 0, "stderr: {}", via_scm.stderr);
+    let got: Value = serde_json::from_str(&via_scm.stdout).unwrap();
+    assert_eq!(got["spn_name"], "us-east-spn");
+
+    // YAML backup -> delete -> declarative YAML load.
+    let backup_path = fx.sandbox.cwd().join("rn-backup.yaml");
+    let backup = fx.run_write(&[
+        "strata",
+        "deployment",
+        "remote-networks",
+        "backup",
+        "--file",
+        backup_path.to_str().unwrap(),
+    ]);
+    assert_eq!(backup.code, 0, "stderr: {}", backup.stderr);
+    assert!(backup_path.exists());
+
+    let del = fx.run(&[
+        "strata",
+        "deployment",
+        "remote-networks",
+        "delete",
+        "branch-nyc",
+        "--force",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(del.code, 0, "stderr: {}", del.stderr);
+
+    let loaded = fx.run(&[
+        "strata",
+        "deployment",
+        "remote-networks",
+        "load",
+        "--file",
+        backup_path.to_str().unwrap(),
+        "--output",
+        "json",
+    ]);
+    assert_eq!(loaded.code, 0, "stderr: {}", loaded.stderr);
+    let report: Value = serde_json::from_str(&loaded.stdout).unwrap();
+    assert_eq!(report["created"], 1);
+}
+
+#[test]
+fn service_connections_fixed_folder_secret_file_redaction_and_rmw() {
+    let fx = DeploymentFx::start();
+    let peer_secret = "FAKE-SC-PEER-SECRET-8821";
+    let secret_file = fx.sandbox.cwd().join("sc-peer-secret.txt");
+    std::fs::write(&secret_file, format!("{peer_secret}\n")).unwrap();
+
+    let created = fx.run(&[
+        "strata",
+        "deployment",
+        "service-connections",
+        "create",
+        "--name",
+        "dc-primary",
+        "--region",
+        "us-west-1",
+        "--ipsec-tunnel",
+        "tun-dc1",
+        "--backup-sc",
+        "dc-secondary",
+        "--subnets",
+        "172.16.0.0/16",
+        "--source-nat",
+        "true",
+        "--bgp-peer-secret-file",
+        secret_file.to_str().unwrap(),
+        "--debug",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(created.code, 0, "stderr: {}", created.stderr);
+    let body: Value = serde_json::from_str(&created.stdout).unwrap();
+    assert_eq!(body["folder"], "Service Connections");
+    assert_eq!(body["backup_SC"], "dc-secondary");
+    assert_eq!(body["source_nat"], true);
+    assert_eq!(body["bgp_peer"]["secret"], peer_secret);
+    assert!(
+        !extract_debug_log(&created.stderr).contains(peer_secret),
+        "Service Connection BGP peer secret must never appear in --debug JSONL logs"
+    );
+
+    let updated = fx.run(&[
+        "strata",
+        "deployment",
+        "service-connections",
+        "update",
+        "dc-primary",
+        "--add-subnet",
+        "172.17.0.0/16",
+        "--no-export-community",
+        "Enabled-In",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(updated.code, 0, "stderr: {}", updated.stderr);
+    let upd: Value = serde_json::from_str(&updated.stdout).unwrap();
+    assert_eq!(upd["subnets"], json!(["172.16.0.0/16", "172.17.0.0/16"]));
+    assert_eq!(upd["no_export_community"], "Enabled-In");
+
+    let deleted = fx.run(&[
+        "strata",
+        "deployment",
+        "service-connections",
+        "delete",
+        "dc-primary",
+        "--force",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(deleted.code, 0, "stderr: {}", deleted.stderr);
+}
+
+#[test]
+fn bandwidth_allocations_crud_and_query_addressed_delete() {
+    let fx = DeploymentFx::start();
+
+    let created = fx.run(&[
+        "strata",
+        "deployment",
+        "bandwidth-allocations",
+        "create",
+        "--name",
+        "us-east-1",
+        "--allocated-bandwidth",
+        "500",
+        "--spn-name",
+        "us-east-spn-1,us-east-spn-2",
+        "--qos-enabled",
+        "true",
+        "--qos-guaranteed-ratio",
+        "25.5",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(created.code, 0, "stderr: {}", created.stderr);
+    let body: Value = serde_json::from_str(&created.stdout).unwrap();
+    assert_eq!(body["name"], "us-east-1");
+    assert_eq!(body["allocated_bandwidth"], 500.0);
+    assert_eq!(body["qos"]["enabled"], true);
+
+    let fetched = fx.run(&[
+        "strata",
+        "deployment",
+        "bandwidth-allocations",
+        "get",
+        "us-east-1",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(fetched.code, 0, "stderr: {}", fetched.stderr);
+    let got: Value = serde_json::from_str(&fetched.stdout).unwrap();
+    assert_eq!(
+        got["spn_name_list"],
+        json!(["us-east-spn-1", "us-east-spn-2"])
+    );
+
+    let updated = fx.run(&[
+        "strata",
+        "deployment",
+        "bandwidth-allocations",
+        "update",
+        "us-east-1",
+        "--allocated-bandwidth",
+        "1000",
+        "--add-spn-name",
+        "us-east-spn-3",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(updated.code, 0, "stderr: {}", updated.stderr);
+    let upd: Value = serde_json::from_str(&updated.stdout).unwrap();
+    assert_eq!(upd["allocated_bandwidth"], 1000.0);
+    assert_eq!(
+        upd["spn_name_list"],
+        json!(["us-east-spn-1", "us-east-spn-2", "us-east-spn-3"])
+    );
+
+    // Query-addressed delete: DELETE ?name=us-east-1&spn_name_list=us-east-spn-1,us-east-spn-2
+    let deleted = fx.run(&[
+        "strata",
+        "deployment",
+        "bandwidth-allocations",
+        "delete",
+        "--name",
+        "us-east-1",
+        "--spn-name",
+        "us-east-spn-1,us-east-spn-2",
+        "--force",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(deleted.code, 0, "stderr: {}", deleted.stderr);
+    let deletes = fx.state.lock().unwrap().bandwidth_deletes.clone();
+    assert_eq!(deletes.len(), 1);
+    assert_eq!(deletes[0].name.as_deref(), Some("us-east-1"));
+    assert_eq!(
+        deletes[0].spn_name_list.as_deref(),
+        Some("us-east-spn-1,us-east-spn-2")
+    );
+}
+
+#[test]
+fn bgp_routing_singleton_get_update_and_reset() {
+    let fx = DeploymentFx::start();
+
+    let initial = fx.run(&[
+        "strata",
+        "deployment",
+        "bgp-routing",
+        "get",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(initial.code, 0, "stderr: {}", initial.stderr);
+    let init_json: Value = serde_json::from_str(&initial.stdout).unwrap();
+    assert_eq!(init_json["backbone_routing"], "no-asymmetric-routing");
+
+    let updated = fx.run(&[
+        "strata",
+        "deployment",
+        "bgp",
+        "update",
+        "--routing-preference",
+        "hot-potato-routing",
+        "--backbone-routing",
+        "asymmetric-routing-with-load-share",
+        "--accept-route-over-sc",
+        "true",
+        "--add-outbound-route",
+        "10.20.0.0/16",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(updated.code, 0, "stderr: {}", updated.stderr);
+    let upd: Value = serde_json::from_str(&updated.stdout).unwrap();
+    assert_eq!(upd["routing_preference"], json!({"hot_potato_routing": {}}));
+    assert_eq!(upd["accept_route_over_SC"], true);
+    assert_eq!(
+        upd["outbound_routes_for_services"],
+        json!(["10.10.0.0/16", "10.20.0.0/16"])
+    );
+
+    let reset = fx.run(&[
+        "strata",
+        "deployment",
+        "bgp-routing",
+        "reset",
+        "--force",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(reset.code, 0, "stderr: {}", reset.stderr);
+    let after_reset = fx.run(&[
+        "strata",
+        "deployment",
+        "bgp-routing",
+        "get",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(after_reset.code, 0, "stderr: {}", after_reset.stderr);
+    let reset_json: Value = serde_json::from_str(&after_reset.stdout).unwrap();
+    assert_eq!(reset_json["routing_preference"], json!({"default": {}}));
+    assert_eq!(reset_json["accept_route_over_SC"], false);
+}
+
+#[test]
+fn internal_dns_servers_crud_and_locations_read_only() {
+    let fx = DeploymentFx::start();
+
+    let created = fx.run(&[
+        "strata",
+        "deployment",
+        "internal-dns-servers",
+        "create",
+        "--name",
+        "corp-dns",
+        "--primary",
+        "10.0.0.53",
+        "--secondary",
+        "10.0.0.54",
+        "--domain-name",
+        "corp.local,internal.example",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(created.code, 0, "stderr: {}", created.stderr);
+    let body: Value = serde_json::from_str(&created.stdout).unwrap();
+    assert_eq!(body["name"], "corp-dns");
+    assert_eq!(body["primary"], "10.0.0.53");
+
+    let updated = fx.run(&[
+        "strata",
+        "deployment",
+        "internal-dns-servers",
+        "update",
+        "corp-dns",
+        "--add-domain-name",
+        "lab.local",
+        "--remove-domain-name",
+        "internal.example",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(updated.code, 0, "stderr: {}", updated.stderr);
+    let upd: Value = serde_json::from_str(&updated.stdout).unwrap();
+    assert_eq!(upd["domain_name"], json!(["corp.local", "lab.local"]));
+
+    let listed = fx.run(&[
+        "strata",
+        "deployment",
+        "locations",
+        "list",
+        "--continent",
+        "North America",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(listed.code, 0, "stderr: {}", listed.stderr);
+    let locs: Value = serde_json::from_str(&listed.stdout).unwrap();
+    assert_eq!(locs.as_array().unwrap().len(), 1);
+    assert_eq!(locs[0]["value"], "us-east-1");
+
+    let got = fx.run(&[
+        "strata",
+        "deployment",
+        "network-locations",
+        "get",
+        "EU-WEST-1",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(got.code, 0, "stderr: {}", got.stderr);
+    let loc: Value = serde_json::from_str(&got.stdout).unwrap();
+    assert_eq!(loc["display"], "Europe West");
+}
+
+#[test]
+fn deployment_local_usage_validation_exits_2() {
+    let fx = DeploymentFx::start();
+
+    let bad_bgp = fx.run(&[
+        "strata",
+        "deployment",
+        "bgp-routing",
+        "update",
+        "--routing-preference",
+        "invalid-mode",
+    ]);
+    assert_eq!(bad_bgp.code, 2, "stderr: {}", bad_bgp.stderr);
+
+    let bad_bw = fx.run(&[
+        "strata",
+        "deployment",
+        "bandwidth-allocations",
+        "create",
+        "--name",
+        "us-east-1",
+        "--allocated-bandwidth",
+        "-5",
+    ]);
+    assert_eq!(bad_bw.code, 2, "stderr: {}", bad_bw.stderr);
+
+    let bad_rn = fx.run(&[
+        "strata",
+        "deployment",
+        "remote-networks",
+        "create",
+        "--name",
+        "branch-nyc",
+        "--region",
+        "us-east-1",
+        "--bgp-secret",
+        "a",
+        "--bgp-secret-stdin",
+    ]);
+    assert_eq!(bad_rn.code, 2, "stderr: {}", bad_rn.stderr);
+}

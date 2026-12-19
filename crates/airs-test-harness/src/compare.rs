@@ -266,6 +266,7 @@ pub const PROGRAM_NEXT: &[&str] = &[
     // groups: Rust-only top-level commands, included in the root's command words.
     "mcp",
     "scopes",
+    "strata",
     "workflows",
     "workspaces",
     "help",

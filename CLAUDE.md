@@ -85,6 +85,14 @@ airs model-security artifact-overrides list --output json
 # Experimental AI Supply Chain telemetry & optional MCP client
 airs supplychain scans list --output json
 airs mcp status --output json
+
+# Strata Cloud Manager (`airs strata` / `scm strata`) & declarative deploy workflow
+scm strata setup folders list --output json
+scm strata objects addresses list --folder Texas --output json
+scm strata security rules list --folder Texas --position pre --output json
+scm strata network zones list --folder Texas --output json
+scm strata commit --folder Texas --description "Deploy changes" --wait --output json
+scm workflows strata-deploy --dir ./strata-bundle --folder Texas --commit --wait --dry-run --output json
 ```
 
 For exact flags on any subcommand, run `airs <group> <subcommand> --help`.

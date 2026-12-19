@@ -8,10 +8,11 @@
 # that can fail on a missing token scope happens before the tag is public.
 #
 # The executable is airs; each tarball, airs-cli-<version>-<target>.tar.gz, also holds
-# the names airs-cli (from 8.0) and airs-cli-rs (the 1.x compatibility name) as relative
-# symlinks to it (DESIGN §21.7, scripts/package-release.sh). The crates.io publish, the
-# Homebrew formula and the npm packages follow by hand (docs/RELEASING.md §2, §6 and
-# §7); this script does none of them.
+# the names airs-cli (from 8.0), airs-cli-rs (the 1.x compatibility name) and scm (the
+# Strata Cloud Manager CLI alias) as relative symlinks to it (DESIGN §21.7,
+# scripts/package-release.sh). The crates.io publish, the Homebrew formula and the npm
+# packages follow by hand (docs/RELEASING.md §2, §6 and §7); this script does none of
+# them.
 #
 # -E: the ERR trap also fires inside functions (run, act, check helpers) and
 # subshells, so every failure names the step it stopped in.
@@ -29,6 +30,7 @@ NOTARY_PROFILE="${AIRS_NOTARY_PROFILE:-airs-cli-notary}"
 BIN="airs"
 ALIAS_BIN="airs-cli"
 COMPAT_BIN="airs-cli-rs"
+SCM_BIN="scm"
 MAC_TARGET="aarch64-apple-darwin"
 LINUX_TARGETS=(x86_64-unknown-linux-musl aarch64-unknown-linux-musl)
 
@@ -259,7 +261,7 @@ for target in "$MAC_TARGET" "${LINUX_TARGETS[@]}"; do
   grep -qx "$target" <<<"$installed_targets" || die "rust target $target is missing (rustup target add $target)"
 done
 tar --version 2>/dev/null | head -1 | grep -q '^bsdtar ' \
-  || die "tar is not bsdtar (the packaging needs --no-mac-metadata and stores the $ALIAS_BIN and $COMPAT_BIN links)"
+  || die "tar is not bsdtar (the packaging needs --no-mac-metadata and stores the $ALIAS_BIN, $COMPAT_BIN and $SCM_BIN links)"
 echo "    $(cargo --version)"
 echo "    zig $(zig version), $(cargo-zigbuild --version)"
 
@@ -371,10 +373,10 @@ fi
 step "Package into $DIST"
 run rm -rf "$DIST"
 run mkdir -p "$DIST"
-# scripts/package-release.sh stages airs, the airs-cli and airs-cli-rs links, README.md,
-# LICENSE and NOTICE per target, writes the tarballs and SHA256SUMS, then lists and
-# extracts each tarball to check its entries, links, modes and owner, and runs the three
-# names' --version on macOS.
+# scripts/package-release.sh stages airs, the airs-cli, airs-cli-rs and scm links,
+# README.md, LICENSE and NOTICE per target, writes the tarballs and SHA256SUMS, then
+# lists and extracts each tarball to check its entries, links, modes and owner, and runs
+# the four names' --version on macOS.
 package_args=(--run-check "$MAC_TARGET")
 if [ "$dry_run" -eq 0 ]; then
   # The signature must survive packaging: codesign --verify on the extracted airs.

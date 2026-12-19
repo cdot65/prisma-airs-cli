@@ -8,7 +8,7 @@ sidebar_position: 0
 
 # Command reference
 
-Every page in this section is the `--help` text of `airs`, generated from its clap definitions. `airs-cli` and `airs-cli-rs` run the same program and print the same help.
+Every page in this section is the `--help` text of `airs`, generated from its clap definitions. `airs-cli`, `airs-cli-rs` and `scm` run the same program and print the same help.
 
 | Command | Summary |
 |---|---|
@@ -20,6 +20,7 @@ Every page in this section is the `--help` text of `airs`, generated from its cl
 | [`airs runtime`](./runtime.md) | Runtime prompt scanning against AIRS profiles |
 | [`airs redteam`](./redteam.md) | AI Red Team scan operations |
 | [`airs scopes`](./scopes.md) | Manage SCM IAM scopes and access policies (/iam/v1) |
+| [`airs strata`](./strata.md) | Manage Palo Alto Networks Strata Cloud Manager (NGFW & Prisma Access) |
 | [`airs supplychain`](./supplychain.md) | AI Supply Chain agent and skill scan telemetry (experimental, OAuth) |
 | [`airs workflows`](./workflows.md) | Run guided multi-step operational workflows across Prisma AIRS resources |
 | [`airs workspaces`](./workspaces.md) | Manage Prisma AIRS workspaces (Workspace Service primary, Gateway planes via --plane) |
@@ -40,6 +41,7 @@ Commands:
   runtime         Runtime prompt scanning against AIRS profiles
   redteam         AI Red Team scan operations
   scopes          Manage SCM IAM scopes and access policies (/iam/v1) [aliases: scope]
+  strata          Manage Palo Alto Networks Strata Cloud Manager (NGFW & Prisma Access)
   supplychain     AI Supply Chain agent and skill scan telemetry (experimental, OAuth)
   workflows       Run guided multi-step operational workflows across Prisma AIRS resources [aliases: workflow]
   workspaces      Manage Prisma AIRS workspaces (Workspace Service primary, Gateway planes via --plane) [aliases: workspace]

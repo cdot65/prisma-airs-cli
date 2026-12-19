@@ -1,6 +1,6 @@
-//! Tenant files (`D/tenants/<name>.toml`): the 28-key schema, the strict TOML read
+//! Tenant files (`D/tenants/<name>.toml`): the 33-key schema, the strict TOML read
 //! rules, the effective view, redaction, the credential checks and the canonical
-//! writer (DESIGN §3.3, §3.5, §3.6).
+//! writer (DESIGN §3.3, §3.5, §3.6; Strata keys per `docs/STRATA_CLI_DESIGN.md` §5.2).
 
 use super::scanners::{self, ScannerCredential, ScannerPublic};
 use crate::error::CliError;
@@ -8,9 +8,9 @@ use crate::store::{PROGRAM, toml_string};
 use serde::{Serialize, Serializer};
 use std::collections::BTreeMap;
 
-/// The 28 schema keys, in schema order (`tenant read`, the canonical bytes and the
+/// The 33 schema keys, in schema order (`tenant read`, the canonical bytes and the
 /// unknown-key message, D71).
-pub const KEYS: [&str; 28] = [
+pub const KEYS: [&str; 33] = [
     "airsApiKey",
     "airsApiToken",
     "airsApiEndpoint",
@@ -37,6 +37,11 @@ pub const KEYS: [&str; 28] = [
     "gatewayInferenceApiKey",
     "gatewayInferenceModel",
     "gatewayEmbeddingModel",
+    "strataEndpoint",
+    "strataTokenEndpoint",
+    "strataRegion",
+    "strataDefaultFolder",
+    "strataBearerToken",
     "scanConcurrency",
     "defaultOutput",
 ];
@@ -65,7 +70,9 @@ fn rule(key: &str) -> Rule {
         "mgmtDashboardEndpoint"
         | "supplychainDataEndpoint"
         | "supplychainMgmtEndpoint"
-        | "workspaceServiceEndpoint" => Rule::Url,
+        | "workspaceServiceEndpoint"
+        | "strataEndpoint"
+        | "strataTokenEndpoint" => Rule::Url,
         _ => Rule::Text,
     }
 }
@@ -93,7 +100,7 @@ pub fn is_secret_key(key: &str) -> bool {
         .any(|suffix| lower.ends_with(suffix))
 }
 
-/// The 16 keys whose name ends in `Endpoint`.
+/// The 19 keys whose name ends in `Endpoint`.
 pub fn is_endpoint_key(key: &str) -> bool {
     key.ends_with("Endpoint")
 }
@@ -574,6 +581,12 @@ impl TenantConfig {
             .filter(|key| self.is_present(key))
             .collect()
     }
+
+    /// Whether Strata Cloud Manager credentials are configured: either a stateless
+    /// `strataBearerToken` or the full management OAuth credential triple.
+    pub fn has_strata_credentials(&self) -> bool {
+        self.is_present("strataBearerToken") || self.missing_management().is_empty()
+    }
 }
 
 /// A value as `tenant read` / `tenant get` show it.
@@ -681,6 +694,20 @@ pub fn require_scanner(config: &TenantConfig, tenant: Option<&str>) -> Result<()
     )))
 }
 
+/// Fail before any Strata client is built when neither `strataBearerToken` nor the
+/// management OAuth triple (`mgmtClientId`, `mgmtClientSecret`, `mgmtTsgId`) is present.
+pub fn require_strata(config: &TenantConfig, tenant: Option<&str>) -> Result<(), CliError> {
+    if config.has_strata_credentials() {
+        return Ok(());
+    }
+    let missing = config.missing_management();
+    Err(CliError::operational(format!(
+        "Strata credentials are not configured (missing {}, or set strataBearerToken). {}",
+        missing.join(", "),
+        setting_remedy(tenant, &missing)
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -690,14 +717,19 @@ mod tests {
     }
 
     #[test]
-    fn keys_are_28_in_schema_order() {
-        assert_eq!(KEYS.len(), 28);
+    fn keys_are_33_in_schema_order() {
+        assert_eq!(KEYS.len(), 33);
         assert_eq!(KEYS[0], "airsApiKey");
         assert_eq!(KEYS[16], "supplychainDataEndpoint");
         assert_eq!(KEYS[18], "gatewayDataEndpoint");
         assert_eq!(KEYS[21], "workspaceServiceEndpoint");
-        assert_eq!(KEYS[27], "defaultOutput");
-        assert_eq!(KEYS.iter().filter(|key| is_endpoint_key(key)).count(), 17);
+        assert_eq!(KEYS[26], "strataEndpoint");
+        assert_eq!(KEYS[27], "strataTokenEndpoint");
+        assert_eq!(KEYS[28], "strataRegion");
+        assert_eq!(KEYS[29], "strataDefaultFolder");
+        assert_eq!(KEYS[30], "strataBearerToken");
+        assert_eq!(KEYS[32], "defaultOutput");
+        assert_eq!(KEYS.iter().filter(|key| is_endpoint_key(key)).count(), 19);
         assert_eq!(schema_key("__proto__"), None);
     }
 
@@ -708,14 +740,20 @@ mod tests {
             "airsApiToken",
             "mgmtClientSecret",
             "gatewayInferenceApiKey",
+            "strataBearerToken",
             "dbPASSWORD",
         ] {
             assert!(is_secret_key(key), "{key}");
         }
-        for key in ["mgmtTokenEndpoint", "mgmtTsgId", "keys"] {
+        for key in [
+            "mgmtTokenEndpoint",
+            "strataTokenEndpoint",
+            "mgmtTsgId",
+            "keys",
+        ] {
             assert!(!is_secret_key(key), "{key}");
         }
-        assert_eq!(KEYS.iter().filter(|key| is_secret_key(key)).count(), 4);
+        assert_eq!(KEYS.iter().filter(|key| is_secret_key(key)).count(), 5);
     }
 
     #[test]
@@ -1021,5 +1059,15 @@ supplychainDataEndpoint = "http://127.0.0.1:1/t?k=v"
         let cfg = config("airsApiKey = \"k\"\nairsApiToken = \"t\"\n").unwrap();
         assert_eq!(cfg.scanner_keys(), ["airsApiKey", "airsApiToken"]);
         assert!(require_scanner(&cfg, None).is_ok());
+        assert!(!cfg.has_strata_credentials());
+        assert!(require_strata(&cfg, Some("dev")).is_err());
+
+        let bearer_only = config("strataBearerToken = \"FAKE-STRATA-BEARER\"\n").unwrap();
+        assert!(bearer_only.has_strata_credentials());
+        assert!(require_strata(&bearer_only, Some("dev")).is_ok());
+        assert_eq!(
+            bearer_only.shown("strataBearerToken").display(),
+            "[REDACTED]"
+        );
     }
 }

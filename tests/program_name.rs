@@ -23,13 +23,13 @@ const KEPT_FORMATS: [&str; 4] = [
     ".runtime-profiles",
 ];
 
-/// The lists of the three names that the doctor's `Executable` check looks for on `PATH`
+/// The lists of the four names that the doctor's `Executable` check looks for on `PATH`
 /// (DESIGN §21.15): there `airs-cli-rs` names a file to find, not this program.
-/// Each entry is the list up to the end of the name (without a closing quote).
+/// Each entry is the list up to the end of `airs-cli-rs` (without a closing quote).
 const PATH_NAME_LISTS: [&str; 3] = [
     "\"airs\", \"airs-cli\", \"airs-cli-rs",
-    "airs, airs-cli or airs-cli-rs",
-    "`airs`, `airs-cli` or `airs-cli-rs",
+    "airs, airs-cli, airs-cli-rs",
+    "`airs`, `airs-cli`, `airs-cli-rs",
 ];
 
 /// The flags after which a name is an invocation besides the normaliser's words
@@ -189,9 +189,9 @@ fn current_docs_invoke_airs() {
 }
 
 /// The other names are the main binary (DESIGN §21.2): each shim includes `src/main.rs`
-/// and nothing else, and `Cargo.toml` declares exactly the three targets with
-/// `default-run = "airs"`: `airs`, the TypeScript CLI's name `airs-cli` (8.0) and the
-/// 1.x compatibility name `airs-cli-rs`.
+/// and nothing else, and `Cargo.toml` declares exactly the four targets with
+/// `default-run = "airs"`: `airs`, the TypeScript CLI's name `airs-cli` (8.0), the
+/// 1.x compatibility name `airs-cli-rs`, and the Strata Cloud Manager alias `scm`.
 #[test]
 fn the_compatibility_binary_is_the_main_binary() {
     assert_eq!(
@@ -202,6 +202,11 @@ fn the_compatibility_binary_is_the_main_binary() {
     assert_eq!(
         read("src/bin/airs-cli.rs"),
         "//! The TypeScript CLI's name (DESIGN §21.2): the same program as `airs`.\n\
+         include!(\"../main.rs\");\n"
+    );
+    assert_eq!(
+        read("src/bin/scm.rs"),
+        "//! The Strata Cloud Manager CLI alias: the same program as `airs`.\n\
          include!(\"../main.rs\");\n"
     );
     let manifest = read("Cargo.toml");
@@ -225,6 +230,7 @@ fn the_compatibility_binary_is_the_main_binary() {
             "name = \"airs\"\npath = \"src/main.rs\"",
             "name = \"airs-cli\"\npath = \"src/bin/airs-cli.rs\"",
             "name = \"airs-cli-rs\"\npath = \"src/bin/airs-cli-rs.rs\"",
+            "name = \"scm\"\npath = \"src/bin/scm.rs\"",
         ]
     );
 }
@@ -321,6 +327,7 @@ fn every_help_text_names_airs() {
     for other in [
         env!("CARGO_BIN_EXE_airs-cli"),
         env!("CARGO_BIN_EXE_airs-cli-rs"),
+        env!("CARGO_BIN_EXE_scm"),
     ] {
         for args in [&["--help"][..], &["gateway", "report", "--help"]] {
             assert_eq!(
