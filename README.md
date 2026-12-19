@@ -40,8 +40,17 @@ airs doctor
 Install the bundled [`prisma-airs-cli`](skills/prisma-airs-cli/SKILL.md) skill (domain references plus preflight, fail-closed scan gate, debug log, and workspace diagnostic scripts) into Claude Code, Codex, Antigravity, Cursor, OpenCode, Gemini CLI, and other compatible coding agents:
 
 ```sh
+# Canonical public release channel (matches published Homebrew / npm / crates.io binaries)
 npx skills add cdot65/prisma-airs-cli
+
+# Same release channel directly from Forgejo (the trailing .git suffix is required)
+npx skills add https://git.cdot.io/cdot/prisma-airs-cli.git
+
+# Development source home on Forgejo (main; may lead published CLI releases)
+npx skills add https://git.cdot.io/goshawks.io/prisma-airs-cli.git
 ```
+
+For Forgejo URLs, keep the `.git` suffix — omitting it causes the `skills` CLI to attempt a direct archive download instead of cloning the repository. The skill declares its minimum CLI version (`airs >= 9.5.0`) and verifies it automatically in `scripts/airs-preflight.sh`.
 
 ## How it works
 

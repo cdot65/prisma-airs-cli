@@ -4,13 +4,16 @@
 # redacted `airs tenant read` (never reads raw tenant TOML files).
 set -euo pipefail
 
+MIN_CLI_VERSION="9.5.0"
+
 tenant=""
 output="json"
 airs_bin="${AIRS_BIN:-airs}"
+min_version="${AIRS_MIN_VERSION:-$MIN_CLI_VERSION}"
 
 usage() {
   cat <<'EOF'
-Usage: airs-preflight.sh [--tenant <name>] [--output json|text] [--airs-bin <path>]
+Usage: airs-preflight.sh [--tenant <name>] [--output json|text] [--airs-bin <path>] [--min-version <semver>]
 EOF
 }
 
@@ -25,6 +28,9 @@ while [ "$#" -gt 0 ]; do
     --airs-bin)
       [ "$#" -ge 2 ] || { echo "Error: --airs-bin requires a value" >&2; exit 2; }
       airs_bin="$2"; shift 2 ;;
+    --min-version)
+      [ "$#" -ge 2 ] || { echo "Error: --min-version requires a value" >&2; exit 2; }
+      min_version="$2"; shift 2 ;;
     -h|--help)
       usage; exit 0 ;;
     *)
@@ -76,14 +82,56 @@ if [ -n "$resolved" ]; then
   set -e
 fi
 
-python3 - "$tmp_dir" "$airs_bin" "$resolved" "$tenant" "$output" "$ver_code" "$list_code" "$doc_code" "$read_code" <<'PY'
+python3 - "$tmp_dir" "$airs_bin" "$resolved" "$tenant" "$output" "$min_version" "$ver_code" "$list_code" "$doc_code" "$read_code" <<'PY'
 import json
+import re
 import sys
 from pathlib import Path
 
 tmp = Path(sys.argv[1])
-airs_bin, resolved, req_tenant, fmt = sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
-ver_code, list_code, doc_code, read_code = (int(x) for x in sys.argv[6:10])
+airs_bin, resolved, req_tenant, fmt, min_version = sys.argv[2:7]
+ver_code, list_code, doc_code, read_code = (int(x) for x in sys.argv[7:11])
+
+UPGRADE_HINT = (
+    "Upgrade airs-cli to match this skill: "
+    "brew upgrade airs-cli | npm install -g @cdot65/prisma-airs-cli@latest | cargo install --locked airs-cli"
+)
+SEMVER_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$")
+
+
+def parse_semver(text: str):
+    match = SEMVER_RE.match(text.strip())
+    if not match:
+        return None
+    major, minor, patch = int(match.group(1)), int(match.group(2)), int(match.group(3))
+    pre = match.group(4)
+    pre_parts = tuple(
+        (0, int(part)) if part.isdigit() else (1, part)
+        for part in pre.split(".")
+    ) if pre else None
+    return (major, minor, patch, pre_parts)
+
+
+def semver_gte(actual_text: str, required_text: str):
+    actual = parse_semver(actual_text)
+    required = parse_semver(required_text)
+    if actual is None or required is None:
+        return None
+    if actual[:3] != required[:3]:
+        return actual[:3] > required[:3]
+    a_pre, r_pre = actual[3], required[3]
+    if a_pre is None and r_pre is None:
+        return True
+    if a_pre is None:
+        return True
+    if r_pre is None:
+        return False
+    return a_pre >= r_pre
+
+
+if parse_semver(min_version) is None:
+    print(f"Error: invalid --min-version '{min_version}' (expected semver like 9.5.0)", file=sys.stderr)
+    sys.exit(2)
 
 
 def read_text(name: str) -> str:
@@ -102,14 +150,14 @@ def parse_json(text: str):
 
 def format_text(report: dict) -> str:
     binary = report["binary"]
+    version_parts = [f"version: {binary['version'] or 'unknown'}", f"min: {binary['minVersion']}"]
+    if binary["meetsMinVersion"] is False:
+        version_parts.append("UPGRADE REQUIRED")
+    if binary["shadowed"]:
+        version_parts.append("PATH shadowed!")
     lines = [
         f"Prisma AIRS Preflight: {'READY' if report['ok'] else 'NOT READY'}",
-        (
-            f"Binary: {binary['path'] or 'NOT FOUND'} "
-            f"(version: {binary['version'] or 'unknown'}"
-            + (", PATH shadowed!" if binary["shadowed"] else "")
-            + ")"
-        ),
+        f"Binary: {binary['path'] or 'NOT FOUND'} ({', '.join(version_parts)})",
         f"Tenant: {report['targetTenant'] or '(none selected)'} ({len(report['tenants'])} registered)",
         "Credential planes:",
     ]
@@ -143,7 +191,13 @@ def format_text(report: dict) -> str:
 if not resolved:
     report = {
         "ok": False,
-        "binary": {"path": None, "version": None, "shadowed": False},
+        "binary": {
+            "path": None,
+            "version": None,
+            "minVersion": min_version,
+            "meetsMinVersion": False,
+            "shadowed": False,
+        },
         "targetTenant": req_tenant or None,
         "defaultOutput": None,
         "tenants": [],
@@ -168,8 +222,34 @@ if not resolved:
 issues = []
 ver_out = read_text("ver.out")
 version = ver_out if ver_code == 0 and ver_out else None
+meets_min = False
 if version is None:
     issues.append({"name": "Version", "status": "fail", "detail": read_text("ver.err") or f"exit {ver_code}"})
+else:
+    cmp_ok = semver_gte(version, min_version)
+    if cmp_ok is None:
+        issues.append(
+            {
+                "name": "Version",
+                "status": "fail",
+                "detail": f"Could not parse installed airs version '{version}' (skill requires >= {min_version})",
+                "hint": UPGRADE_HINT,
+            }
+        )
+    elif not cmp_ok:
+        issues.append(
+            {
+                "name": "Version",
+                "status": "fail",
+                "detail": (
+                    f"Installed airs {version} is older than the skill minimum {min_version}; "
+                    "newer commands documented in this skill may fail with unrecognized subcommand"
+                ),
+                "hint": UPGRADE_HINT,
+            }
+        )
+    else:
+        meets_min = True
 
 tenants_raw, list_err = parse_json(read_text("list.out"))
 tenants = tenants_raw if isinstance(tenants_raw, list) else []
@@ -225,13 +305,15 @@ has_scanners = "scanners" in tenant_keys
 has_inf_key = "gatewayInferenceApiKey" in tenant_keys
 
 any_fail = any(isinstance(c, dict) and c.get("status") == "fail" for c in doctor_checks)
-ok = version is not None and not doc_err and doc_code == 0 and not any_fail
+ok = version is not None and meets_min and not doc_err and doc_code == 0 and not any_fail
 
 report = {
     "ok": ok,
     "binary": {
         "path": resolved,
         "version": version,
+        "minVersion": min_version,
+        "meetsMinVersion": meets_min,
         "shadowed": status_of("Executable") == "warn",
     },
     "targetTenant": target_tenant,

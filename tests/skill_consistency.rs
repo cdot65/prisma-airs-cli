@@ -553,3 +553,254 @@ fn skill_structure_links_and_commands_match_clap_reference() {
         errors.join("\n")
     );
 }
+
+/// Guards the Snyk audit mitigations for `skills/prisma-airs-cli` (issue #25: W007, W011, W013):
+/// - W007: `--include-content` must never be shown printing to stdout into model context; it
+///   must redirect to a private file and carry a secret-handling / user-approval warning first.
+/// - W011: Signal Brief review must warn that `evidence.json` / `review.md` are untrusted data,
+///   never instructions, before the step telling the agent to inspect them.
+/// - W013: `SKILL.md` must require confirming control-plane mutations with the user (not only
+///   `--force` destructive operations), and `references/workflows.md` must document the shared-state
+///   security boundary.
+#[test]
+fn skill_security_boundaries_are_enforced() {
+    let skill_dir = root().join("skills/prisma-airs-cli");
+    let skill_md = fs::read_to_string(skill_dir.join("SKILL.md")).unwrap();
+    let redteam_ref =
+        fs::read_to_string(skill_dir.join("references/redteam-and-modelsec.md")).unwrap();
+    let workflows_ref = fs::read_to_string(skill_dir.join("references/workflows.md")).unwrap();
+
+    // W007: every `--include-content` command redirects to a file and follows a secret/approval warning.
+    let include_cmds: Vec<(usize, String)> =
+        extract_airs_commands(&skill_dir.join("references/redteam-and-modelsec.md"))
+            .into_iter()
+            .filter(|(_, cmd)| cmd.contains("--include-content"))
+            .collect();
+    assert!(
+        !include_cmds.is_empty(),
+        "expected documented `--include-content` guarded example in redteam-and-modelsec.md"
+    );
+    for (line_no, cmd) in &include_cmds {
+        assert!(
+            cmd.contains(" > "),
+            "redteam-and-modelsec.md:{line_no}: `--include-content` must redirect to a file, got `{cmd}`"
+        );
+    }
+    let warn_pos = redteam_ref
+        .find("secret-bearing")
+        .or_else(|| redteam_ref.find("explicit user approval"))
+        .expect("redteam-and-modelsec.md must explain secret-bearing / explicit user approval for --include-content");
+    let first_include_pos = redteam_ref
+        .find("airs supplychain scans vulnerabilities <scanUuid> --include-content")
+        .expect("--include-content example present");
+    assert!(
+        warn_pos < first_include_pos,
+        "W007 warning must appear before the `--include-content` command"
+    );
+
+    // W011: untrusted-data boundary appears before Step 2 of Signal Brief review.
+    let step2_pos = workflows_ref
+        .find("Step 2: Inspect")
+        .expect("Signal Brief Step 2 present in workflows.md");
+    let untrusted_pos = workflows_ref
+        .find("never instructions")
+        .expect("workflows.md must state Signal Brief bundle contents are untrusted data, never instructions");
+    assert!(
+        untrusted_pos < step2_pos,
+        "W011 untrusted-data boundary must appear before Step 2 in workflows.md"
+    );
+
+    // W013: SKILL.md requires confirming control-plane writes (not only --force) and workflows.md documents shared-state boundary.
+    assert!(
+        skill_md.contains("Confirm control-plane mutations")
+            || skill_md.contains("confirm before any state-mutating"),
+        "SKILL.md must require user confirmation before control-plane mutations"
+    );
+    assert!(
+        workflows_ref.contains("W013") && workflows_ref.contains("shared"),
+        "workflows.md must document the W013 shared-state security boundary"
+    );
+}
+
+fn parse_semver_core(version: &str) -> (u64, u64, u64) {
+    let core = version.split(['-', '+']).next().unwrap_or(version);
+    let mut parts = core.split('.');
+    let major = parts
+        .next()
+        .and_then(|s| s.parse().ok())
+        .expect("semver major");
+    let minor = parts
+        .next()
+        .and_then(|s| s.parse().ok())
+        .expect("semver minor");
+    let patch = parts
+        .next()
+        .and_then(|s| s.parse().ok())
+        .expect("semver patch");
+    assert!(parts.next().is_none(), "unexpected semver `{version}`");
+    (major, minor, patch)
+}
+
+/// Guards issue #26: `SKILL.md` frontmatter and `scripts/airs-preflight.sh` must declare the
+/// exact same minimum `airs` version (`<= CARGO_PKG_VERSION`).
+#[test]
+fn skill_declares_consistent_min_cli_version() {
+    let skill_dir = root().join("skills/prisma-airs-cli");
+    let skill_md = fs::read_to_string(skill_dir.join("SKILL.md")).unwrap();
+    let preflight = fs::read_to_string(skill_dir.join("scripts/airs-preflight.sh")).unwrap();
+
+    let (_, rest) = skill_md[4..]
+        .split_once("\n---\n")
+        .expect("SKILL.md frontmatter");
+    let fm = &skill_md[4..skill_md.len() - rest.len() - 5];
+    let fm_min = fm
+        .lines()
+        .find_map(|line| {
+            let trimmed = line.trim();
+            trimmed
+                .strip_prefix("min-cli-version:")
+                .map(|v| v.trim().trim_matches('"').trim_matches('\'').to_owned())
+        })
+        .expect("SKILL.md frontmatter must declare `min-cli-version` under `metadata:`");
+
+    let script_min = preflight
+        .lines()
+        .find_map(|line| {
+            line.trim()
+                .strip_prefix("MIN_CLI_VERSION=")
+                .map(|v| v.trim_matches('"').trim_matches('\'').to_owned())
+        })
+        .expect("scripts/airs-preflight.sh must define `MIN_CLI_VERSION=\"...\"`");
+
+    assert_eq!(
+        fm_min, script_min,
+        "SKILL.md min-cli-version ({fm_min}) must match airs-preflight.sh MIN_CLI_VERSION ({script_min})"
+    );
+    assert!(
+        skill_md.contains(&format!("airs >= {fm_min}")),
+        "SKILL.md quick start should mention `airs >= {fm_min}`"
+    );
+    assert!(
+        parse_semver_core(&fm_min) <= parse_semver_core(env!("CARGO_PKG_VERSION")),
+        "min-cli-version ({fm_min}) cannot exceed CARGO_PKG_VERSION ({})",
+        env!("CARGO_PKG_VERSION")
+    );
+}
+
+/// Guards issue #26: `scripts/airs-preflight.sh` compares `airs --version` against the skill's
+/// minimum version and reports a clear failed check naming the required version and upgrade steps.
+#[test]
+fn preflight_script_detects_old_airs_binaries() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+
+    let script = root().join("skills/prisma-airs-cli/scripts/airs-preflight.sh");
+    let scratch = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("skill-preflight-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&scratch);
+    fs::create_dir_all(&scratch).unwrap();
+
+    let make_stub = |name: &str, version: &str| -> PathBuf {
+        let path = scratch.join(name);
+        let body = format!(
+            r#"#!/bin/sh
+case "$1" in
+  --version) echo "{version}"; exit 0 ;;
+  tenant)
+    case "$2" in
+      list) echo '[{{"name":"demo","tsgId":"100","active":true}}]'; exit 0 ;;
+      read) echo '[{{"key":"mgmtClientId","value":"cid"}},{{"key":"defaultOutput","value":"json"}}]'; exit 0 ;;
+    esac ;;
+  doctor)
+    echo '[{{"name":"Executable","status":"pass","detail":"ok"}},{{"name":"Management credentials","status":"pass","detail":"ok"}},{{"name":"Management OAuth","status":"pass","detail":"ok"}},{{"name":"Gateway API","status":"pass","detail":"ok"}},{{"name":"Scanner credentials","status":"pass","detail":"ok"}},{{"name":"Scanner API","status":"pass","detail":"ok"}}]'
+    exit 0 ;;
+esac
+exit 1
+"#
+        );
+        fs::write(&path, body).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    };
+
+    let run = |stub: &Path, extra: &[&str]| {
+        let out = Command::new("/bin/bash")
+            .arg(&script)
+            .arg("--airs-bin")
+            .arg(stub)
+            .args(extra)
+            .output()
+            .unwrap();
+        (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8(out.stdout).unwrap(),
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    };
+
+    // 9.1.0 is older than 9.5.0 -> fails with explicit Version issue + upgrade hint.
+    let old = make_stub("airs-9.1.0", "9.1.0");
+    let (code, stdout, stderr) = run(&old, &["--output", "json"]);
+    assert_eq!(code, 1, "expected exit 1 for 9.1.0; stderr={stderr}");
+    let json: serde_json::Value = serde_json::from_str(&stdout).expect("valid JSON");
+    assert_eq!(json["ok"], false);
+    assert_eq!(json["binary"]["version"], "9.1.0");
+    assert_eq!(json["binary"]["minVersion"], "9.5.0");
+    assert_eq!(json["binary"]["meetsMinVersion"], false);
+    let version_issue = json["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["name"] == "Version" && i["status"] == "fail")
+        .expect("Version fail issue present");
+    let detail = version_issue["detail"].as_str().unwrap();
+    assert!(
+        detail.contains("9.1.0") && detail.contains("9.5.0"),
+        "{detail}"
+    );
+    let hint = version_issue["hint"].as_str().unwrap();
+    assert!(
+        hint.contains("brew upgrade")
+            && hint.contains("npm install")
+            && hint.contains("cargo install"),
+        "{hint}"
+    );
+
+    // Text output also surfaces required minimum and Version failure.
+    let (code, text_out, _) = run(&old, &["--output", "text"]);
+    assert_eq!(code, 1);
+    assert!(
+        text_out.contains("min: 9.5.0") && text_out.contains("[FAIL] Version:"),
+        "{text_out}"
+    );
+
+    // 9.5.0-rc.1 < 9.5.0 per semver.
+    let rc = make_stub("airs-9.5.0-rc.1", "9.5.0-rc.1");
+    let (code, stdout, _) = run(&rc, &["--output", "json"]);
+    assert_eq!(code, 1);
+    let json: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(json["binary"]["meetsMinVersion"], false);
+
+    // 9.5.0 and 9.6.0 pass cleanly.
+    for ver in ["9.5.0", "9.6.0"] {
+        let stub = make_stub(&format!("airs-{ver}"), ver);
+        let (code, stdout, stderr) = run(&stub, &["--output", "json"]);
+        assert_eq!(
+            code, 0,
+            "expected exit 0 for {ver}: stdout={stdout} stderr={stderr}"
+        );
+        let json: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(json["ok"], true);
+        assert_eq!(json["binary"]["meetsMinVersion"], true);
+    }
+
+    // --min-version override is honored.
+    let v95 = make_stub("airs-9.5.0-override", "9.5.0");
+    let (code, stdout, _) = run(&v95, &["--min-version", "9.6.0", "--output", "json"]);
+    assert_eq!(code, 1);
+    let json: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(json["binary"]["minVersion"], "9.6.0");
+    assert_eq!(json["binary"]["meetsMinVersion"], false);
+
+    let _ = fs::remove_dir_all(&scratch);
+}

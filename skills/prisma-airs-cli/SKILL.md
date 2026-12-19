@@ -10,6 +10,8 @@ description: >
   prompts fail-closed, review a Signal Brief bundle, manage AIRS tenants/workspaces/scopes,
   create exception patterns, edit directional profiles or DLP/Gateway/Red Team/Model Security
   resources, or diagnose Prisma AIRS CLI errors or 403s.
+metadata:
+  min-cli-version: "9.5.0"
 ---
 
 # Prisma AIRS CLI (`airs`)
@@ -19,6 +21,8 @@ reference you need from the table below, prefer the bundled helper scripts for r
 preflight/gating/triage tasks, and run `airs <command> --help` for exact JSON schemas.
 
 ## Quick start (always preflight first)
+
+Requires `airs >= 9.5.0` (verified automatically by `scripts/airs-preflight.sh`).
 
 ```bash
 # Recommended: one-shot binary, tenant, doctor, and 3-credential-plane readiness check
@@ -51,11 +55,13 @@ Pass `--tenant <name>` for one-off invocations instead of mutating the selected 
    Always inspect the JSON `action` field — or call `scripts/airs-scan-gate.sh` (exits `0`
    only on `allow`, `3` on `block`, `1` on failed/timeout/unknown). Always scan by **profile
    name**, never by UUID.
-5. **Confirm destructive mutations & pass secrets safely.** Confirm with the user before
-   passing `--force` (`delete`, `archive`, `abort`, `cleanup`, `restore`, `rotate`, `replace`).
-   Never read raw tenant TOML files (`airs tenant read` redacts secrets) and never pass secrets
-   in argv — use `--stdin`, `--client-secret-stdin`, `--key-stdin`, `--key-file`,
-   `--secret-output`, `--url-file`, or `--variables-file`.
+5. **Confirm control-plane mutations & pass secrets safely.** Prefer read-only inspection or
+   `--dry-run` first, and confirm with the user before any state-mutating write (`create`,
+   `update`, `bind`, `assign`, `apply`, `workflows`) or passing `--force` (`delete`, `archive`,
+   `abort`, `cleanup`, `restore`, `rotate`, `replace`). Never read raw tenant TOML files
+   (`airs tenant read` redacts secrets), never print secret-bearing `--include-content` output
+   into agent context, and never pass secrets in argv — use `--stdin`, `--client-secret-stdin`,
+   `--key-stdin`, `--key-file`, `--secret-output`, `--url-file`, or `--variables-file`.
 6. **Exit codes & non-retried writes:** `0` success (including scan `block`), `1` operational/API
    failure (or `Outcome unknown` on a non-retried write), `2` usage/validation error (checked
    before touching the tenant), `130`/`143` interrupted.
@@ -66,7 +72,7 @@ Portable stdlib-only scripts (Linux & macOS; support `--tenant`, `--output json|
 
 | Script | Purpose |
 |--------|---------|
-| [airs-preflight.sh](scripts/airs-preflight.sh) | Checks binary/PATH shadowing, `tenant list`, `doctor`, and 3-plane readiness (including `gatewayInferenceApiKey`). |
+| [airs-preflight.sh](scripts/airs-preflight.sh) | Checks binary/minimum version (`>= 9.5.0`)/PATH shadowing, `tenant list`, `doctor`, and 3-plane readiness (including `gatewayInferenceApiKey`). |
 | [airs-scan-gate.sh](scripts/airs-scan-gate.sh) | Fail-closed scan gate (`0`=allow, `3`=block, `1`=fail-closed, `2`=usage/UUID guard; optional `--fail-on-triggered`). |
 | [airs-debug-summary.py](scripts/airs-debug-summary.py) | Parses latest `$XDG_STATE_HOME/airs-cli/debug/debug-api-*.jsonl` (HTTP attempts, `x-request-id`, `validation_failure`/`validation_diagnostic`). |
 | [airs-workspace-diagnose.sh](scripts/airs-workspace-diagnose.sh) | Cross-checks a workspace across Workspace Service, Gateway data/admin planes, and IAM scopes to pinpoint `403` mismatches. |

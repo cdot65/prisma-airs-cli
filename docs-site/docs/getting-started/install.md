@@ -128,17 +128,26 @@ program). Install it with `cargo install --locked --path .`.
 
 ## Agent skill
 
-Install the bundled `prisma-airs-cli` agent skill directly from the public GitHub mirror into
-Claude Code, Codex, Antigravity, Cursor, OpenCode, Gemini CLI, and other compatible coding
-agents:
+Install the bundled `prisma-airs-cli` agent skill into Claude Code, Codex, Antigravity, Cursor,
+OpenCode, Gemini CLI, and other compatible coding agents:
 
 ```sh
+# Canonical public release channel (matches published Homebrew / npm / crates.io binaries)
 npx skills add cdot65/prisma-airs-cli
+
+# Same release channel directly from Forgejo (the trailing .git suffix is required)
+npx skills add https://git.cdot.io/cdot/prisma-airs-cli.git
+
+# Development source home on Forgejo (main; may lead published CLI releases)
+npx skills add https://git.cdot.io/goshawks.io/prisma-airs-cli.git
 ```
 
-The skill packages progressive-disclosure command references for every `airs` domain alongside
-four portable helper scripts (`airs-preflight.sh`, `airs-scan-gate.sh`,
-`airs-debug-summary.py`, and `airs-workspace-diagnose.sh`).
+Use `cdot65/prisma-airs-cli` (or `https://git.cdot.io/cdot/prisma-airs-cli.git`) for the canonical
+release-aligned skill. When installing from Forgejo, keep the `.git` suffix — omitting it causes
+the `skills` CLI to treat the URL as a direct file download and fail. The skill packages
+progressive-disclosure command references for every `airs` domain alongside four portable helper
+scripts (`airs-preflight.sh`, which also verifies your installed `airs` binary meets the skill's
+minimum version, `airs-scan-gate.sh`, `airs-debug-summary.py`, and `airs-workspace-diagnose.sh`).
 
 ## Choosing a channel
 
