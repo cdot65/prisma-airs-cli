@@ -558,7 +558,7 @@ async fn every_identity_negative_is_denied_before_mcp() {
                 assertion("human-a", "claude-code", |c| {
                     c.insert(
                         "aud".into(),
-                        json!("https://mcp-backend-bonbon.example.test/mcp"),
+                        json!("https://mcp-backend-other.example.test/mcp"),
                     );
                 }),
             ),

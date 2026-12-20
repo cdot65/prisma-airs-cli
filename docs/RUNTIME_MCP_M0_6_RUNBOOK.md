@@ -57,13 +57,13 @@ Entra/Idira app registrations, a gateway integration, a CoreDNS rewrite and a Co
 variable. Record the versions: gateway image/chart, Claude Code (`claude --version`),
 Talos/Kubernetes, Longhorn, cert-manager, and the spike image digest.
 
-## Step 1 — Identity registrations (new IDs; never reuse Bonbon's)
+## Step 1 — Identity registrations (new, dedicated IDs)
 
 1. **Entra API app `airs-mcp-api`.** Identifier URIs `api://<appId>` **and**
    `https://mcp-backend-airs.goshawks.io/mcp`. Delegated scopes `AirsHistory.Read`,
    `AirsHistory.Operate`, `AirsHistory.Admin` (exposed under the MCP URI). Record
    `appId` (→ `upstream.audiences`) and the tenant ID.
-2. **Gateway confidential client** for `oauth_auto`, as Bonbon's integration uses it
+2. **Gateway confidential client** for `oauth_auto`
    (`client_secret_post`). Grant it the delegated scopes above. Record its client ID
    (→ `upstream.allowed_client_ids`). Keep the secret in the gateway provisioning
    flow only.
@@ -106,11 +106,11 @@ Pin the digest in `kustomization.yaml`, `contender-pod.yaml` and
 
 1. Copy `deploy/m0.6/` into talos-cluster, following its AGENTS.md (for example
    `goshawks/airs-mcp-spike/`). Apply through Argo CD or `kubectl apply -k`.
-2. Add `cluster/coredns-rewrite.snippet` beside the Bonbon block, and add
+2. Add `cluster/coredns-rewrite.snippet` to the CoreDNS configmap, and add
    `mcp-backend-airs.goshawks.io` to the gateway's `TRUSTED_CUSTOM_HOSTS`.
 3. Provision the gateway integration from `gateway/integration.template.json` with
-   the repository's `airs gateway mcp integrations` command, as Bonbon's
-   `provision.py` does. Enable identity forwarding. **Record whether the gateway
+   the repository's `airs gateway mcp integrations` command. Enable identity
+   forwarding. **Record whether the gateway
    offers a per-integration `aud`/binding claim or a per-integration signing key**
    (contract §2.2), with the setting names, for P1.
 4. Receipts: the `data-subtree` init container log (expect `0:0 755` for `/data` and

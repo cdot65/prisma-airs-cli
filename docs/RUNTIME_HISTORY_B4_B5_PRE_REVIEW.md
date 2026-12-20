@@ -293,7 +293,7 @@ reusing its passing figures as B6 product acceptance would be invalid.
 
 1. Finish independent review/integration of the prepared isolated ETXTBSY harness
    fix, avoiding overwrite of the external B4 session's input snapshot.
-2. Update the earlier acceptance audit/Board records to acknowledge verified B3
+2. Update the earlier acceptance audit records to acknowledge verified B3
    9.2 acceptance; preserve old failed snapshots as historical evidence.
 3. Provide the B4 author this acceptance checklist or independently construct
    malformed-transfer/prune acceptance cases after coordinating exact file

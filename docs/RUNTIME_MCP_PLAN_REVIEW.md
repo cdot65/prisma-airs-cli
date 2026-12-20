@@ -15,7 +15,7 @@ an independent Codex score of at least 9.1 and its executable verification evide
 
 Claude Code reviews run in fresh noninteractive sessions. The first review used
 a curated frozen copy of the plan, repository contracts, relevant Rust source and
-Bonbon reference source, with only Read/Glob/Grep tools and restricted access.
+a reference gateway integration's source, with only Read/Glob/Grep tools and restricted access.
 Subsequent reviews receive frozen plan text, the prior review and exact changes
 with all tools disabled; the final amendment review also receives the handoff
 prompt. No session has configured MCP servers or implementation tools. Review
@@ -58,8 +58,7 @@ I found no impossible architecture. I reviewed only the frozen snapshot (Read/Gl
 ### H1. The plan says M0 "must prove" things, but nothing proves them live until M8
 **Refs:** lines 99–102, 122–124, 259–264, 427–429, 477 (M0 exit gate: "No live integration claim"), 485, 489–490; AGENTS.md (tests are loopback-only).
 
-- Line 122 says M0 must prove the exact resource/scope/audience combination. Line 261 says M0/M8 must prove exclusive volume ownership. But M0's exit gate rules out live evidence, and automated tests are loopback-only. A loopback prototype can't prove Entra's behaviour. Bonbon only learned about AADSTS9010010 empirically (ADR 0004 amendment).
-- The plan calls Bonbon's ADRs "accepted" and its flow "qualified". In fact ADR 0004 is "accepted (pending spike, issue 13)", and ADR 0005 says identity forwarding (`JWT_PRIVATE_KEY`) wasn't configured on aigw-goshawks when it was written.
+- Line 122 says M0 must prove the exact resource/scope/audience combination. Line 261 says M0/M8 must prove exclusive volume ownership. But M0's exit gate rules out live evidence, and automated tests are loopback-only. A loopback prototype can't prove Entra's behaviour.
 - These all go live for the first time at M8.3, after M1 has removed CLI database ownership and M2–M7 have been built on them:
   - gateway `oauth_auto` to a new backend
   - presence and claims of `X-User-JWT`
@@ -79,8 +78,7 @@ I found no impossible architecture. I reviewed only the frozen snapshot (Read/Gl
 ### H2. The authorization principal is undefined
 **Refs:** lines 110–115, 128–131, 146, 300–306, 153–156.
 
-- Bonbon's upstream token comes from a one-time Owner consent when the integration is created (ADR 0004, Consequences). So the Entra `oid` may be the *integration owner* for every caller. The *caller* is named by `X-User-JWT.sub` (Idira user) and `client_id` (agent).
-- Bonbon's middleware never relates `ia.sub` to `oid` (`references/bonbon/crates/mcp/src/lib.rs:113-130`). Its `IdentityAssertion` treats `sub`/`workspace_id` as optional (`auth/src/lib.rs:342-354`).
+- The upstream token comes from a one-time owner consent when the integration is created. So the Entra `oid` may be the *integration owner* for every caller. The *caller* is named by `X-User-JWT.sub` (Idira user) and `client_id` (agent).
 - The plan says to "map oid to the Idira subject". It never says which identity is the key for:
   - grants
   - idempotency scoping ("authenticated submitter", line 300)
@@ -257,7 +255,7 @@ Specify:
 - Splitting the control and archive databases stops an old archive from reviving jobs or resetting quotas. Crash windows are handled honestly, without claiming cross-database atomicity.
 - The bounded renewal design matches the SDK's invalidation and generation mechanism (`clients.rs:341`) and the existing replay rule.
 - The scheduling is precise: half-open bounds, 23/25-hour days, a cutoff measured in elapsed time, digests over evidence only, and catch-up without fetching examples.
-- It reads Bonbon critically: the identity binding is stricter than Bonbon's, unknown agents are denied, and nothing falls back to app-only access.
+- Its identity binding is strict: unknown agents are denied, and nothing falls back to app-only access.
 - Prune now covers artifacts and backups, makes no forensic-erasure claim, and blocks resurrection of removed snippets.
 - The phase gates have concrete negative tests and rule out inheriting B3's acceptance.
 
@@ -314,8 +312,8 @@ This review covers only the frozen text supplied. I executed nothing and inspect
 
 | ID | Status | Basis in revision 3 |
 | --- | --- | --- |
-| **H1** Live feasibility deferred to M8 | **Resolved** | M0.6 is a user-run, disposable feasibility spike through the actual gateway, Idira and Entra, required before M1. It covers resource, scope and audience; the signed binding; CLI PKCE login, refresh and interruption; the admin approval path; protocol negotiation; response bounds; RWOP or equivalent; fixed-UID subtree admission; and a small encrypted restore. It requires a mismatched-binding denial. The exit gate says "Loopback evidence alone cannot pass." Bonbon's ADR status is now described accurately as reference only. |
-| **H2** Principal undefined | **Resolved** | The full tuple is defined, with upstream `oid` as an integration-owner constraint only. Grants, idempotency and audit are keyed on `(Idira sub, agent client_id)` within the service tenant. Delegation is admitted by explicit configuration. Multiple callers are supported. Missing or ambiguous elements deny access. A signed per-backend binding is required, otherwise M0.6 must resolve the design before M1. Unknown agents get no access, which is stricter than Bonbon's pending read-only. |
+| **H1** Live feasibility deferred to M8 | **Resolved** | M0.6 is a user-run, disposable feasibility spike through the actual gateway, Idira and Entra, required before M1. It covers resource, scope and audience; the signed binding; CLI PKCE login, refresh and interruption; the admin approval path; protocol negotiation; response bounds; RWOP or equivalent; fixed-UID subtree admission; and a small encrypted restore. It requires a mismatched-binding denial. The exit gate says "Loopback evidence alone cannot pass." |
+| **H2** Principal undefined | **Resolved** | The full tuple is defined, with upstream `oid` as an integration-owner constraint only. Grants, idempotency and audit are keyed on `(Idira sub, agent client_id)` within the service tenant. Delegation is admitted by explicit configuration. Multiple callers are supported. Missing or ambiguous elements deny access. A signed per-backend binding is required, otherwise M0.6 must resolve the design before M1. Unknown agents get no access. |
 | **H3** Prompt-injected agents reach destructive tools | **Resolved at the authorization layer; see R1 for the approval channel** | Grants are per agent. Claude Code defaults to Reader. Operator requires an explicit grant plus an allowed-tool list. Administrator is denied to agents by default. Agent-prepared admin actions need a one-use approval receipt that is bound to the action and issued under a separately registered admin CLI identity. Injection fixtures are required. |
 | **H4** Crate publishing unconfirmed | **Resolved as a gate** | The proposal is stated, not claimed as approved. M1 is prohibited until the user answers. The M0 exit gate lists "packaging choice resolved". A one-crate preference forces revisiting the boundary rather than quiet adoption. Name checks happen without reservation, and publication is a separate release action. |
 | **H5** Revision storms and unbounded growth | **Resolved** | Revisions are debounced to one per 4 h, including the final one: at most 6 plus the original. The interval floor is 1 h, with a compiled maximum of 24. There is a 64 MiB bundle ceiling. The capacity arithmetic checks out (7 × 64 MiB × 365 ≈ 160 GiB; 25 × 64 MiB × 365 ≈ 570 GiB). Reserves are 2× DB size plus two bundles plus transfers plus 64 MiB. Publication pauses before collection. Full-day evidence-change tests are required. |
@@ -403,9 +401,9 @@ An injected agent could therefore run `airs mcp confirm PREVIEW_ID` itself. The 
 
 **Environment and integration**
 
-- Identity forwarding on aigw-goshawks. Per ADR 0005, `JWT_PRIVATE_KEY` is not configured today, so it must be enabled via Conjur in its own infrastructure commit.
-- Confirm the assertion carries organization and a per-backend binding. ADR 0005 lists only `sub`, `client_id`, `workspace_id` and `scope`. If unavailable, a design re-review is triggered (R7).
-- Entra resource/identifier-URI and scope registration that avoids AADSTS9010010, using new IDs rather than Bonbon's.
+- Identity forwarding on aigw-goshawks. `JWT_PRIVATE_KEY` was not configured at review time, so it must be enabled via Conjur in its own infrastructure commit.
+- Confirm the assertion carries organization and a per-backend binding. The inspected forwarding configuration lists only `sub`, `client_id`, `workspace_id` and `scope`. If unavailable, a design re-review is triggered (R7).
+- Entra resource/identifier-URI and scope registration that avoids AADSTS9010010, using new, dedicated IDs.
 - `oauth_auto` to a new backend, the CoreDNS rewrite / `TRUSTED_CUSTOM_HOSTS`, and NetworkPolicy and TLS.
 - An Idira public-client registration with a loopback redirect and refresh, plus authentication-recency forwarding if R1's fix is adopted.
 - Claude Code and gateway measured output limits; the negotiated MCP protocol version.
@@ -635,7 +633,7 @@ The successful result records 1 turn and 35,427 ms. Result SHA256: `45550c3a137a
 
 **Verdict: Accepted.** This covers plan and handoff acceptance only. It does not qualify any code, tests, deployment or live integration.
 
-**Limits of this review.** I reviewed only the supplied revision 6 text, the amendment diff, the prior revision 5 review and the handoff. I used no tools and ran nothing. I did not inspect the repository, `AGENTS.md`, `RUNTIME_MCP_PLAN_REVIEW.md`, Bonbon or the cluster. I take the user's packaging answer as stated in the request. I cannot independently confirm it.
+**Limits of this review.** I reviewed only the supplied revision 6 text, the amendment diff, the prior revision 5 review and the handoff. I used no tools and ran nothing. I did not inspect the repository, `AGENTS.md`, `RUNTIME_MCP_PLAN_REVIEW.md` or the cluster. I take the user's packaging answer as stated in the request. I cannot independently confirm it.
 
 ---
 
