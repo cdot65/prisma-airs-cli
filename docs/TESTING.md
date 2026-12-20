@@ -76,7 +76,7 @@ the code.
 
 | Variable | Read by | Meaning |
 |---|---|---|
-| `RUST_TEST_THREADS` | the test harness | CI sets `4` in the `linux` job. The job container has no CPU limit, so the default would be one thread per host core (16 on the dedicated runner) while the `musl` job compiles alongside; the runner is sized for 4 CPUs, and the suite's wall-clock tests need that headroom to be real. Locally the default is fine. |
+| `RUST_TEST_THREADS` | the test harness | CI sets `4` in the `linux` job. The job container has no CPU limit, so the default would be one thread per host core (16 or 32, depending on which node the dedicated runner pod lands on) while the `musl` job compiles alongside. Each of the two runner pods (`talos-prisma-airs-cli-0`/`-1`) requests 6 CPU shared by up to 4 concurrent jobs, and the suite's wall-clock tests need that headroom to be real. Locally the default is fine. |
 | `PATH` | `runner.rs` | Passed to every child; also where node is found for the npm launcher tests. |
 | `AIRS_TEST_NODE` | `tests/npm_package.rs` | Path to the node executable for the npm launcher tests (default: `node` on `PATH`). |
 | `AIRS_UPDATE_CLI_REFERENCE` | `tests/cli_reference.rs` | `1`: rewrite the docs site's command reference (`docs-site/docs/reference/commands/`) instead of checking it (§5.23); `scripts/cli-reference.sh` sets it. Any other value checks. |
