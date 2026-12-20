@@ -1,10 +1,15 @@
 name: Deploy Docs
 
-# Runs on the GitHub mirror. The Forgejo `docs-release` workflow creates the
-# `airs-docs-<full commit SHA>` tag after CI passed on main; the push mirror copies it here.
+# Runs on the GitHub mirror (cdot65/prisma-airs-cli). Forgejo branch protection requires
+# CI (linux, musl, docs-site) to pass before merging to main; the push mirror then syncs
+# main here and this workflow builds and deploys GitHub Pages directly.
 on:
   push:
-    tags: ['airs-docs-*']
+    branches: [main]
+    paths:
+      - 'docs-site/**'
+      - '.github/workflows/deploy-docs.yml'
+  workflow_dispatch:
 
 env:
   # Run JS actions (upload-pages-artifact/deploy-pages) on Node 24 — no newer major yet.
@@ -23,13 +28,6 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Verify Forgejo release source tag
-        env:
-          RELEASE_REF: ${{ github.ref_name }}
-          SOURCE_SHA: ${{ github.sha }}
-        run: |
-          expected="airs-docs-${SOURCE_SHA}"
-          test "$RELEASE_REF" = "$expected"
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
 
       # The Docusaurus site in docs-site/ is the only Node project in the repository;
