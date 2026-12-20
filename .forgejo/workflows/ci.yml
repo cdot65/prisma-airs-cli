@@ -24,7 +24,7 @@ env:
 
 jobs:
   linux:
-    runs-on: ubuntu-latest
+    runs-on: prisma-airs-cli
     timeout-minutes: 120
     env:
       CARGO_HOME: /opt/rust/cargo
@@ -139,7 +139,7 @@ jobs:
           cargo test --locked --test docs_consistency --test cli_reference
 
   musl:
-    runs-on: ubuntu-latest
+    runs-on: prisma-airs-cli
     timeout-minutes: 90
     env:
       CARGO_HOME: /opt/rust/cargo
@@ -301,7 +301,7 @@ jobs:
   # so a broken link or anchor fails this job. The command reference it publishes is
   # checked against the CLI by tests/cli_reference.rs in the linux job.
   docs-site:
-    runs-on: ubuntu-latest
+    runs-on: prisma-airs-cli
     timeout-minutes: 30
     steps:
       - uses: https://github.com/actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
