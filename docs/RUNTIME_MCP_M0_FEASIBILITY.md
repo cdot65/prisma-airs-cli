@@ -218,7 +218,7 @@ Cases were added and both are now caught.
    The contract forbids any subscriber that emits rmcp debug events (§1, rule 5).
 2. **Gateway backend binding is likely absent** (source inspection; contract §2.2).
    The spike enforces a signed `aud`, so M0.6 will either prove the binding or fail P1.
-3. **No step-up/`auth_time` support** in Bonbon or the gateway configuration, so admin
+3. **No step-up/`auth_time` support** in the gateway configuration, so admin
    option B is not expected to qualify; admin stays `disabled` (contract §3).
 4. **The Longhorn backup target is unencrypted** (NFS → nas1 → R2). The contract
    adopts an encrypted Longhorn class for the data volume, with Conjur custody plus
@@ -226,8 +226,8 @@ Cases were added and both are now caught.
 5. The baseline root Clippy failed on dead code in the unfinished B4 transfer module.
    M0 scoped `#[allow(dead_code)]` to that module and to `validate_transfer_fact`,
    with no behavior change (§6). The code moves to `airs-history-store` in M1.
-6. Bonbon accepts app-only tokens (`MCP_ALLOW_APP_ONLY=true`) and leaves the
-   assertion's `iss`/`aud` unchecked. airs-mcp intentionally does neither.
+6. airs-mcp intentionally refuses app-only tokens and checks the assertion's
+   `iss`/`aud`.
 
 ## 6. Root repository changes in M0
 

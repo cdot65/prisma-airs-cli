@@ -75,19 +75,15 @@ Caller authentication uses the existing Idira/Goshawks Entra delegation pattern.
 The gateway-to-backend hop uses OAuth 2.1 and an Entra app registration. Start
 authenticated; the earlier no-auth idea is canceled. Do not expose a bypass route.
 
-Use Bonbon as a reference, inspecting its actual code and qualified deployment
-behavior. Its upstream Entra token can represent the integration owner, while
-the gateway-signed assertion identifies the caller and agent. Never assume those
+The upstream Entra token can represent the integration owner, while the
+gateway-signed assertion identifies the caller and agent. Never assume those
 identities are interchangeable or that “OBO” establishes a particular grant on
 every hop. Require the plan's issuer/audience/expiry/tenant/gateway, signed backend
 binding, caller/agent/workspace association and per-invocation authorization.
 
-Reference source is available under:
+Reference infrastructure is available under:
 
-- `/home/cdot/development/redtail/bonbonboard/docs/adr/0004-gateway-sole-mcp-client.md`
-- `/home/cdot/development/redtail/bonbonboard/docs/adr/0005-agent-identity-via-identity-assertion.md`
-- `/home/cdot/development/redtail/bonbonboard/crates/auth/` and `crates/mcp/`
-- `/home/cdot/development/talos-cluster/bonbon/`, `goshawks/`, `aigw-goshawks/`
+- `/home/cdot/development/talos-cluster/goshawks/` and `aigw-goshawks/`
 
 Read each repository's instructions before working there. Source notes are not
 proof of current live settings. Do not print credentials, integration secrets,

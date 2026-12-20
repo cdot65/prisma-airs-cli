@@ -250,7 +250,7 @@ if [ -f "$TALOS/coredns/configmap.yaml" ]; then
         forward . 1.1.1.1 1.0.0.1
     }
 EOF
-    dim "  add it to $TALOS/coredns/configmap.yaml beside the mcp-backend-bonbon block"
+    dim "  add it to $TALOS/coredns/configmap.yaml as a new server block"
   fi
   if grep -qF "$HOST" "$TALOS/aigw-goshawks/values.yaml" 2>/dev/null \
     && grep -q "TRUSTED_CUSTOM_HOSTS" "$TALOS/aigw-goshawks/values.yaml"; then

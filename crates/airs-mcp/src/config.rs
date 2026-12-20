@@ -229,7 +229,7 @@ pub struct Server {
     /// Tests only: allow `http://127.0.0.1` JWKS origins. Production refuses it.
     #[serde(default)]
     pub allow_loopback_http_jwks: bool,
-    /// Backend TLS (the gateway connects over HTTPS, as for Bonbon). Required
+    /// Backend TLS (the gateway connects over HTTPS). Required
     /// unless `listen` is a loopback address.
     pub tls: Option<Tls>,
 }

@@ -92,7 +92,7 @@ Evidence: `.local/dev/runtime-mcp/m0.6/receipts.md`; contract §2.2, §2.3 and �
 | Supporting crates | Publish `airs-runtime-core` and `airs-mcp-client` in lockstep with `airs-cli`; keep history-store and MCP server workspace-only. This is an approved packaging design, not authorization to publish now. |
 | Optionality | No MCP selection means standalone CLI behavior. Explicit MCP selection uses the service and never silently falls back to live collection. No SQLite dependency or local database fallback in the CLI. |
 | Clients and routing | Claude Code and optional CLI client → AI gateway → private MCP backend in namespace `goshawks`. |
-| Caller authentication | Existing Idira/Goshawks Entra delegation flow at the gateway; OAuth 2.1 on the gateway-to-MCP connection. Bonbon is the reference integration. The earlier no-auth proposal is superseded. |
+| Caller authentication | Existing Idira/Goshawks Entra delegation flow at the gateway; OAuth 2.1 on the gateway-to-MCP connection. The earlier no-auth proposal is superseded. |
 | AIRS authentication | Server-managed management credentials and explicit application-bound scanner credentials. Caller tokens are not AIRS credentials. |
 | Authorization | Reader, Operator, Administrator, enforced by the service with validated identity. |
 | Tenant scope | One configured AIRS TSG at launch; credentials, jobs, history, and grants remain explicitly tenant-scoped. |
@@ -182,11 +182,10 @@ flowchart LR
 
 ### Gateway and caller identity
 
-Bonbon's source ADRs describe delegated Entra authorization-code plus PKCE on
-the upstream hop and a separate gateway-signed `X-User-JWT` identifying the agent.
-Its use of the word OBO does not establish Microsoft's assertion-based OBO grant
-on every hop. Their dated status includes pending-spike and identity-forwarding
-setup notes, so they are a reference, not proof of the current deployed flow.
+The expected flow is delegated Entra authorization-code plus PKCE on the upstream
+hop and a separate gateway-signed `X-User-JWT` identifying the agent. Calling this
+OBO does not establish Microsoft's assertion-based OBO grant on every hop. Source
+descriptions are a reference, not proof of the current deployed flow.
 
 The service validates both tokens on every invocation, including artifact reads:
 signature/approved algorithms, issuer, audience, expiry/not-before, Entra tenant,
@@ -207,8 +206,7 @@ launch TSG; no single-human assumption. Missing or ambiguous binding denies acce
 Require a signed per-backend audience/integration binding in the identity assertion,
 validated alongside the Entra audience. If the gateway cannot emit that binding,
 M0.6 must resolve the cross-backend replay threat before M1; workspace-only identity
-is not silently accepted as equivalent. Unknown agents receive no access. Bonbon's
-current optional claim checks do not establish this stronger binding.
+is not silently accepted as equivalent. Unknown agents receive no access.
 
 An acceptable alternative must cryptographically bind the assertion to this backend
 (for example, a dedicated per-integration signing key) or provide a demonstrated
@@ -224,9 +222,10 @@ and scopes. TLS and NetworkPolicy admit only the intended gateway backend path.
 
 M0 must specify and fixture-test the exact resource/scopes/audience combination;
 M0.6 must prove it through the deployed gateway and identity providers before
-extraction; M8 repeats proof on the final build. Bonbon needed its
+extraction; M8 repeats proof on the final build. A gateway integration needs its
 MCP URL as an Entra identifier URI to match the gateway resource parameter, while
-its access token audience remained the API client ID. Do not copy Bonbon IDs.
+its access token audience remains the API client ID. Do not reuse another
+integration's IDs.
 
 ### Permissions and audit
 
@@ -817,7 +816,7 @@ another review, preserving previous findings/scores. No phase inherits B3's scor
 
 | Phase | Chunks and deliverables | Exit gate |
 | --- | --- | --- |
-| **M0 Contract and integration feasibility** | M0.1 freeze package/API/CLI/config/job schemas and limits; M0.2 pin Rust MCP/OAuth/JWT/timezone dependencies and build minimal loopback server/client on MSRV; M0.3 specify Bonbon-derived token binding, scopes, PKCE/cache and gateway fixtures; M0.4 specify SQLite control/archive transactions, recovery, backup and singleton ownership; M0.5 update DESIGN/COMPATIBILITY roadmap and compatibility fixture inventory; M0.6 user-run disposable gateway/identity/CLI/storage feasibility spike before M1. | Reviewed contract, compiled dependency/transport prototype, packaging choice resolved, and actual feasibility receipts. Loopback evidence alone cannot pass this gate. |
+| **M0 Contract and integration feasibility** | M0.1 freeze package/API/CLI/config/job schemas and limits; M0.2 pin Rust MCP/OAuth/JWT/timezone dependencies and build minimal loopback server/client on MSRV; M0.3 specify token binding, scopes, PKCE/cache and gateway fixtures; M0.4 specify SQLite control/archive transactions, recovery, backup and singleton ownership; M0.5 update DESIGN/COMPATIBILITY roadmap and compatibility fixture inventory; M0.6 user-run disposable gateway/identity/CLI/storage feasibility spike before M1. | Reviewed contract, compiled dependency/transport prototype, packaging choice resolved, and actual feasibility receipts. Loopback evidence alone cannot pass this gate. |
 | **M1 Extract core and remove CLI database ownership** | M1.1 extract privacy/evidence/collection interfaces and renderers; M1.2 move SQLite/repository/reconciliation/work/transfer to server-owned package; M1.3 remove local retention adapters and migrate their tests to server domain; M1.4 retain direct/offline CLI behavior and package dependencies correctly. | CLI package graph excludes SQLite/server; direct CLI parity passes; old history/reconciliation/privacy tests exercise extracted code; no loss of frozen release artifacts. |
 | **M2 Protected MCP endpoint** | M2.1 Streamable HTTP, metadata, safe envelopes and limits; M2.2 two-token verification, explicit identity mapping and grants; M2.3 tenant-isolated read tools and audit; M2.4 config staging/reload and private health/maintenance routing. | Allow/deny fixtures cover invalid issuer/audience/owner-agent/workspace bindings, stale/revoked grants, per-request (stateless) and chunk reauthorization, ignored forwarded session IDs, the measured org-wide assertion audience bound by the upstream token, safe errors and no auth fallback. |
 | **M3 Durable control state and recovery** | M3.1 job/idempotency/cancel/state schema; M3.2 cross-database operation reconciliation and singleton worker ownership; M3.3 startup/maintenance recovery and consistent backup/restore; M3.4 fair bounded dispatch, policy checks and durable transport allowances. | Crash-point tests prove reservation-before-send, deduplication, cancellation, no budget reset, control-restore restrictions and preservation of corrupt/original data. |
@@ -924,7 +923,7 @@ real credentials or private report fixtures.
 ## Deployment and release boundaries
 
 Prepare GitOps manifests in the appropriate infrastructure repository, following
-its AGENTS and existing Goshawks/Bonbon patterns. Use dedicated resource names,
+its AGENTS and existing Goshawks patterns. Use dedicated resource names,
 Entra resource/client registrations, Conjur grants and service accounts; preserve
 unrelated Goshawks resources. Real IDs, TLS/DNS registration and Gateway assertion
 claims are deployment qualification inputs. No unauthenticated rollout as a
@@ -955,10 +954,9 @@ concrete later actions, not implied by completion of this plan review.
   [credential contract](RUNTIME_CREDENTIAL_CONTRACT.md),
   [phase reviews](RUNTIME_HISTORY_PHASE_REVIEWS.md), and
   [B4/B5 independent probes](RUNTIME_HISTORY_B4_B5_PRE_REVIEW.md).
-- Local Bonbon reference: `redtail/bonbonboard/docs/adr/0004-gateway-sole-mcp-client.md`,
-  `0005-agent-identity-via-identity-assertion.md`, and its auth/MCP middleware.
-  Infrastructure reference: `talos-cluster/bonbon`, `aigw-goshawks`, and Longhorn
-  storage/backup manifests. These are source-inspected patterns, not live receipts.
+- Infrastructure reference: `aigw-goshawks` and the Longhorn storage/backup
+  manifests in `talos-cluster`. These are source-inspected patterns, not live
+  receipts.
 - [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)
   and [transport](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports)
   define protocol requirements; integration must use a mutually supported version.

@@ -1,5 +1,5 @@
 {
-  "_comment": "Template modelled on talos-cluster/bonbon/gateway/production.json. Provision with `airs gateway mcp integrations` as for Bonbon; pass secrets via --configurations. PLACEHOLDERs are new airs-mcp registrations, never Bonbon IDs.",
+  "_comment": "Gateway integration template for the M0.6 spike. Provision with `airs gateway mcp integrations`; pass secrets via --configurations. PLACEHOLDERs are new airs-mcp registrations; never reuse another integration's IDs.",
   "name": "airs",
   "transport": "http",
   "url": "https://mcp-backend-airs.goshawks.io/mcp",
