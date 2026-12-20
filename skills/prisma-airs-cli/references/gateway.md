@@ -105,14 +105,17 @@ Follow this exact sequence (especially for custom/self-hosted OpenAI-compatible 
      --key-file /path/to/api-key \
      --output json
    ```
-3. **Enable model(s) on the integration** — `integrations models set` **replaces** the full list (run `models list` first if reusing an integration), and takes the **raw model ID** (from upstream `/v1/models`), **never** `@<provider-slug>/<model-id>`:
+3. **Enable model(s) & disable default catalog models** — OpenAI-catalog integrations default to `allow_all_models: true` with all built-in OpenAI models enabled, and `integrations models set` only updates slugs explicitly listed. Always use raw model IDs (from upstream `/v1/models`, **never** `@<provider-slug>/<model-id>`), set `--allow-all-models false`, and disable unwanted default catalog entries:
    ```bash
-   airs gateway integrations models list <integration-id> --output json
-   airs gateway integrations models set <integration-id> --model <raw-model-id>=true --output json
+   airs gateway integrations models list <integration-id> --output json \
+     | jq '{allow_all_models: false, models: ([.[] | {slug, enabled: (.slug == "<raw-model-id>")}] + [{slug: "<raw-model-id>", enabled: true}] | unique_by(.slug))}' \
+     > /tmp/integration-models.json
+   airs gateway integrations models set <integration-id> --file /tmp/integration-models.json --output json
    ```
-4. **Bind the integration to the workspace** — always pass `--preserve-existing`, plus `--create-default-provider true --default-provider-slug <provider-slug>` to auto-create the workspace provider binding:
+4. **Bind the integration to the workspace** — pass `--global-access false` (keeps `global_workspace_access` explicit so `workspaces list` validates cleanly), `--preserve-existing`, and `--create-default-provider true --default-provider-slug <provider-slug>`:
    ```bash
    airs gateway integrations workspaces set <integration-id> \
+     --global-access false \
      --workspace-binding <workspace-uuid>=true \
      --preserve-existing \
      --create-default-provider true \

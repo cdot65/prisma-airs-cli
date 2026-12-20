@@ -200,31 +200,41 @@ airs gateway integrations create \
 
 Record the returned integration `<integration-id>` UUID.
 
-### 3. Enable model bindings on the integration
+### 3. Enable model bindings on the integration (and disable default catalog models)
 
-`integrations models set` **replaces** the integration's full model list, so inspect
-existing bindings first if you are adding to an existing integration. Pass the **raw model
-ID** advertised by the upstream `/v1/models` endpoint (for example `qwen4-35b-a3b`) — do
-**not** prefix it with `@<integration-slug>/`:
+`integrations models set` updates only the model slugs you list — it does **not** disable
+unlisted models, and an OpenAI-catalog integration starts with `allow_all_models: true` and
+all default OpenAI models enabled. Always pass `--allow-all-models false`, pass the **raw
+model ID** advertised by the upstream `/v1/models` endpoint (for example `qwen4-35b-a3b`)
+without any `@<integration-slug>/` prefix, and disable the default OpenAI catalog models so
+only your model(s) are exposed:
 
 ```sh
+# Inspect existing bindings first if you are adding to an existing integration
 airs gateway integrations models list <integration-id> --output json
 
+# Disable default catalog models and enable only your target model(s)
+airs gateway integrations models list <integration-id> --output json \
+  | jq '{allow_all_models: false, models: [.[] | {slug, enabled: (.slug == "<raw-model-id>")}]}' \
+  > /tmp/integration-models.json
+
 airs gateway integrations models set <integration-id> \
-  --model <raw-model-id>=true \
+  --file /tmp/integration-models.json \
   --output json
 ```
 
+*(If your upstream model ID is not yet in the integration's list, add `{"slug": "<raw-model-id>", "enabled": true}` to the `models` array or pass `--model <raw-model-id>=true` alongside `--file`.)*
+
 ### 4. Bind the integration to the workspace
 
-Always pass `--preserve-existing` so existing workspace bindings are kept, and pass
+Always pass `--global-access false` (unless you intentionally want org-wide access) and
+`--preserve-existing` so existing workspace bindings are kept, plus
 `--create-default-provider true --default-provider-slug <slug>` to create the workspace
 provider binding automatically:
 
 ```sh
-airs gateway integrations workspaces list <integration-id> --output json
-
 airs gateway integrations workspaces set <integration-id> \
+  --global-access false \
   --workspace-binding <workspace-uuid>=true \
   --preserve-existing \
   --create-default-provider true \
