@@ -129,7 +129,7 @@ airs gateway api-keys service rotate <id> --secret-output ./rotated.json
 airs gateway integrations create --ai-provider openai --name openai-prod --slug openai-prod --tag env=prod --key-stdin < provider.key
 airs gateway integrations update <id> --clear-tags
 airs gateway integrations workspaces set <id> --workspace-binding ws-main-a-349e0e=true --preserve-existing
-airs gateway egress-allowlist create --host api.openai.com --description "OpenAI API"
+airs gateway egress-allowlist create --domain api.openai.com --description "OpenAI API"
 airs gateway egress-allowlist update <id> --clear-description
 airs gateway egress-allowlist delete <id> --force
 airs gateway deployments update <id> --rotate-auth true --secret-output ./edge-credentials.json
@@ -150,6 +150,107 @@ request and never overwritten; `--show-secret` is refused. Deletes, archives (a
 updates that replace a resource's authentication (a deployment's `--auth-settings`, an MCP
 integration's `--auth-type` or credentials) ask for confirmation (`--force` skips it; without a terminal they are refused); deletes print nothing on stdout and every write acknowledges on stderr. Provider credentials come from `--key-file`, piped `--key-stdin` or a hidden prompt;
 inline `--key`, `--scim-token`, `--credential` and `--header` values are accepted with a warning. An interrupted write says what may have changed.
+
+## Onboarding a provider integration and model
+
+To onboard a new provider integration (such as a self-hosted OpenAI-compatible endpoint) and
+expose a model inside a workspace, run these steps in order:
+
+### 1. Look up the workspace UUID, provider catalog UUID, and egress allowlist
+
+```sh
+# Target workspace UUID
+airs workspaces list --output json
+
+# Provider catalog slug and UUID accepted by --ai-provider / --ai-provider-id
+# (for example, some tenants expose OpenAI as slug "open-ai" rather than "openai")
+airs gateway integrations providers --output json \
+  | jq '.[] | select((.slug // .name // "") | test("openai|custom"; "i")) | {id, slug, name}'
+
+# Check existing organisation integrations and egress allowlist domains
+airs gateway integrations list --output json
+airs gateway egress-allowlist list --output json
+```
+
+If your integration uses a custom `--base-url` whose bare hostname is not yet on the
+organisation egress allowlist, add the bare hostname first (no scheme, port or path;
+omitting this step causes `integrations create` with `--base-url` to fail with `AB01`):
+
+```sh
+airs gateway egress-allowlist create \
+  --domain llm.example.com \
+  --description "Self-hosted LLM endpoint" \
+  --output json
+```
+
+### 2. Create the organisation provider integration
+
+Pass the upstream provider credential via `--key-file` or `--key-stdin` (never inline in
+shell history), and include `/v1` in `--base-url` for OpenAI-compatible endpoints:
+
+```sh
+airs gateway integrations create \
+  --ai-provider-id <provider-catalog-uuid> \
+  --name "My Custom Model" \
+  --slug my-provider \
+  --base-url "https://llm.example.com/v1" \
+  --key-file /path/to/provider-api-key \
+  --output json
+```
+
+Record the returned integration `<integration-id>` UUID.
+
+### 3. Enable model bindings on the integration
+
+`integrations models set` **replaces** the integration's full model list, so inspect
+existing bindings first if you are adding to an existing integration. Pass the **raw model
+ID** advertised by the upstream `/v1/models` endpoint (for example `qwen4-35b-a3b`) — do
+**not** prefix it with `@<integration-slug>/`:
+
+```sh
+airs gateway integrations models list <integration-id> --output json
+
+airs gateway integrations models set <integration-id> \
+  --model <raw-model-id>=true \
+  --output json
+```
+
+### 4. Bind the integration to the workspace
+
+Always pass `--preserve-existing` so existing workspace bindings are kept, and pass
+`--create-default-provider true --default-provider-slug <slug>` to create the workspace
+provider binding automatically:
+
+```sh
+airs gateway integrations workspaces list <integration-id> --output json
+
+airs gateway integrations workspaces set <integration-id> \
+  --workspace-binding <workspace-uuid>=true \
+  --preserve-existing \
+  --create-default-provider true \
+  --default-provider-slug my-provider \
+  --output json
+```
+
+### 5. Verify workspace visibility and run a test inference call
+
+Confirm the provider binding appears on the workspace's data plane, verify your tenant's
+`gatewayInferenceEndpoint` includes `/v1` (otherwise inference calls POST to
+`/chat/completions` and fail with HTTP `404`), and test with `@<provider-slug>/<raw-model-id>`:
+
+```sh
+airs gateway providers list --workspace <workspace-uuid> --output json
+
+# Ensure gatewayInferenceEndpoint includes /v1 (one-time per tenant)
+airs tenant set <tenant-name> gatewayInferenceEndpoint https://gateway.example.com/v1
+
+airs gateway inference chat \
+  --model @my-provider/<raw-model-id> \
+  --output json -- "Say hello"
+```
+
+> A guided single-command `airs workflows` automation for this sequence is tracked in
+> [cdot.io/prisma-airs-cli#8](https://git.cdot.io/cdot.io/prisma-airs-cli/issues/8).
 
 ## Previewing deployment updates and service-key creation
 

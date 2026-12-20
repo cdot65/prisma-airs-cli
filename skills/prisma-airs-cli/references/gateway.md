@@ -87,6 +87,45 @@ airs gateway plugins list --output json
 Request bodies merge in precedence order: `--file <json>` < named flags < `--set <path=value>`
 (typed JSON) / `--set-string <path=value>` (literal string). YAML files are refused.
 
+### Onboarding a provider integration & model into a workspace
+
+Follow this exact sequence (especially for custom/self-hosted OpenAI-compatible endpoints):
+
+1. **Discover IDs & allowlist first:**
+   - `airs workspaces list --output json` (get target `<workspace-uuid>`)
+   - `airs gateway integrations providers --output json` (get exact catalog UUID for `--ai-provider-id`; note some tenants use slug `open-ai` rather than `openai`)
+   - `airs gateway egress-allowlist list --output json` — for custom `--base-url` hosts, ensure the **bare hostname** (no scheme/port) is allowlisted via `airs gateway egress-allowlist create --domain <host> --output json` **before** creating the integration, or creation fails with `AB01`.
+2. **Create (or reuse) the org integration** using `--key-file` / `--key-stdin` (include `/v1` in `--base-url` for OpenAI-compatible hosts):
+   ```bash
+   airs gateway integrations create \
+     --ai-provider-id <catalog-uuid> \
+     --name "<Display Name>" \
+     --slug <provider-slug> \
+     --base-url "https://<host>/v1" \
+     --key-file /path/to/api-key \
+     --output json
+   ```
+3. **Enable model(s) on the integration** — `integrations models set` **replaces** the full list (run `models list` first if reusing an integration), and takes the **raw model ID** (from upstream `/v1/models`), **never** `@<provider-slug>/<model-id>`:
+   ```bash
+   airs gateway integrations models list <integration-id> --output json
+   airs gateway integrations models set <integration-id> --model <raw-model-id>=true --output json
+   ```
+4. **Bind the integration to the workspace** — always pass `--preserve-existing`, plus `--create-default-provider true --default-provider-slug <provider-slug>` to auto-create the workspace provider binding:
+   ```bash
+   airs gateway integrations workspaces set <integration-id> \
+     --workspace-binding <workspace-uuid>=true \
+     --preserve-existing \
+     --create-default-provider true \
+     --default-provider-slug <provider-slug> \
+     --output json
+   ```
+5. **Verify & test inference** — ensure `gatewayInferenceEndpoint` includes `/v1` (missing `/v1` causes HTTP `404` on `/chat/completions`), and pass `@<provider-slug>/<raw-model-id>`:
+   ```bash
+   airs gateway providers list --workspace <workspace-uuid> --output json
+   airs tenant set <tenant-name> gatewayInferenceEndpoint https://<gateway-host>/v1
+   airs gateway inference chat --model @<provider-slug>/<raw-model-id> --output json -- "Say hello"
+   ```
+
 ## 3. Telemetry, audit logs & environment report
 
 Every `gateway telemetry` subcommand requires `--workspace <ref>` (slug, UUID, or unique display
