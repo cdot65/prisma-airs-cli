@@ -4,8 +4,10 @@
 //! (output formats, paging numbers, tenant names), so usage errors match the
 //! TypeScript wording instead of clap's.
 
+mod browser;
 mod dlp;
 mod gateway;
+mod iam;
 mod mcp;
 mod modelsec;
 mod output_table;
@@ -14,7 +16,9 @@ mod redteam;
 mod runtime;
 mod scopes;
 mod strata;
+mod subscription;
 mod supplychain;
+mod tenancy;
 mod tenant;
 mod workflows;
 mod workspaces;
@@ -22,8 +26,10 @@ mod workspaces;
 #[cfg(test)]
 mod tests;
 
+pub use browser::*;
 pub use dlp::*;
 pub use gateway::*;
+pub use iam::*;
 pub use mcp::*;
 pub use modelsec::*;
 pub use output_table::{LEAF_OUTPUT, leaf_output_help};
@@ -32,7 +38,9 @@ pub use redteam::*;
 pub use runtime::*;
 pub use scopes::*;
 pub use strata::*;
+pub use subscription::*;
 pub use supplychain::*;
+pub use tenancy::*;
 pub use tenant::*;
 pub use workflows::*;
 pub use workspaces::*;
@@ -83,6 +91,9 @@ pub struct GlobalArgs {
 
 #[derive(Subcommand)]
 pub enum TopCommand {
+    /// Manage Prisma Access Browser users, devices, apps, assets, integrations, and config (/seb-api/v1)
+    #[command(visible_aliases = ["prisma-browser", "seb"])]
+    Browser(BrowserGroup),
     /// Manage tenants (the only configuration source)
     #[command(after_help = TENANT_EXAMPLES)]
     Tenant(TenantGroup),
@@ -91,6 +102,8 @@ pub enum TopCommand {
     Doctor,
     /// Manage and observe Prisma AIRS AI Gateway resources
     Gateway(GatewayGroup),
+    /// Manage SCM IAM identities, roles, permissions, scopes, access policies, and OAuth userinfo
+    Iam(IamGroup),
     /// Optional runtime MCP service: connections and sign-in
     Mcp(McpGroup),
     /// AI Model Security operations — groups, rules, scans
@@ -104,8 +117,14 @@ pub enum TopCommand {
     Scopes(ScopesGroup),
     /// Manage Palo Alto Networks Strata Cloud Manager (NGFW & Prisma Access)
     Strata(StrataGroup),
+    /// Manage SCM subscription application instances and claimed licenses (/subscription/v1)
+    #[command(visible_alias = "subscriptions")]
+    Subscription(SubscriptionGroup),
     /// AI Supply Chain agent and skill scan telemetry (experimental, OAuth)
     Supplychain(SupplychainGroup),
+    /// Manage SCM Tenant Service Groups and hierarchy (/tenancy/v1)
+    #[command(visible_aliases = ["tsgs", "tsg"])]
+    Tenancy(TenancyGroup),
     /// Run guided multi-step operational workflows across Prisma AIRS resources
     #[command(visible_alias = "workflow")]
     Workflows(WorkflowsGroup),

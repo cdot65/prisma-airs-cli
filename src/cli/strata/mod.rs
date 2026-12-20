@@ -1,5 +1,6 @@
 //! CLI definitions for `airs strata` / `scm strata` (`docs/STRATA_CLI_DESIGN.md`).
 
+mod adem;
 mod deployment;
 mod identity;
 mod incidents;
@@ -10,7 +11,9 @@ mod objects;
 mod operations;
 mod security;
 mod setup;
+mod ztna;
 
+pub use adem::*;
 pub use deployment::*;
 pub use identity::*;
 pub use incidents::*;
@@ -21,6 +24,7 @@ pub use objects::*;
 pub use operations::*;
 pub use security::*;
 pub use setup::*;
+pub use ztna::*;
 
 use crate::strata::container::ContainerArgs;
 use crate::strata::list_query::StrataListArgs;
@@ -68,6 +72,10 @@ pub enum StrataCommand {
     /// Strata Cloud Manager Network services (30 services: tunnels, zones, QoS, DNS, NAT, PBF, 9 interfaces, 10 routing/BGP/OSPF)
     #[command(visible_alias = "net")]
     Network(Box<NetworkGroup>),
+    /// Prisma Access ZTNA Connector v2.0 (tenant, connector-groups, connectors, images, applications, subnets, wildcards, discovered-applications)
+    Ztna(Box<ZtnaGroup>),
+    /// Prisma Access Autonomous Digital Experience Management (ADEM) Telemetry v2 (13 read-only endpoints)
+    Adem(AdemGroup),
 }
 
 /// Shared additive override flags for Strata `create` and `update` commands.

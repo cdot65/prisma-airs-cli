@@ -1,4 +1,4 @@
-# Tenants, Diagnostics, Workspaces & IAM Scopes
+# Tenants, Diagnostics, Workspaces & Platform
 
 ## 1. Tenant configuration (`airs tenant`)
 
@@ -20,6 +20,7 @@ printf '%s\n' "$INF_KEY" | airs tenant set prod gatewayInferenceApiKey --stdin
 airs tenant switch prod
 airs tenant set prod defaultOutput json
 airs tenant set prod workspaceServiceEndpoint https://api.strata.paloaltonetworks.com
+airs tenant set prod strataDefaultFolder Texas
 airs tenant unset prod defaultOutput
 airs tenant delete old-tenant --force
 ```
@@ -42,9 +43,9 @@ airs tenant scanners delete-snapshot <tenant> --file <snapshotPath> --force
 
 ## 2. Preflight diagnostics (`airs doctor`)
 
-`airs doctor` runs 9 checks (`Executable`, `Tenant`, `Config file`, `Environment`,
-`Scanner credentials`, `Management credentials`, `Scanner API`, `Management OAuth`,
-`Gateway API`). It exits `1` when any check has `status: "fail"` while still printing the
+`airs doctor` runs preflight checks covering `Executable`, `Tenant`, `Config file`, `Environment`,
+`Scanner credentials`, `Management credentials`, `Scanner API`, `Management OAuth`, `Gateway API`,
+and `Strata API`. It exits `1` when any check has `status: "fail"` while still printing the
 JSON array `{name, status, detail, hint?}` to stdout.
 
 ```bash
@@ -67,9 +68,8 @@ Gateway, and AI Red Team). Workspace-scoped `airs runtime` management commands (
 Service** (`/airs/workspace/v1`, configurable via `workspaceServiceEndpoint`). Pass
 `--plane data` or `--plane admin` when you explicitly need legacy AI Gateway planes.
 
-> Legacy `airs gateway workspaces` and `airs gateway scopes` are deprecated aliases that
-> forward here with a deprecation warning. Always prefer top-level `airs workspaces` and
-> `airs scopes`.
+> Legacy `airs gateway workspaces` is a deprecated alias that forwards here with a deprecation
+> warning. Always prefer top-level `airs workspaces`.
 
 ```bash
 # List and read workspaces
@@ -80,93 +80,22 @@ airs workspaces get <uuid-or-name> --output json                 # Workspace Ser
 airs workspaces get <uuid-or-slug> --plane data --output json    # Gateway data plane
 airs workspaces get <uuid-or-slug> --plane admin --output json   # Gateway admin plane
 
-# Update a workspace (Workspace Service default; --plane admin for Gateway settings)
+# Create and update workspaces
+airs workspaces create --name Production --description "Production apps" --output json
 airs workspaces update <uuid-or-name> --description "Production workloads" --output json
 airs workspaces update <uuid-or-name> --clear-description --output json
 airs workspaces update <uuid-or-slug> --plane admin --metadata '{"env":"prod"}' --output json
+
+# Create with Gateway admin-plane settings (defaults, rate/usage limits)
+airs workspaces create --name Production --plane admin \
+  --metadata '{"env":"prod"}' \
+  --rate-limits '[{"type":"requests","unit":"rpm","value":100}]' --output json
 
 # Archive (soft delete on Gateway admin plane — no hard delete exists)
 airs workspaces archive <uuid-or-slug> --force
 ```
 
-### Three-step workspace provisioning workflow
-
-`airs workspaces create --name <name>` automatically orchestrates the required 3-step flow
-and rolls back the created IAM scope if workspace creation fails:
-
-1. Creates the IAM scope (`ws_<name>_<suffix>` or `--scope-name <scope>`).
-2. Creates the workspace bound to that scope.
-3. Binds the IAM scope to the workspace and verifies the record.
-
-```bash
-# Automatic 3-step creation (recommended)
-airs workspaces create --name Production --description "Production apps" --output json
-
-# Automatic 3-step creation with an explicit scope name
-airs workspaces create --name Production --scope-name ws_production_bx7qw0 --output json
-
-# Bind a pre-existing IAM scope instead of creating one
-airs workspaces create --name Staging --scope-name ws_staging_q1x8mz --existing-scope --output json
-
-# Create with Gateway admin-plane settings (users, defaults, rate/usage limits)
-airs workspaces create --name Production --plane admin \
-  --metadata '{"env":"prod"}' \
-  --rate-limits '[{"type":"requests","unit":"rpm","value":100}]' --output json
-```
-
-### Guided 4-step easy button (`airs workflows workspace-bootstrap`, alias `workflow`)
-
-Orchestrate **IAM scope → Workspace Service workspace → bind → assign CLI service account
-(`mgmtClientId`) and additional principals** in one declarative command, with offline
-`--dry-run` planning, per-step toggles, idempotent `409` duplicate handling, and structured
-partial-failure receipts with exact `resumeCommands`:
-
-```bash
-# Preview the 4-step plan offline (zero API calls)
-airs workflows workspace-bootstrap --name Billing --description "Billing workloads" --dry-run --output json
-
-# Run all 4 steps (assigns active tenant mgmtClientId as superuser by default) + extra user
-airs workflows workspace-bootstrap --name Billing --description "Billing workloads" \
-  --assign alice@example.com:view_only_admin --output json
-
-# Reuse an existing workspace/scope, skip bind, customize self-role, or opt out of self-assignment
-airs workflows workspace-bootstrap --workspace Billing --existing-scope --skip-bind \
-  --self-role view_only_admin --assign bob@example.com:superuser --output json
-airs workflows workspace-bootstrap --name Staging --skip-bind --no-assign-self --output json
-```
-
-## 4. IAM scopes & access policies (`airs scopes`, alias `scope`)
-
-Manage SCM IAM scopes (`/iam/v1/scopes`) and IAM access policies (`/iam/v1/access_policies`,
-alias `policies`) directly when inspecting permissions, assigning users or service accounts
-to scopes, or executing the 3-step provisioning flow manually:
-
-```bash
-airs scopes list --output json
-airs scopes get ws_production_bx7qw0 --output json
-airs scopes create --name ws_production_bx7qw0 --description "Production scope" --output json
-airs scopes bind ws_production_bx7qw0 --workspace 35fb1b16-e94a-48ce-861e-55eb136b6069 --output json
-airs scopes unbind ws_production_bx7qw0 --workspace 35fb1b16-e94a-48ce-861e-55eb136b6069 --output json
-airs scopes assign ws_production_bx7qw0 --principal alice@example.com --role superuser --output json
-airs scopes assign ws_production_bx7qw0 --principal alice@example.com --role view_only_admin --output json
-airs scopes delete ws_production_bx7qw0 --force
-
-# IAM access policies CRUD (scope, tenant root, or explicit PRN)
-airs scopes access-policies list --output json
-airs scopes access-policies list --scope ws_production_bx7qw0 --output json
-airs scopes access-policies list --principal alice@example.com --role view_only_admin --output json
-airs scopes access-policies get <policyId> --output json
-airs scopes access-policies create --principal alice@example.com --role superuser --scope ws_production_bx7qw0 --output json
-airs scopes access-policies create --principal alice@example.com --role view_only_admin --tenant-root --output json
-airs scopes access-policies create --principal alice@example.com --role superuser --resource prn:123456789::::ws_production_bx7qw0 --output json
-airs scopes access-policies delete <policyId> --force
-```
-
-> Built-in SCM IAM role slugs include `superuser` (full admin) and `view_only_admin`
-> (read-only admin); custom role identifiers are also accepted. Access-policy `create`,
-> `assign`, and `delete` are non-replayable single-attempt mutations.
-
-### Troubleshooting `403` workspace permission errors
+### Troubleshooting `403` workspace access errors
 
 Run the bundled cross-plane diagnostic script first:
 
@@ -174,8 +103,45 @@ Run the bundled cross-plane diagnostic script first:
 scripts/airs-workspace-diagnose.sh <workspace-name-slug-or-uuid> --output text
 ```
 
-Or inspect manually:
-1. Run `airs workspaces get <ref> --plane admin --output json` (check `status` and `scopeName`).
-2. Run `airs scopes get <scopeName> --output json` and verify the workspace `slug`/`id` appears in `resources`.
-3. If missing from `resources`, bind with `airs scopes bind <scopeName> --workspace <slug-or-id>`.
-4. If already bound yet `--plane data` returns `403`, inspect assignments with `airs scopes access-policies list --scope <scopeName> --output json` and grant access with `airs scopes assign <scopeName> --principal <principal> --role <role>`.
+Or inspect workspace state across planes:
+1. Run `airs workspaces get <ref> --plane admin --output json` to check workspace `status` and configuration.
+2. Run `airs workspaces list --output json` to verify visibility on the Workspace Service.
+3. If the workspace is active yet data-plane calls still return `403`, confirm access permissions with your tenant administrator.
+
+## 4. Multi-step operational workflows (`airs workflows`, alias `workflow`)
+
+The CLI includes a top-level **`airs workflows`** command (alias `workflow`) that automates
+common multi-step operational tasks — including bootstrapping a workspace (`workspace-bootstrap`)
+and deploying dependency-ordered Strata Cloud Manager configuration bundles (`strata-deploy`) —
+with offline `--dry-run` previews and structured resume receipts.
+
+Always inspect the live CLI help first so the agent/harness learns the exact available subcommands,
+flags, and safety toggles before proposing or running a workflow:
+
+```bash
+airs workflows --help
+airs workflows workspace-bootstrap --help
+airs workflows strata-deploy --help
+```
+
+## 5. Tenancy (`airs tenancy`) & Subscription (`airs subscription`)
+
+Tenant Service Groups (`/tenancy/v1`) and Subscription (`/subscription/v1`) share existing `mgmt*`
+OAuth or `strataBearerToken` credentials:
+
+```bash
+# Tenancy (aliases: tsgs, tsg)
+airs tenancy list --hierarchy --output json
+airs tenancy get 1234567890 --output json
+airs tenancy create --display-name "Production Child TSG" --parent-id 1234567890 --output json
+airs tenancy update 1234567890 --display-name "Updated TSG" --output json
+airs tenancy ancestors 1234567890 --sort asc --include-self --output json
+airs tenancy children 1234567890 --hierarchy --output json
+airs tenancy delete 1234567890 --force
+
+# Subscription (alias: subscriptions; instances list redacts auth_code & extra.wildfire_api_key)
+airs subscription instances list --with-children --output json
+airs subscription instances create-free --app-id strata_logging_service --support-account-id 10001 --support-account-name "Acme Corp" --region americas --accept-eula --output json
+airs subscription instances onboard --file onboard.json --output json
+airs subscription licenses list --output json
+```

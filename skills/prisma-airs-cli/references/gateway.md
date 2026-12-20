@@ -4,9 +4,9 @@
 audit logs, environment reports, and runtime inference (separate `gatewayInferenceApiKey` —
 no SCM OAuth required).
 
-> For workspaces and IAM scopes, use top-level `airs workspaces` and `airs scopes`
-> (see [tenants-and-workspaces.md](tenants-and-workspaces.md)); `gateway workspaces` and
-> `gateway scopes` are deprecated aliases.
+> For workspaces, use top-level `airs workspaces`
+> (see [tenants-and-workspaces.md](tenants-and-workspaces.md)); `gateway workspaces` is a
+> deprecated alias.
 
 ## 1. Workspace-scoped data-plane resources
 

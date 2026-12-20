@@ -3,6 +3,23 @@
 Release notes for each version are in [docs/RELEASE-NOTES/](docs/RELEASE-NOTES/). This
 file records the changes to the repository itself.
 
+## 9.7.0 (2026-12-20)
+
+- **Adopt `scm-sdk = "=0.9.1"`, adding SCM IAM, Tenancy, Subscription, Prisma Access ZTNA Connector v2.0, ADEM Telemetry v2, and complete Prisma Access Browser parity (126/126 ops).**
+  Release notes: [9.7.0](docs/RELEASE-NOTES/9.7.0.md).
+  - **SDK bump & platform client wiring.** Updated all workspace crates to `scm-sdk = "=0.9.1"` (`PAN-AIRS/0.9.1-rust-sdk`) with `iam`, `tenancy`, `subscription`, `prisma-access`, and `prisma-browser` features; raised `StrataClients` response cap to 64 MiB (ZTNA diagnostic archives) and `PlatformClients` to 32 MiB (Prisma Browser Terraform exports).
+  - **Shared SCM Platform services (`airs iam`, `airs tenancy`, `airs subscription`):**
+    - `airs iam`: complete `/iam/v1/*` (`service-accounts` with `0600` `--secret-file`, `users`, `roles`, `custom-roles`, `permissions`, `permission-sets`, `scopes`, `access-policies`) plus OAuth `userinfo` (`/auth/v1/oauth2/userinfo`).
+    - `airs tenancy` (aliases `tsgs`, `tsg`): Tenant Service Groups CRUD plus `ancestors` and `children` hierarchy queries.
+    - `airs subscription` (alias `subscriptions`): `instances` (`list` with automatic `auth_code`/`wildfire_api_key` redaction, `create-free`, `onboard`) and `licenses list`.
+  - **Prisma Access ZTNA & ADEM (`airs strata ztna`, `airs strata adem`):**
+    - `airs strata ztna`: all 8 subclients / 61 operations across 37 OpenAPI paths (`tenant`, `connector-groups`, `connectors`, `connector-images`, `applications`, `subnets`, `wildcards`, `discovered-applications`), `token_secret`/`token_active` redaction while preserving `token_state`, and atomic bounded pcap & tech-support downloads.
+    - `airs strata adem`: all 13 read-only ADEM Telemetry v2 endpoints with `--tenant-id` (`Prisma-Tenant`), `--sub-tenant` (`Prisma-SubTenant`), and `--request-id` (`Prisma-Client-RequestId`) header forwarding.
+  - **Prisma Access Browser (`airs browser`, aliases `prisma-browser`, `seb`, 126/126 ops):**
+    - 12 core & operations subclients (78 ops): `users`, `user-groups` (incl. preview `members`), `devices`, `device-groups`, `applications` + `plugins`, `application-groups`, `application-tags` (preview), multipart binary `assets` (6 types surfacing normalized `assetId`, incl. preview `upload-eula`), `user-requests`, `evidences` (preview `recordings` & `screenshots`), `integrations` (`cloud-storage` with `--client-secret-stdin` / `--service-account-key-file` secret scrubbing + `idp-application-sync`), and `config` (`pending-changes`, `publish`, preview `partial-publish` & `discard`, `export-terraform`).
+    - Complete `policy` engine across all 4 planes (`access-and-data`, `customization`, `security`, `sign-in`, 12 ops each = 48 ops): `overview`, `positions replace|patch`, `rules create|get|patch|delete`, and `sections create|get|update|patch|delete [--delete-rules true|false]`.
+  - **Docs & agent skill.** Added Docusaurus guides for `platform` and `browser`, expanded `strata`, regenerated all CLI reference pages, added `skills/prisma-airs-cli/references/browser.md`, updated `SKILL.md` (`min-cli-version: "9.7.0"`), and bumped `scripts/airs-preflight.sh` minimum version to `9.7.0`.
+
 ## 9.6.0 (2026-12-19)
 
 - **Adopt `scm-sdk = "=0.8.0"`, `scm` binary alias, full Strata Cloud Manager & Prisma Access CLI (93/93 services), and `airs workflows strata-deploy`.**

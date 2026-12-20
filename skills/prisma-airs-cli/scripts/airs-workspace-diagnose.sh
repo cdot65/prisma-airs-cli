@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Diagnose Prisma AIRS workspace identity and 403 IAM scope mismatches.
+# Diagnose Prisma AIRS workspace identity and 403 scope binding mismatches.
 # Read-only: cross-checks a workspace reference across Workspace Service,
-# Gateway data plane, Gateway admin plane, and SCM IAM scopes.
+# Gateway data plane, Gateway admin plane, and workspace scope bindings.
 set -euo pipefail
 
 ref=""
@@ -217,7 +217,7 @@ def format_text(report: dict) -> str:
         )
     sc = report["scope"]
     lines.append(
-        f"IAM scope: name={sc['name'] or 'unknown'}, exists={sc['exists']}, bound={sc['boundToWorkspace']}"
+        f"Scope binding: name={sc['name'] or 'unknown'}, exists={sc['exists']}, bound={sc['boundToWorkspace']}"
     )
     if report["findings"]:
         lines.append("Findings:")
@@ -309,7 +309,7 @@ if found_anywhere:
             {
                 "severity": "warn",
                 "code": "SCOPE_NAME_UNKNOWN",
-                "message": "Could not determine an IAM scope name for this workspace.",
+                "message": "Could not determine a scope name for this workspace.",
             }
         )
         next_steps.append("Inspect scopes with `airs scopes list --output json`.")
@@ -318,11 +318,11 @@ if found_anywhere:
             {
                 "severity": "error",
                 "code": "SCOPE_UNREADABLE_OR_MISSING",
-                "message": f"IAM scope '{scope_name}' could not be retrieved: {scope_err}",
+                "message": f"Scope '{scope_name}' could not be retrieved: {scope_err}",
             }
         )
         next_steps.append(
-            f"Verify scope '{scope_name}' exists (`airs scopes list --output json`) and your service account has IAM scope read permissions."
+            f"Verify scope '{scope_name}' exists (`airs scopes list --output json`) and your service account has read permissions."
         )
     elif not bound:
         target_ref = merged.get("id") or merged.get("slug") or ref
@@ -330,7 +330,7 @@ if found_anywhere:
             {
                 "severity": "error",
                 "code": "SCOPE_NOT_BOUND",
-                "message": f"IAM scope '{scope_name}' exists but is not bound to workspace '{target_ref}'.",
+                "message": f"Scope '{scope_name}' exists but is not bound to workspace '{target_ref}'.",
             }
         )
         next_steps.append(f"Bind the scope: `airs scopes bind {scope_name} --workspace {target_ref} --output json`")
@@ -345,7 +345,7 @@ if found_anywhere:
         )
         if scope_name and bound:
             next_steps.append(
-                f"Scope '{scope_name}' is bound; inspect assignments with `airs scopes access-policies list --scope {scope_name} --output json` or grant access with `airs scopes assign {scope_name} --principal <principal> --role <superuser|view_only_admin>`."
+                f"Scope '{scope_name}' is bound, yet data-plane access was denied; confirm workspace permissions with your tenant administrator."
             )
 
 ok = found_anywhere and not any(f["severity"] == "error" for f in findings)

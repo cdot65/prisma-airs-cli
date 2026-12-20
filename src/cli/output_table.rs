@@ -2657,6 +2657,655 @@ pub const LEAF_OUTPUT: &[(&[&str], FormatPolicy)] = &[
         &["strata", "network", "route-prefix-lists", "load"],
         RENDERS,
     ),
+    // Top-level IAM (`airs iam`, scm-sdk 0.9.1).
+    (&["iam", "service-accounts", "list"], TENANT_DEFAULT),
+    (&["iam", "service-accounts", "get"], TENANT_DEFAULT),
+    (&["iam", "service-accounts", "create"], TENANT_DEFAULT),
+    (&["iam", "service-accounts", "update"], TENANT_DEFAULT),
+    (&["iam", "service-accounts", "reset"], TENANT_DEFAULT),
+    (&["iam", "service-accounts", "delete"], TENANT_DEFAULT),
+    (&["iam", "users", "verify"], TENANT_DEFAULT),
+    (&["iam", "users", "create"], TENANT_DEFAULT),
+    (&["iam", "roles", "list"], TENANT_DEFAULT),
+    (&["iam", "roles", "get"], TENANT_DEFAULT),
+    (&["iam", "custom-roles", "list"], TENANT_DEFAULT),
+    (&["iam", "custom-roles", "get"], TENANT_DEFAULT),
+    (&["iam", "custom-roles", "create"], TENANT_DEFAULT),
+    (&["iam", "custom-roles", "update"], TENANT_DEFAULT),
+    (&["iam", "custom-roles", "delete"], TENANT_DEFAULT),
+    (&["iam", "permissions", "list"], TENANT_DEFAULT),
+    (&["iam", "permissions", "get"], TENANT_DEFAULT),
+    (&["iam", "permission-sets", "list"], TENANT_DEFAULT),
+    (&["iam", "permission-sets", "get"], TENANT_DEFAULT),
+    (&["iam", "userinfo"], TENANT_DEFAULT),
+    (&["iam", "scopes", "list"], TENANT_DEFAULT),
+    (&["iam", "scopes", "get"], TENANT_DEFAULT),
+    (&["iam", "scopes", "create"], TENANT_DEFAULT),
+    (&["iam", "scopes", "bind"], TENANT_DEFAULT),
+    (&["iam", "scopes", "unbind"], TENANT_DEFAULT),
+    (&["iam", "scopes", "delete"], FormatPolicy::NoData),
+    (&["iam", "scopes", "assign"], TENANT_DEFAULT),
+    (
+        &["iam", "scopes", "access-policies", "list"],
+        TENANT_DEFAULT,
+    ),
+    (&["iam", "scopes", "access-policies", "get"], TENANT_DEFAULT),
+    (
+        &["iam", "scopes", "access-policies", "create"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["iam", "scopes", "access-policies", "delete"],
+        FormatPolicy::NoData,
+    ),
+    (&["iam", "access-policies", "list"], TENANT_DEFAULT),
+    (&["iam", "access-policies", "get"], TENANT_DEFAULT),
+    (&["iam", "access-policies", "create"], TENANT_DEFAULT),
+    (&["iam", "access-policies", "delete"], FormatPolicy::NoData),
+    // Top-level Tenancy (`airs tenancy`, scm-sdk 0.9.1).
+    (&["tenancy", "list"], TENANT_DEFAULT),
+    (&["tenancy", "get"], TENANT_DEFAULT),
+    (&["tenancy", "create"], TENANT_DEFAULT),
+    (&["tenancy", "update"], TENANT_DEFAULT),
+    (&["tenancy", "delete"], TENANT_DEFAULT),
+    (&["tenancy", "ancestors"], TENANT_DEFAULT),
+    (&["tenancy", "children"], TENANT_DEFAULT),
+    // Top-level Subscription (`airs subscription`, scm-sdk 0.9.1).
+    (&["subscription", "instances", "list"], TENANT_DEFAULT),
+    (
+        &["subscription", "instances", "create-free"],
+        TENANT_DEFAULT,
+    ),
+    (&["subscription", "instances", "onboard"], TENANT_DEFAULT),
+    (&["subscription", "licenses", "list"], TENANT_DEFAULT),
+    // Prisma Access ZTNA Connector v2.0 (`strata ztna`, scm-sdk 0.9.1).
+    (&["strata", "ztna", "tenant", "license"], TENANT_DEFAULT),
+    (&["strata", "ztna", "tenant", "status"], TENANT_DEFAULT),
+    (
+        &["strata", "ztna", "tenant", "start-onboarding"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "tenant", "start-offboarding"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "connector-groups", "list"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "connector-groups", "get"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "connector-groups", "create"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "connector-groups", "update"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "connector-groups", "delete"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "connector-groups", "filters"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "connector-groups", "connectors"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "connector-groups", "applications"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "connector-groups", "subnets"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "connector-groups", "wildcards"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &[
+            "strata",
+            "ztna",
+            "connector-groups",
+            "scheduled-upgrade",
+            "get",
+        ],
+        TENANT_DEFAULT,
+    ),
+    (
+        &[
+            "strata",
+            "ztna",
+            "connector-groups",
+            "scheduled-upgrade",
+            "create",
+        ],
+        TENANT_DEFAULT,
+    ),
+    (
+        &[
+            "strata",
+            "ztna",
+            "connector-groups",
+            "scheduled-upgrade",
+            "update",
+        ],
+        TENANT_DEFAULT,
+    ),
+    (
+        &[
+            "strata",
+            "ztna",
+            "connector-groups",
+            "scheduled-upgrade",
+            "delete",
+        ],
+        TENANT_DEFAULT,
+    ),
+    (
+        &[
+            "strata",
+            "ztna",
+            "connector-groups",
+            "scheduled-upgrade",
+            "status",
+        ],
+        TENANT_DEFAULT,
+    ),
+    (&["strata", "ztna", "connectors", "list"], TENANT_DEFAULT),
+    (&["strata", "ztna", "connectors", "get"], TENANT_DEFAULT),
+    (&["strata", "ztna", "connectors", "create"], TENANT_DEFAULT),
+    (&["strata", "ztna", "connectors", "update"], TENANT_DEFAULT),
+    (&["strata", "ztna", "connectors", "delete"], TENANT_DEFAULT),
+    (&["strata", "ztna", "connectors", "filters"], TENANT_DEFAULT),
+    (
+        &["strata", "ztna", "connectors", "quiesce", "get"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "connectors", "quiesce", "set"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "connectors", "scheduled-upgrade", "get"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &[
+            "strata",
+            "ztna",
+            "connectors",
+            "scheduled-upgrade",
+            "create",
+        ],
+        TENANT_DEFAULT,
+    ),
+    (
+        &[
+            "strata",
+            "ztna",
+            "connectors",
+            "scheduled-upgrade",
+            "update",
+        ],
+        TENANT_DEFAULT,
+    ),
+    (
+        &[
+            "strata",
+            "ztna",
+            "connectors",
+            "scheduled-upgrade",
+            "delete",
+        ],
+        TENANT_DEFAULT,
+    ),
+    (
+        &[
+            "strata",
+            "ztna",
+            "connectors",
+            "scheduled-upgrade",
+            "status",
+        ],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "connectors", "pcaps", "list"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "connectors", "pcaps", "create"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "connectors", "pcaps", "stop"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "connectors", "pcaps", "download"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "connectors", "tech-support", "list"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "connectors", "tech-support", "create"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "connectors", "tech-support", "stop"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "connectors", "tech-support", "download"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "connector-images", "list"],
+        TENANT_DEFAULT,
+    ),
+    (&["strata", "ztna", "applications", "list"], TENANT_DEFAULT),
+    (&["strata", "ztna", "applications", "get"], TENANT_DEFAULT),
+    (
+        &["strata", "ztna", "applications", "create"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "applications", "update"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "applications", "delete"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "applications", "filters"],
+        TENANT_DEFAULT,
+    ),
+    (&["strata", "ztna", "subnets", "list"], TENANT_DEFAULT),
+    (&["strata", "ztna", "subnets", "get"], TENANT_DEFAULT),
+    (&["strata", "ztna", "subnets", "create"], TENANT_DEFAULT),
+    (&["strata", "ztna", "subnets", "update"], TENANT_DEFAULT),
+    (&["strata", "ztna", "subnets", "delete"], TENANT_DEFAULT),
+    (&["strata", "ztna", "subnets", "filters"], TENANT_DEFAULT),
+    (&["strata", "ztna", "wildcards", "list"], TENANT_DEFAULT),
+    (&["strata", "ztna", "wildcards", "get"], TENANT_DEFAULT),
+    (&["strata", "ztna", "wildcards", "create"], TENANT_DEFAULT),
+    (&["strata", "ztna", "wildcards", "update"], TENANT_DEFAULT),
+    (&["strata", "ztna", "wildcards", "delete"], TENANT_DEFAULT),
+    (&["strata", "ztna", "wildcards", "filters"], TENANT_DEFAULT),
+    (
+        &["strata", "ztna", "discovered-applications", "list"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["strata", "ztna", "discovered-applications", "filters"],
+        TENANT_DEFAULT,
+    ),
+    // Prisma Access ADEM Telemetry v2 (`strata adem`, scm-sdk 0.9.1).
+    (&["strata", "adem", "agent-metric"], TENANT_DEFAULT),
+    (&["strata", "adem", "agent-properties"], TENANT_DEFAULT),
+    (&["strata", "adem", "agent-score"], TENANT_DEFAULT),
+    (&["strata", "adem", "application-metric"], TENANT_DEFAULT),
+    (&["strata", "adem", "application-score"], TENANT_DEFAULT),
+    (&["strata", "adem", "internet-metric"], TENANT_DEFAULT),
+    (&["strata", "adem", "nav-traffic"], TENANT_DEFAULT),
+    (&["strata", "adem", "route-hops"], TENANT_DEFAULT),
+    (&["strata", "adem", "rum-metric"], TENANT_DEFAULT),
+    (&["strata", "adem", "rum-score"], TENANT_DEFAULT),
+    (&["strata", "adem", "zoom-participant"], TENANT_DEFAULT),
+    (
+        &["strata", "adem", "zoom-participant-score"],
+        TENANT_DEFAULT,
+    ),
+    (&["strata", "adem", "zoom-qos"], TENANT_DEFAULT),
+    // Prisma Access Browser core & operations (`browser`, scm-sdk 0.9.1).
+    (&["browser", "users", "list"], TENANT_DEFAULT),
+    (&["browser", "users", "get"], TENANT_DEFAULT),
+    (&["browser", "users", "suspend"], TENANT_DEFAULT),
+    (&["browser", "users", "resume"], TENANT_DEFAULT),
+    (&["browser", "users", "force-reauth"], TENANT_DEFAULT),
+    (&["browser", "user-groups", "list"], TENANT_DEFAULT),
+    (&["browser", "user-groups", "get"], TENANT_DEFAULT),
+    (&["browser", "user-groups", "create"], TENANT_DEFAULT),
+    (&["browser", "user-groups", "update"], TENANT_DEFAULT),
+    (&["browser", "user-groups", "delete"], TENANT_DEFAULT),
+    (&["browser", "user-groups", "members"], TENANT_DEFAULT),
+    (&["browser", "devices", "list"], TENANT_DEFAULT),
+    (&["browser", "devices", "get"], TENANT_DEFAULT),
+    (&["browser", "devices", "suspend"], TENANT_DEFAULT),
+    (&["browser", "devices", "resume"], TENANT_DEFAULT),
+    (&["browser", "devices", "force-reauth"], TENANT_DEFAULT),
+    (&["browser", "devices", "archive"], TENANT_DEFAULT),
+    (&["browser", "devices", "restore"], TENANT_DEFAULT),
+    (&["browser", "devices", "delete"], TENANT_DEFAULT),
+    (&["browser", "device-groups", "list"], TENANT_DEFAULT),
+    (&["browser", "device-groups", "get"], TENANT_DEFAULT),
+    (&["browser", "device-groups", "create"], TENANT_DEFAULT),
+    (&["browser", "device-groups", "update"], TENANT_DEFAULT),
+    (&["browser", "device-groups", "patch"], TENANT_DEFAULT),
+    (&["browser", "device-groups", "delete"], TENANT_DEFAULT),
+    (&["browser", "applications", "list"], TENANT_DEFAULT),
+    (&["browser", "applications", "get"], TENANT_DEFAULT),
+    (&["browser", "applications", "create"], TENANT_DEFAULT),
+    (&["browser", "applications", "patch"], TENANT_DEFAULT),
+    (&["browser", "applications", "delete"], TENANT_DEFAULT),
+    (&["browser", "applications", "bulk-create"], TENANT_DEFAULT),
+    (&["browser", "applications", "bulk-delete"], TENANT_DEFAULT),
+    (&["browser", "applications", "categories"], TENANT_DEFAULT),
+    (
+        &["browser", "applications", "plugins", "list"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "applications", "plugins", "get"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "applications", "plugins", "create"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "applications", "plugins", "update"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "applications", "plugins", "delete"],
+        TENANT_DEFAULT,
+    ),
+    (&["browser", "application-groups", "list"], TENANT_DEFAULT),
+    (&["browser", "application-groups", "get"], TENANT_DEFAULT),
+    (&["browser", "application-groups", "create"], TENANT_DEFAULT),
+    (&["browser", "application-groups", "patch"], TENANT_DEFAULT),
+    (&["browser", "application-groups", "delete"], TENANT_DEFAULT),
+    (&["browser", "application-tags", "list"], TENANT_DEFAULT),
+    (&["browser", "application-tags", "get"], TENANT_DEFAULT),
+    (&["browser", "application-tags", "create"], TENANT_DEFAULT),
+    (&["browser", "application-tags", "update"], TENANT_DEFAULT),
+    (&["browser", "application-tags", "delete"], TENANT_DEFAULT),
+    (
+        &["browser", "application-tags", "bulk-update"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "assets", "upload-background-image"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "assets", "upload-browser-icon"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "assets", "upload-company-logo"],
+        TENANT_DEFAULT,
+    ),
+    (&["browser", "assets", "upload-eula"], TENANT_DEFAULT),
+    (&["browser", "assets", "upload-pac-file"], TENANT_DEFAULT),
+    (
+        &["browser", "assets", "upload-web-app-icon"],
+        TENANT_DEFAULT,
+    ),
+    (&["browser", "user-requests", "list"], TENANT_DEFAULT),
+    (&["browser", "user-requests", "get"], TENANT_DEFAULT),
+    (&["browser", "user-requests", "action"], TENANT_DEFAULT),
+    (&["browser", "user-requests", "revoke"], TENANT_DEFAULT),
+    (
+        &["browser", "evidences", "recordings", "list"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "evidences", "recordings", "download"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "evidences", "screenshots", "list"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "evidences", "screenshots", "download"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "integrations", "cloud-storage", "list"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "integrations", "cloud-storage", "get"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "integrations", "cloud-storage", "create"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "integrations", "cloud-storage", "update"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "integrations", "cloud-storage", "delete"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "integrations", "idp-application-sync", "list"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "integrations", "idp-application-sync", "get"],
+        TENANT_DEFAULT,
+    ),
+    (&["browser", "config", "pending-changes"], TENANT_DEFAULT),
+    (&["browser", "config", "publish"], TENANT_DEFAULT),
+    (&["browser", "config", "partial-publish"], TENANT_DEFAULT),
+    (&["browser", "config", "discard"], TENANT_DEFAULT),
+    (&["browser", "config", "export-terraform"], TENANT_DEFAULT),
+    // Prisma Access Browser policies (4 planes × 12 ops = 48 ops, scm-sdk 0.9.1).
+    (
+        &["browser", "policy", "access-and-data", "overview"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &[
+            "browser",
+            "policy",
+            "access-and-data",
+            "positions",
+            "replace",
+        ],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "access-and-data", "positions", "patch"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "access-and-data", "rules", "create"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "access-and-data", "rules", "get"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "access-and-data", "rules", "patch"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "access-and-data", "rules", "delete"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "access-and-data", "sections", "create"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "access-and-data", "sections", "get"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "access-and-data", "sections", "update"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "access-and-data", "sections", "patch"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "access-and-data", "sections", "delete"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "customization", "overview"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "customization", "positions", "replace"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "customization", "positions", "patch"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "customization", "rules", "create"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "customization", "rules", "get"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "customization", "rules", "patch"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "customization", "rules", "delete"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "customization", "sections", "create"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "customization", "sections", "get"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "customization", "sections", "update"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "customization", "sections", "patch"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "customization", "sections", "delete"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "security", "overview"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "security", "positions", "replace"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "security", "positions", "patch"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "security", "rules", "create"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "security", "rules", "get"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "security", "rules", "patch"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "security", "rules", "delete"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "security", "sections", "create"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "security", "sections", "get"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "security", "sections", "update"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "security", "sections", "patch"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "security", "sections", "delete"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "sign-in", "overview"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "sign-in", "positions", "replace"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "sign-in", "positions", "patch"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "sign-in", "rules", "create"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "sign-in", "rules", "get"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "sign-in", "rules", "patch"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "sign-in", "rules", "delete"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "sign-in", "sections", "create"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "sign-in", "sections", "get"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "sign-in", "sections", "update"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "sign-in", "sections", "patch"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["browser", "policy", "sign-in", "sections", "delete"],
+        TENANT_DEFAULT,
+    ),
 ];
 
 /// The `--output` help line of a leaf command.

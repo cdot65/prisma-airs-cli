@@ -1,5 +1,6 @@
 //! Command planning (all usage validation, before any tenant read) and dispatch.
 
+pub mod browser;
 pub mod bulk_scan;
 pub mod dlp;
 pub mod dlp_backup;
@@ -22,6 +23,7 @@ pub mod gateway_telemetry;
 pub mod gateway_workspaces;
 pub mod gateway_write_plan;
 pub mod gateway_writes;
+pub mod iam;
 pub mod mcp_client;
 pub mod mcp_ops;
 pub mod modelsec;
@@ -59,8 +61,10 @@ pub mod runtime_scan_logs;
 pub mod runtime_write;
 pub mod scan;
 pub mod strata;
+pub mod subscription;
 pub mod supplychain;
 pub mod supplychain_report;
+pub mod tenancy;
 pub mod tenant;
 pub mod tenant_scanners;
 pub mod tenant_write;
@@ -478,6 +482,14 @@ pub enum Plan {
     RuntimeExtras(Box<runtime_extras::RxPlan>),
     /// A `gateway` command (§19).
     Gateway(Box<gateway::GwPlan>),
+    /// A top-level `browser` (Prisma Access Browser) command (`scm-sdk 0.9.1`).
+    Browser(Box<browser::BrowserPlan>),
+    /// A top-level `iam` command (`scm-sdk 0.9.1`).
+    Iam(Box<iam::IamPlan>),
+    /// A top-level `tenancy` command (`scm-sdk 0.9.1`).
+    Tenancy(Box<tenancy::TenancyPlan>),
+    /// A top-level `subscription` command (`scm-sdk 0.9.1`).
+    Subscription(Box<subscription::SubscriptionPlan>),
     /// A top-level `workspaces` (Workspace Service) command.
     Workspace(Box<workspaces::WorkspacePlan>),
     /// A top-level `workflows` guided multi-step workflow.
@@ -526,6 +538,10 @@ impl Plan {
             Self::ModelSecurity(plan) => plan.interrupt_context(),
             Self::RuntimeExtras(plan) => plan.interrupt_context(),
             Self::Gateway(plan) => plan.interrupt_context(),
+            Self::Browser(plan) => plan.interrupt_context(),
+            Self::Iam(plan) => plan.interrupt_context(),
+            Self::Tenancy(plan) => plan.interrupt_context(),
+            Self::Subscription(plan) => plan.interrupt_context(),
             Self::Workspace(plan) => plan.interrupt_context(),
             Self::Workflow(plan) => plan.interrupt_context(),
             Self::Strata(_) => InterruptContext::NoDataWritten,
@@ -553,6 +569,10 @@ impl Plan {
             Self::ModelSecurity(plan) => plan.debug_policy(),
             Self::RuntimeExtras(plan) => plan.debug_policy(),
             Self::Gateway(plan) => plan.debug_policy(),
+            Self::Browser(plan) => plan.debug_policy(),
+            Self::Iam(plan) => plan.debug_policy(),
+            Self::Tenancy(plan) => plan.debug_policy(),
+            Self::Subscription(plan) => plan.debug_policy(),
             Self::Workspace(plan) => plan.debug_policy(),
             Self::Workflow(plan) => plan.debug_policy(),
             Self::Strata(_) => DebugPolicy::Log,
@@ -644,9 +664,13 @@ pub fn plan(cli: &Cli) -> Result<Plan, CliError> {
     if matches!(
         &cli.command,
         Some(
-            TopCommand::Redteam(_)
+            TopCommand::Browser(_)
+                | TopCommand::Redteam(_)
                 | TopCommand::ModelSecurity(_)
                 | TopCommand::Gateway(_)
+                | TopCommand::Iam(_)
+                | TopCommand::Tenancy(_)
+                | TopCommand::Subscription(_)
                 | TopCommand::Supplychain(_)
                 | TopCommand::Workspaces(_)
                 | TopCommand::Workflows(_)
@@ -1051,9 +1075,13 @@ pub fn plan(cli: &Cli) -> Result<Plan, CliError> {
                 }
             }
         }
+        TopCommand::Browser(group) => browser::plan(group, explicit)?,
         TopCommand::Redteam(group) => redteam::plan(group, explicit, cli.global.debug)?,
         TopCommand::ModelSecurity(group) => modelsec::plan(group, explicit)?,
         TopCommand::Gateway(group) => gateway::plan(group, explicit, cli.global.debug)?,
+        TopCommand::Iam(group) => iam::plan(group, explicit)?,
+        TopCommand::Tenancy(group) => tenancy::plan(group, explicit)?,
+        TopCommand::Subscription(group) => subscription::plan(group, explicit)?,
         TopCommand::Scopes(group) => workspaces::plan_scopes(group, explicit)?,
         TopCommand::Strata(group) => {
             match strata::plan(group, output::validate_explicit(explicit)?)? {
@@ -1174,6 +1202,10 @@ pub async fn dispatch(invocation: &mut Invocation, plan: Plan) -> Result<(), Cli
         Plan::ModelSecurity(plan) => modelsec::dispatch(invocation, *plan).await,
         Plan::RuntimeExtras(plan) => runtime_extras::dispatch(invocation, *plan).await,
         Plan::Gateway(plan) => gateway::dispatch(invocation, *plan).await,
+        Plan::Browser(plan) => browser::dispatch(invocation, *plan).await,
+        Plan::Iam(plan) => iam::dispatch(invocation, *plan).await,
+        Plan::Tenancy(plan) => tenancy::dispatch(invocation, *plan).await,
+        Plan::Subscription(plan) => subscription::dispatch(invocation, *plan).await,
         Plan::Workspace(plan) => workspaces::dispatch(invocation, *plan).await,
         Plan::Workflow(plan) => workflows::dispatch(invocation, *plan).await,
         Plan::Strata(plan) => strata::run(invocation, *plan).await,

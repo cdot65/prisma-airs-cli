@@ -2459,13 +2459,13 @@ mod debug {
                 .filter(|operation| *operation != "oauth.token")
                 .collect();
             assert_eq!(found, [operation], "{args:?}");
-            // The published SDK's user agent follows the exact scm-sdk 0.8.0 pin.
+            // The published SDK's user agent follows the exact scm-sdk 0.9.1 pin.
             for record in records
                 .iter()
                 .filter(|record| record["operation"] != "oauth.token")
             {
                 assert_eq!(
-                    record["request"]["headers"]["user-agent"], "PAN-AIRS/0.8.0-rust-sdk",
+                    record["request"]["headers"]["user-agent"], "PAN-AIRS/0.9.1-rust-sdk",
                     "{args:?}"
                 );
             }

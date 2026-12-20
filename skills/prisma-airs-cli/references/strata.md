@@ -1,104 +1,187 @@
-# Strata Cloud Manager (`airs strata` / `scm strata`)
+# Strata Cloud Manager — Core, Policy, Objects & Identity (`airs strata` / `scm strata`)
 
-`airs strata` (alias `scm strata`) manages Palo Alto Networks Strata Cloud Manager setup,
-operations, and configuration objects. It reuses the selected tenant's management OAuth
-credentials (`mgmtClientId`, `mgmtClientSecret`, `mgmtTsgId`) or an optional `strataBearerToken`.
-Optional tenant settings: `strataEndpoint`, `strataTokenEndpoint`, `strataRegion`,
-`strataDefaultFolder`, `strataBearerToken`.
+`airs strata` (equivalently `scm strata`) provides full Palo Alto Networks Strata Cloud Manager
+and Prisma Access configuration and operations (93+ services plus ZTNA and ADEM). This reference
+covers **Setup**, **Operations / Commit / Jobs**, **Objects (19)**, **Security Policy & Profiles (12)**,
+**Identity (6)**, **Incidents & Insights**, **YAML/JSON Backup & Load**, and **Declarative
+Workflows**.
 
-## Guardrails
+> For **Interfaces (9)**, **Zones**, **VPN / IKE / IPsec**, **NAT / PBF**, **QoS**, **Logical
+> Routers & BGP/OSPF**, **Prisma Access SASE Deployment (Remote Networks, Service Connections,
+> Bandwidth)**, **GlobalProtect / Mobile Agent (11)**, **ZTNA Connector v2.0 (61 ops)**, and
+> **ADEM Telemetry v2 (13)**, load [strata-network-and-sase.md](strata-network-and-sase.md).
 
-- **Fail-closed container scoping:** Container-scoped commands require exactly one of `--folder`,
-  `--snippet`, or `--device` (or tenant `strataDefaultFolder`). `applications` and
+## Authentication & Configuration Guardrails
+
+- **Credentials:** Reuses the active tenant's management OAuth (`mgmtClientId`,
+  `mgmtClientSecret`, `mgmtTsgId`) or optional `strataBearerToken`. Optional tenant keys:
+  `strataEndpoint`, `strataTokenEndpoint`, `strataRegion`, `strataDefaultFolder`,
+  `strataBearerToken`.
+- **Fail-closed container scoping:** Container-scoped commands require **exactly one** of
+  `--folder`, `--snippet`, or `--device` (or tenant `strataDefaultFolder`). `applications` and
   `application-filters` accept only `--folder` or `--snippet` and reject `--device` locally
   (exit code `2`).
-- **Confirm mutations & commits:** Confirm with the user before `create`, `update`, `delete`,
-  `load`, `associate`, `disassociate`, or `strata commit` (candidate push affects live policies).
-  Use `--dry-run` on `load` before applying bulk changes.
-- **Secret channels:** For EDL (`--auth-password-*`), HTTP server profiles
-  (`--server-password-*`), LDAP (`--bind-password-*`), RADIUS/TACACS+ (`--server-secret-*`),
-  Remote Networks/Service Connections (`--bgp-secret-*`, `--bgp-peer-secret-*`), Mobile Agent
-  profiles (`--passcode-*`, `--uninstall-password-*`), IKE gateways (`--pre-shared-key-*`),
-  Ethernet PPPoE (`--pppoe-password-*`), BGP auth (`--secret-*`), and OSPF auth (`--password-*`,
-  `--md5-key-*`), never pass secrets on the command line in scripts — use `*-stdin` or `*-file`.
+- **Additive overrides & RMW updates:** Every `create`/`update` supports first-class typed flags
+  alongside `--file <yaml-or-json>`, `--set k=v` (JSON typed), `--set-string k=v`, and
+  `--clear k`. Updates perform read-modify-write so omitted fields are preserved; list fields
+  support `--add-*`, `--remove-*`, and `--clear-*`.
+- **Confirm mutations & commits:** Always confirm with the user before `create`, `update`,
+  `delete`, `move`, `load`, `associate`, `disassociate`, or `strata commit` (candidate push
+  affects live firewalls and SASE infrastructure). Always run `--dry-run` on `load` first.
+- **Secret channels:** For EDL (`--auth-password-*`), HTTP server profiles (`--server-password-*`),
+  LDAP (`--bind-password-*`), and RADIUS/TACACS+ (`--server-secret-*`), pass secrets via
+  `*-stdin` or `*-file` — never on the command line in scripts.
 
-## Setup (`airs strata setup`)
+## 1. Setup (`airs strata setup`, 5 services)
+
+Manage NGFW/SASE inventory, folder hierarchy, labels, config snippets, and template variables:
+
+| Service | Operations | Notes |
+|---|---|---|
+| `devices` | `list`, `get`, `backup` | Read-only managed firewall / SASE device inventory |
+| `folders` | `list`, `get`, `create`, `update`, `delete`, `backup`, `load` | Hierarchical container folders (`--parent`, `--label`) |
+| `labels` | `list`, `get`, `create`, `update`, `delete`, `backup`, `load` | Organizational labels attached to folders/snippets |
+| `snippets` | `list`, `get`, `create`, `update`, `delete`, `associate`, `disassociate`, `backup`, `load` | Reusable config snippets associated with folders |
+| `variables` | `list`, `get`, `create`, `update`, `delete`, `backup`, `load` | Container-scoped `$var` values (`ip-netmask`, `fqdn`, `port`, etc.) |
 
 ```bash
 airs strata setup devices list --output json
 airs strata setup folders list --output json
 airs strata setup folders create --name Texas --parent All --label us-south --output json
+airs strata setup snippets list --output json
 airs strata setup snippets associate dns-snip --folder Texas --output json
 airs strata setup variables create --folder Texas --name '$dns_primary' --type ip-netmask --value 10.1.0.53 --output json
 ```
 
-## Operations, commit & jobs (`airs strata commit`, `airs strata jobs`, `airs strata operations`)
+## 2. Operations, Candidate Commits, Jobs & Live Device Queries
+
+Top-level shortcuts `airs strata commit` and `airs strata jobs` mirror `airs strata operations`:
 
 ```bash
-airs strata commit --folder Texas --description "Deploy address changes" --wait --output json
+# Push candidate configuration to a folder and wait for completion
+airs strata commit --folder Texas --description "Deploy security policy and interface changes" --wait --output json
+
+# Inspect and poll SCM jobs
 airs strata jobs list --limit 20 --output json
 airs strata jobs get 1042 --output json
 airs strata jobs wait 1042 --timeout 300 --output json
+
+# List and download device local running/candidate XML configs
 airs strata operations local-config list --device 001234567890 --output json
 airs strata operations local-config download --device 001234567890 --config-version 12 --output-file running.xml
+
+# Live operational device queries (route-table, fib-table, dns-proxy, interfaces, rules,
+# bgp-policy-export, logging-service-status, job-status)
 airs strata operations device route-table --device 001234567890 --wait --output json
+airs strata operations device fib-table --device 001234567890 --wait --output json
+airs strata operations device interfaces --device 001234567890 --wait --output json
+airs strata operations device rules --device 001234567890 --wait --output json
+airs strata operations device bgp-policy-export --device 001234567890 --wait --output json
 ```
 
-## Objects (`airs strata objects`, all 19 services)
+## 3. Configuration Objects (`airs strata objects`, all 19 services)
 
-Core network/tagging (`addresses`, `address-groups`, `services`, `service-groups`, `regions`,
-`tags`, `schedules`), applications & lists (`applications`, `application-filters`,
-`application-groups`, `dynamic-user-groups`, `external-dynamic-lists`), and profiles/HIP/quarantine
-(`hip-objects`, `hip-profiles`, `http-profiles`, `syslog-profiles`, `log-forwarding-profiles`,
-`auto-tag-actions`, `quarantined-devices`):
+| Category | Services |
+|---|---|
+| **Addressing & Services (7)** | `addresses`, `address-groups`, `services`, `service-groups`, `regions`, `tags`, `schedules` |
+| **Applications & Dynamic Lists (5)** | `applications`, `application-filters`, `application-groups`, `dynamic-user-groups`, `external-dynamic-lists` (`edl`) |
+| **HIP, Log Forwarding & Quarantine (7)** | `hip-objects`, `hip-profiles`, `http-profiles`, `syslog-profiles`, `log-forwarding-profiles`, `auto-tag-actions`, `quarantined-devices` |
 
 ```bash
+# Addresses, address groups, services, service groups, tags
 airs strata objects addresses list --folder Texas --output json
 airs strata objects addresses create --folder Texas --name web-01 --ip-netmask 10.1.1.10/32 --tag prod,web --output json
 airs strata objects addresses update web-01 --folder Texas --add-tag edge --remove-tag web --output json
 airs strata objects address-groups create --folder Texas --name web-tier --member web-01,web-02 --output json
 airs strata objects services create --folder Texas --name https-alt --protocol tcp --port 8443 --timeout 3600 --output json
-airs strata objects syslog-profiles create --folder Texas --name soc-syslog --server name=s1,server=10.1.5.20,transport=TCP,port=514,format=BSD,facility=LOG_USER --output json
+airs strata objects service-groups create --folder Texas --name web-svcs --member https-alt --output json
+airs strata objects tags create --folder Texas --name prod --color Red --output json
+
+# External Dynamic Lists (use --auth-password-file or --auth-password-stdin if authenticated)
+airs strata objects external-dynamic-lists list --folder Texas --output json
+
+# Syslog, HTTP, log forwarding, HIP, and quarantined devices
+airs strata objects syslog-profiles create --folder Texas --name soc-syslog \
+  --server name=s1,server=10.1.5.20,transport=TCP,port=514,format=BSD,facility=LOG_USER --output json
+airs strata objects log-forwarding-profiles list --folder Texas --output json
+airs strata objects hip-profiles list --folder Texas --output json
 airs strata objects quarantined-devices list --output json
 ```
 
-## Bulk YAML/JSON backup & load
+## 4. Security Policy Rulebases & Security Profiles (`airs strata security`, all 12 services)
+
+### Ordered Policy Rulebases (4)
+
+All 4 rulebases support `--position pre|post` (default `pre`), full CRUD, YAML/JSON `backup`/`load`,
+and deterministic rule reordering via `move --destination top|bottom|before|after [--destination-rule <name-or-id>]`:
+
+- **`rules`**: Security policy rules (`--from`, `--to`, `--source`, `--destination`, `--application`, `--service`, `--action allow|deny|drop|reset-client|reset-server|reset-both`, `--category`, `--source-user`, `--profile-group`, `--log-setting`, `--tag`, `--disabled`)
+- **`decryption-rules`**: TLS/SSL decryption policy (`--action decrypt|no-decrypt`, `--type ssl-forward-proxy|ssl-inbound-inspection`, `--profile`, `--from`, `--to`, `--category`)
+- **`app-override-rules`**: Application Override policy (`--application`, `--port`, `--protocol tcp|udp`, `--from`, `--to`)
+- **`auth-rules`**: Authentication policy (`--authentication-enforcement`, `--timeout`, `--from`, `--to`)
 
 ```bash
-airs strata objects addresses backup --folder Texas --file addresses.yaml
-airs strata objects addresses load --folder Texas --file addresses.yaml --dry-run --on-conflict update --output json
-```
-
-## Security (`airs strata security`, all 12 services)
-
-Ordered rulebases (`rules`, `decryption-rules`, `app-override-rules`, `auth-rules` — `--position pre|post`
-default `pre`, plus `move --destination top|bottom|before|after [--destination-rule <name-or-id>]`)
-and security profiles (`anti-spyware`, `decryption-profiles`, `dns-security`, `file-blocking`,
-`url-access`, `url-categories`, `vulnerability-protection`, `wildfire-antivirus`):
-
-```bash
+# Security policy rules: inspect, create, update (RMW), and reorder
 airs strata security rules list --folder Texas --position pre --output json
-airs strata security rules create --folder Texas --position pre --name allow-https --from trust --to untrust --source any --destination any --application ssl --service application-default --action allow --output json
-airs strata security rules move allow-https --folder Texas --position pre --destination before --destination-rule deny-all --output json
-airs strata security url-categories create --folder Texas --name blocked-domains --type url-list --entry bad.example.com --output json
-airs strata security url-access update corp-url --folder Texas --add-block command-and-control --output json
+airs strata security rules create --folder Texas --position pre --name allow-corp-https \
+  --from trust --to untrust --source web-tier --destination any \
+  --application ssl,web-browsing --service application-default \
+  --action allow --profile-group strict-sec --tag prod --output json
+airs strata security rules update allow-corp-https --folder Texas --position pre \
+  --add-application github-base --output json
+airs strata security rules move allow-corp-https --folder Texas --position pre \
+  --destination before --destination-rule deny-all --output json
+
+# Decryption, App Override, and Authentication rulebases
+airs strata security decryption-rules create --folder Texas --position pre --name decrypt-outbound \
+  --action decrypt --type ssl-forward-proxy --from trust --to untrust --source any --destination any --output json
+airs strata security decryption-rules move decrypt-outbound --folder Texas --position pre --destination top --output json
+airs strata security app-override-rules create --folder Texas --position pre --name custom-rpc \
+  --application custom-grpc --protocol tcp --port 50051 --from trust --to dmz --source any --destination any --output json
+airs strata security auth-rules create --folder Texas --position pre --name mfa-admin \
+  --authentication-enforcement corp-mfa --timeout 60 --from trust --to dmz --source any --destination any --output json
 ```
 
-## Identity (`airs strata identity`, all 6 services)
+### Security Profiles (8)
 
-`auth-profiles`, `kerberos-profiles`, `ldap-profiles`, `radius-profiles`, `saml-profiles`,
-`tacacs-profiles` (pass `--bind-password-stdin`/`--bind-password-file` or
-`--server-secret-stdin`/`--server-secret-file` so secrets never enter argv or `--debug` logs):
+Manage threat, URL, DNS, file, decryption, and WildFire profiles (`list`, `get`, `create`, `update`, `delete`, `backup`, `load`):
+
+`anti-spyware`, `decryption-profiles`, `dns-security`, `file-blocking`, `url-access`,
+`url-categories`, `vulnerability-protection`, `wildfire-antivirus`.
+
+```bash
+airs strata security url-categories create --folder Texas --name blocked-domains \
+  --type url-list --entry bad.example.com --output json
+airs strata security url-access update corp-url --folder Texas --add-block command-and-control --output json
+airs strata security anti-spyware list --folder Texas --output json
+airs strata security vulnerability-protection list --folder Texas --output json
+airs strata security dns-security list --folder Texas --output json
+airs strata security file-blocking list --folder Texas --output json
+airs strata security wildfire-antivirus list --folder Texas --output json
+airs strata security decryption-profiles list --folder Texas --output json
+```
+
+## 5. Identity Profiles (`airs strata identity`, all 6 services)
+
+`auth-profiles`, `kerberos-profiles`, `ldap-profiles`, `radius-profiles`, `saml-profiles`, and
+`tacacs-profiles`. Always supply bind passwords or shared secrets via `*-stdin` or `*-file` so
+credentials never enter argv or `--debug` logs:
 
 ```bash
 airs strata identity ldap-profiles list --folder Texas --output json
-airs strata identity radius-profiles create --folder Texas --name corp-radius --protocol CHAP --server name=rad1,ip_address=10.0.1.20,port=1812 --server-secret-file ./radius.secret --output json
-airs strata identity auth-profiles create --folder Texas --name corp-auth --method ldap --server-profile corp-ldap --allow-list all --output json
+airs strata identity radius-profiles create --folder Texas --name corp-radius \
+  --protocol CHAP --server name=rad1,ip_address=10.0.1.20,port=1812 \
+  --server-secret-file ./radius.secret --output json
+airs strata identity auth-profiles create --folder Texas --name corp-auth \
+  --method ldap --server-profile corp-ldap --allow-list all --output json
+airs strata identity saml-profiles list --folder Texas --output json
+airs strata identity kerberos-profiles list --folder Texas --output json
+airs strata identity tacacs-profiles list --folder Texas --output json
 ```
 
-## Incidents & Insights (`airs strata incidents`, `airs strata insights`)
+## 6. Incidents & Insights Alerts (`airs strata incidents`, `airs strata insights`)
 
-Both accept `--region <region>` (`X-PANW-Region`) and automatically send `prisma-tenant`:
+Both accept `--region <region>` (`X-PANW-Region`) and automatically forward `prisma-tenant`:
 
 ```bash
 airs strata incidents search --region europe --severity Critical,High --status Raised --page-size 25 --output json
@@ -109,61 +192,18 @@ airs strata insights alerts timeline --time-range 7 --interval day --all-statuse
 airs strata insights alerts query --resource prisma_sase_external_alerts_current --count 20 --output json
 ```
 
-## Deployment (`airs strata deployment`, all 6 services)
+## 7. Bulk YAML/JSON Backup, Load & Multi-Step Deployment Workflows
 
-`remote-networks` (dual-host SASE `/sse/config/v1/remote-networks`, `folder|snippet|device`),
-`service-connections` (fixed `folder="Service Connections"`), `bandwidth-allocations` (unscoped,
-query-addressed `delete --name <region> --spn-name <spn>`), `bgp-routing` (singleton `get|update|reset`),
-`internal-dns-servers` (unscoped), and `locations` (read-only):
+Every mutable Strata resource supports `backup --file <path>` and `load --file <path>` with
+`--dry-run` and fail-closed `--on-conflict error|skip|update`:
 
 ```bash
-airs strata deployment locations list --continent "North America" --output json
-airs strata deployment remote-networks list --folder "Remote Networks" --output json
-airs strata deployment service-connections list --output json
-airs strata deployment bandwidth-allocations delete --name us-east-1 --spn-name us-east-spn-1 --force --output json
-airs strata deployment bgp-routing update --routing-preference hot-potato-routing --accept-route-over-sc true --output json
-airs strata deployment internal-dns-servers create --name corp-dns --primary 10.0.0.53 --domain-name corp.local --output json
+airs strata objects addresses backup --folder Texas --file addresses.yaml
+airs strata objects addresses load --folder Texas --file addresses.yaml --dry-run --on-conflict update --output json
+airs strata security rules backup --folder Texas --position pre --file security-rules.yaml
 ```
 
-## Mobile Agent / GlobalProtect (`airs strata mobile-agent`, aliases `mobile`, `gp`, all 11 services)
-
-Folder-scoped services automatically target `folder="Mobile Users"`: `agent-profiles` (name-addressed,
-4-mode `--passcode-*`/`--uninstall-password-*`), `agent-versions` (read-only), `auth-settings`
-(with `move --destination top|bottom|before|after [--destination-rule <name-or-id>]`),
-`forwarding-profiles`, `forwarding-destinations`, `forwarding-proxies`, `forwarding-source-apps`,
-`forwarding-user-locations`, `global-settings` (singleton), `infrastructure-settings` (name-addressed,
-`list --name <name>`), and `tunnel-profiles` (name-addressed):
-
-```bash
-airs strata mobile-agent agent-versions list --output json
-airs strata mobile-agent auth-settings move corp-sso --destination before --destination-rule fallback-auth --output json
-airs strata mobile-agent global-settings update --agent-version 6.3.0 --output json
-airs strata mobile-agent infrastructure-settings list --name default-infra --output json
-airs strata mobile-agent tunnel-profiles create --name corp-tunnel --os Windows,Mac --access-route 10.0.0.0/8 --output json
-```
-
-## Network (`airs strata network`, alias `net`, all 30 services)
-
-All 30 services are container-scoped (`--folder`/`--snippet`/`--device` or `strataDefaultFolder`):
-
-- **VPN, Zones, QoS, DNS & Policy Rules (11):** `ike-crypto-profiles`, `ike-gateways` (`--pre-shared-key-*`), `ipsec-crypto-profiles`, `ipsec-tunnels`, `zones` (`security-zones`), `zone-protection-profiles`, `qos-profiles`, `qos-rules` (optional `--position` on `list` + `move`), `dns-proxies`, `nat-rules` (`--position pre|post`), `pbf-rules`
-- **Interfaces (9):** `aggregate-interfaces`, `dhcp-interfaces`, `ethernet-interfaces` (`--pppoe-password-*`), `interface-management-profiles`, `layer2-subinterfaces`, `layer3-subinterfaces`, `loopback-interfaces`, `tunnel-interfaces`, `vlan-interfaces`
-- **Routing & BGP/OSPF (10):** `logical-routers`, `bgp-address-family-profiles`, `bgp-auth-profiles` (`--secret-*`), `bgp-filtering-profiles`, `bgp-redistribution-profiles`, `bgp-route-maps`, `bgp-route-map-redistributions`, `ospf-auth-profiles` (`--password-*`, `--md5-key-*`), `route-access-lists`, `route-prefix-lists`
-
-```bash
-airs strata network zones create --folder Texas --name trust --layer3 ethernet1/1 --output json
-airs strata network qos-rules move voice-priority --folder Texas --position pre --destination top --output json
-airs strata network nat-rules list --folder Texas --position pre --output json
-airs strata network logical-routers create --folder Texas --name lr-main --routing-stack advanced --bgp enable=true,router_id=10.255.0.1,local_as=65001 --output json
-```
-
-## Multi-step deploy workflow (`airs workflows strata-deploy`)
-
-Loads a bundle directory (`--dir`) and/or `--file <resource>=<path>` across 60 Strata resource types
-in deterministic dependency order, with optional `--commit` and `--wait`. Always run `--dry-run`
-first (offline schema validation, zero HTTP calls) before applying live changes:
-
-```bash
-airs workflows strata-deploy --dir ./strata-bundle --folder Texas --commit --wait --dry-run --output json
-airs workflows strata-deploy --dir ./strata-bundle --folder Texas --on-conflict update --commit --description "Deploy bundle" --wait --output json
-```
+For multi-resource, dependency-ordered bundle deployments across 60 Strata resource types
+(Objects → Identity → Network → Security) with optional commit and job wait, use the
+`airs workflows` command — run `airs workflows --help` and `airs workflows strata-deploy --help`
+to inspect its exact options and offline `--dry-run` validation flow before executing.

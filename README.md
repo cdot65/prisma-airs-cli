@@ -6,10 +6,10 @@
 [![airs-mcp-client](https://img.shields.io/crates/v/airs-mcp-client.svg?label=airs-mcp-client)](https://crates.io/crates/airs-mcp-client)
 
 `airs` (also invoked as `scm`, `airs-cli`, or `airs-cli-rs`) is one native command line to manage, scan and report on Palo Alto Networks Prisma AIRS and Strata Cloud Manager.
-Version 9.6.0 covers full Strata Cloud Manager & Prisma Access management (93/93 services across `strata setup`, `operations`/`commit`/`jobs`, `objects`, `security`, `identity`, `incidents`, `insights`, `deployment`, `mobile-agent`, and `network`), the `scm` binary alias, and the `airs workflows strata-deploy` multi-step workflow alongside runtime security, AI red teaming, model security, DLP, the AI gateway, workspaces & scopes, `workflows workspace-bootstrap`, and supply chain (built on `scm-sdk` 0.8.0), and an [optional MCP service](https://cdot65.github.io/prisma-airs-cli/mcp-server/introduction) adds retained history, scheduled collection and reports for you and your AI agents.
+Version 9.7.0 covers complete SCM IAM (`airs iam`), Tenancy (`airs tenancy`), Subscription (`airs subscription`), Prisma Access ZTNA Connector v2.0 (`airs strata ztna`), ADEM Telemetry v2 (`airs strata adem`), and full Prisma Access Browser parity (126/126 ops under `airs browser` / `prisma-browser` / `seb`) alongside full Strata Cloud Manager management (93/93 services), `airs workflows strata-deploy`, the `scm` binary alias, runtime security, AI red teaming, model security, DLP, the AI gateway, workspaces & scopes, `workflows workspace-bootstrap`, and supply chain (built on `scm-sdk` 0.9.1), and an [optional MCP service](https://cdot65.github.io/prisma-airs-cli/mcp-server/introduction) adds retained history, scheduled collection and reports for you and your AI agents.
 
 Release availability is recorded on [Forgejo](https://git.cdot.io/cdot/prisma-airs-cli/releases)
-and in the [release notes](docs/RELEASE-NOTES/9.6.0.md).
+and in the [release notes](docs/RELEASE-NOTES/9.7.0.md).
 
 ## Install
 
@@ -30,7 +30,7 @@ npm install -g @cdot65/prisma-airs-cli
 Then check it and register a tenant (`scm` and `airs-cli` run the exact same program):
 
 ```sh
-airs --version     # prints the version, e.g. 9.6.0
+airs --version     # prints the version, e.g. 9.7.0
 airs tenant create <name>
 airs doctor
 ```
@@ -50,7 +50,7 @@ npx skills add https://git.cdot.io/cdot/prisma-airs-cli.git
 npx skills add https://git.cdot.io/goshawks.io/prisma-airs-cli.git
 ```
 
-For Forgejo URLs, keep the `.git` suffix — omitting it causes the `skills` CLI to attempt a direct archive download instead of cloning the repository. The skill declares its minimum CLI version (`airs >= 9.6.0`) and verifies it automatically in `scripts/airs-preflight.sh`.
+For Forgejo URLs, keep the `.git` suffix — omitting it causes the `skills` CLI to attempt a direct archive download instead of cloning the repository. The skill declares its minimum CLI version (`airs >= 9.7.0`) and verifies it automatically in `scripts/airs-preflight.sh`.
 
 ## How it works
 

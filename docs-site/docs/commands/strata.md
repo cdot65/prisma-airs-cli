@@ -6,7 +6,7 @@ sidebar_position: 10
 # `airs strata`
 
 `airs strata` (equivalently `scm strata`) manages Palo Alto Networks Strata Cloud Manager
-configuration and operations on top of `scm-sdk` 0.8.0. It reuses the active tenant's management
+configuration and operations on top of `scm-sdk` 0.9.1. It reuses the active tenant's management
 OAuth credentials (`mgmtClientId`, `mgmtClientSecret`, `mgmtTsgId`) or an optional stateless
 `strataBearerToken`, and supports full first-class ad-hoc CLI flags alongside optional YAML/JSON
 `backup` and `load`.
@@ -210,4 +210,40 @@ HTTP requests, and partial failures emit structured receipts with actionable `re
 ```sh
 airs workflows strata-deploy --dir ./strata-bundle --folder Texas --commit --wait --dry-run --output json
 scm workflows strata-deploy --dir ./strata-bundle --folder Texas --on-conflict update --commit --description "Deploy branch bundle" --wait
+```
+
+### Prisma Access ZTNA Connector (`airs strata ztna`)
+
+Manage Prisma Access ZTNA Connector v2.0 (`/sse/connector/v2.0/api`) across all 8 subclients
+(61 operations): `tenant` (`license`, `status`, `start-onboarding`, `start-offboarding`),
+`connector-groups` (CRUD + `filters` + `connectors`/`applications`/`subnets`/`wildcards` +
+`scheduled-upgrade`), `connectors` (CRUD + `filters` + `quiesce` + `scheduled-upgrade` + `pcaps` +
+`tech-support`), `connector-images`, `applications`, `subnets`, `wildcards`, and
+`discovered-applications`. Pass `--region <region>` to override `x-panw-region`. `token_secret` and
+`token_active` are automatically redacted from output; `pcaps download` and `tech-support download`
+write bounded raw bytes atomically to a new `--output-file`.
+
+```sh
+airs strata ztna tenant status --output json
+airs strata ztna connector-groups list --output table
+airs strata ztna connectors list --output table
+airs strata ztna connectors pcaps download <oid> <id> --output-file ./capture.pcap
+airs strata ztna applications create --name intranet --group <group-oid> --fqdn intranet.local --tcp-port 443
+airs strata ztna discovered-applications list --output table
+```
+
+### Prisma Access ADEM Telemetry (`airs strata adem`)
+
+Query all 13 read-only Autonomous Digital Experience Management (ADEM) Telemetry v2 endpoints
+(`/adem/telemetry/v2`): `agent-properties`, `agent-metric`, `agent-score`, `application-metric`,
+`application-score`, `internet-metric`, `nav-traffic`, `route-hops`, `rum-metric`, `rum-score`,
+`zoom-participant`, `zoom-participant-score`, and `zoom-qos`. Supports `--sub-tenant <tsg-id>`
+(`Prisma-SubTenant`), `--request-id <id>` (`Prisma-Client-RequestId`), `--timerange`, `--start`,
+`--end`, `--endpoint-type`, `--response-type`, `--filter`, `--include`, `--group`, and `--pagination`.
+
+```sh
+airs strata adem agent-properties --timerange last_7_days --output json
+airs strata adem agent-score --endpoint-type muAgent --response-type summary --output json
+airs strata adem application-metric --timerange last_24_hours --sub-tenant 2000000001 --request-id trace-1 --output json
+airs strata adem zoom-qos --timerange last_24_hours --output json
 ```

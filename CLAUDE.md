@@ -91,8 +91,17 @@ scm strata setup folders list --output json
 scm strata objects addresses list --folder Texas --output json
 scm strata security rules list --folder Texas --position pre --output json
 scm strata network zones list --folder Texas --output json
+scm strata ztna connector-groups list --output json
+scm strata adem agent-score --output json
 scm strata commit --folder Texas --description "Deploy changes" --wait --output json
 scm workflows strata-deploy --dir ./strata-bundle --folder Texas --commit --wait --dry-run --output json
+
+# SCM Platform (`airs iam`, `airs tenancy`, `airs subscription`) & Prisma Access Browser (`airs browser`)
+airs iam roles list --output table
+airs tenancy list --hierarchy --output json
+airs subscription instances list --output table
+airs browser users list --output table
+airs browser policy security overview --output table
 ```
 
 For exact flags on any subcommand, run `airs <group> <subcommand> --help`.

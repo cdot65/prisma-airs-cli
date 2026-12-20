@@ -12,16 +12,20 @@ Every page in this section is the `--help` text of `airs`, generated from its cl
 
 | Command | Summary |
 |---|---|
+| [`airs browser`](./browser.md) | Manage Prisma Access Browser users, devices, apps, assets, integrations, and config (/seb-api/v1) |
 | [`airs tenant`](./tenant.md) | Manage tenants (the only configuration source) |
 | [`airs doctor`](./doctor.md) | Check the selected tenant, its config file, credentials, and API connectivity (preflight) |
 | [`airs gateway`](./gateway.md) | Manage and observe Prisma AIRS AI Gateway resources |
+| [`airs iam`](./iam.md) | Manage SCM IAM identities, roles, permissions, scopes, access policies, and OAuth userinfo |
 | [`airs mcp`](./mcp.md) | Optional runtime MCP service: connections and sign-in |
 | [`airs model-security`](./model-security.md) | AI Model Security operations — groups, rules, scans |
 | [`airs runtime`](./runtime.md) | Runtime prompt scanning against AIRS profiles |
 | [`airs redteam`](./redteam.md) | AI Red Team scan operations |
 | [`airs scopes`](./scopes.md) | Manage SCM IAM scopes and access policies (/iam/v1) |
 | [`airs strata`](./strata.md) | Manage Palo Alto Networks Strata Cloud Manager (NGFW & Prisma Access) |
+| [`airs subscription`](./subscription.md) | Manage SCM subscription application instances and claimed licenses (/subscription/v1) |
 | [`airs supplychain`](./supplychain.md) | AI Supply Chain agent and skill scan telemetry (experimental, OAuth) |
+| [`airs tenancy`](./tenancy.md) | Manage SCM Tenant Service Groups and hierarchy (/tenancy/v1) |
 | [`airs workflows`](./workflows.md) | Run guided multi-step operational workflows across Prisma AIRS resources |
 | [`airs workspaces`](./workspaces.md) | Manage Prisma AIRS workspaces (Workspace Service primary, Gateway planes via --plane) |
 
@@ -33,16 +37,20 @@ Native Prisma AIRS CLI: tenants, diagnostics, runtime profiles, topics, scans an
 Usage: airs [OPTIONS] [COMMAND]
 
 Commands:
+  browser         Manage Prisma Access Browser users, devices, apps, assets, integrations, and config (/seb-api/v1) [aliases: prisma-browser, seb]
   tenant          Manage tenants (the only configuration source)
   doctor          Check the selected tenant, its config file, credentials, and API connectivity (preflight)
   gateway         Manage and observe Prisma AIRS AI Gateway resources
+  iam             Manage SCM IAM identities, roles, permissions, scopes, access policies, and OAuth userinfo
   mcp             Optional runtime MCP service: connections and sign-in
   model-security  AI Model Security operations — groups, rules, scans
   runtime         Runtime prompt scanning against AIRS profiles
   redteam         AI Red Team scan operations
   scopes          Manage SCM IAM scopes and access policies (/iam/v1) [aliases: scope]
   strata          Manage Palo Alto Networks Strata Cloud Manager (NGFW & Prisma Access)
+  subscription    Manage SCM subscription application instances and claimed licenses (/subscription/v1) [aliases: subscriptions]
   supplychain     AI Supply Chain agent and skill scan telemetry (experimental, OAuth)
+  tenancy         Manage SCM Tenant Service Groups and hierarchy (/tenancy/v1) [aliases: tsgs, tsg]
   workflows       Run guided multi-step operational workflows across Prisma AIRS resources [aliases: workflow]
   workspaces      Manage Prisma AIRS workspaces (Workspace Service primary, Gateway planes via --plane) [aliases: workspace]
   help            Print this message or the help of the given subcommand(s)

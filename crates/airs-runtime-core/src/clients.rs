@@ -1274,6 +1274,8 @@ impl StrataClients {
             || SetupError::sdk("AISEC_SDK_ERROR:The Strata client could not be configured");
         let mut limits = Limits::default();
         limits.max_retries = MANAGEMENT_RETRIES;
+        // Allow bounded diagnostic downloads (ZTNA pcaps / tech-support) well within the 512 MiB SDK cap.
+        limits.max_response_bytes = 64 * 1024 * 1024;
 
         let (provider, client) = if let Some(bearer) = config
             .effective_str("strataBearerToken")
@@ -1381,6 +1383,293 @@ impl StrataClients {
 
     /// Fetch the OAuth token explicitly so token failures are reported as such.
     /// No-op when authenticating with a stateless `strataBearerToken`.
+    pub async fn authenticate(
+        &self,
+        options: Option<&RequestOptions>,
+        budget: Duration,
+    ) -> Result<(), CliError> {
+        let Some(provider) = &self.provider else {
+            return Ok(());
+        };
+        match provider.get_token(options).await {
+            Ok(_) => Ok(()),
+            Err(failure) => Err(error::from_sdk(
+                &failure,
+                &SdkContext {
+                    plane: Plane::Management,
+                    phase: Phase::Token,
+                    operation: Operation::Read,
+                    timeout: budget,
+                    secrets: &provider.secrets,
+                },
+            )),
+        }
+    }
+}
+
+/// Derive the `scheme://host[:port]` origin from a configured URL string (used to route
+/// OAuth `userinfo` against custom/loopback auth origins without adding a new tenant key).
+fn url_origin(raw: &str) -> Option<String> {
+    let parsed = url::Url::parse(raw).ok()?;
+    let origin = parsed.origin();
+    if origin.is_tuple() {
+        Some(origin.ascii_serialization())
+    } else {
+        None
+    }
+}
+
+/// Complete SCM IAM client facade (`/iam/v1/*`) plus OAuth2 `userinfo` (`scm-sdk 0.9.1`).
+///
+/// Admits `iamEndpoint` (default `DEFAULT_IAM_ENDPOINT`) and the auth origin derived from
+/// `mgmtTokenEndpoint` (default `DEFAULT_AUTH_ENDPOINT`). Supports either SCM OAuth2
+/// (`mgmt*`) or caller-managed `strataBearerToken`.
+pub struct IamClients {
+    pub provider: Option<Arc<RecordingProvider>>,
+    pub iam: scm::shared::iam::IamClient,
+    pub userinfo: scm::shared::iam::OAuthUserInfoClient,
+    pub last_status: LastStatus,
+}
+
+impl IamClients {
+    pub fn build(
+        config: &TenantConfig,
+        session: &Session,
+        secrets: &SecretSet,
+        debug: Option<&DebugLog>,
+    ) -> Result<Self, SetupError> {
+        let iam_endpoint = admit(
+            "iamEndpoint",
+            config.effective_str("iamEndpoint"),
+            scm::constants::DEFAULT_IAM_ENDPOINT,
+        )?;
+        let token_configured = config
+            .effective_str("mgmtTokenEndpoint")
+            .or_else(|| config.effective_str("strataTokenEndpoint"));
+        let auth_origin_str = token_configured.and_then(url_origin);
+        let auth_endpoint = admit(
+            "mgmtTokenEndpoint",
+            auth_origin_str.as_deref(),
+            scm::shared::iam::DEFAULT_AUTH_ENDPOINT,
+        )?;
+        let admitted_endpoints = vec![iam_endpoint.clone(), auth_endpoint.clone()];
+        let last_status = LastStatus::default();
+        let failed = || SetupError::sdk("AISEC_SDK_ERROR:The IAM client could not be configured");
+        let mut limits = Limits::default();
+        limits.max_retries = MANAGEMENT_RETRIES;
+
+        let (provider, client) = if let Some(bearer) = config
+            .effective_str("strataBearerToken")
+            .filter(|v| !js_trim(v).is_empty())
+        {
+            secrets.add(bearer);
+            let secret = Secret::new(bearer.to_owned()).map_err(|_| {
+                SetupError::config(
+                    "strataBearerToken",
+                    "Invalid strataBearerToken: token could not be accepted by the SDK",
+                )
+            })?;
+            let refs: Vec<&Endpoint> = admitted_endpoints.iter().collect();
+            let transport = transport(&refs, &last_status, debug)?;
+            let policy = Arc::new(OriginPolicy::new(admitted_endpoints));
+            let client = Client::builder(iam_endpoint)
+                .transport(transport)
+                .destination_policy(policy)
+                .bearer_token(secret)
+                .session(session.clone())
+                .limits(limits)
+                .build()
+                .map_err(|_| {
+                    SetupError::config(
+                        "strataBearerToken",
+                        "Invalid strataBearerToken: token could not be accepted by the SDK",
+                    )
+                })?;
+            (None, client)
+        } else {
+            let issuer = admit(
+                "mgmtTokenEndpoint",
+                token_configured,
+                DEFAULT_TOKEN_ENDPOINT,
+            )?;
+            let OAuthParts {
+                provider,
+                transport,
+                policy,
+            } = oauth_parts(
+                config,
+                &issuer,
+                &admitted_endpoints,
+                session,
+                secrets,
+                debug,
+                &last_status,
+            )?;
+            let client = Client::builder(iam_endpoint)
+                .transport(transport)
+                .destination_policy(policy)
+                .authentication(Authentication::oauth(
+                    provider.clone() as Arc<dyn TokenProvider>,
+                    false,
+                ))
+                .session(session.clone())
+                .limits(limits)
+                .build()
+                .map_err(|_| failed())?;
+            (Some(provider), client)
+        };
+
+        let iam = scm::shared::iam::IamClient::new(client).map_err(|_| failed())?;
+        let userinfo = iam.userinfo(auth_endpoint).map_err(|_| failed())?;
+        Ok(Self {
+            provider,
+            iam,
+            userinfo,
+            last_status,
+        })
+    }
+
+    pub async fn authenticate(
+        &self,
+        options: Option<&RequestOptions>,
+        budget: Duration,
+    ) -> Result<(), CliError> {
+        let Some(provider) = &self.provider else {
+            return Ok(());
+        };
+        match provider.get_token(options).await {
+            Ok(_) => Ok(()),
+            Err(failure) => Err(error::from_sdk(
+                &failure,
+                &SdkContext {
+                    plane: Plane::Management,
+                    phase: Phase::Token,
+                    operation: Operation::Read,
+                    timeout: budget,
+                    secrets: &provider.secrets,
+                },
+            )),
+        }
+    }
+}
+
+/// Shared SCM SASE platform clients (`scm-sdk 0.9.1`): Tenancy (`/tenancy/v1`),
+/// Subscription (`/subscription/v1`), and Prisma Access Browser (`/seb-api/v1`).
+///
+/// Targets `https://api.sase.paloaltonetworks.com` by default, or `strataEndpoint`
+/// when explicitly overridden on the tenant. Supports either SCM OAuth2 (`mgmt*`)
+/// or caller-managed `strataBearerToken`.
+pub struct PlatformClients {
+    pub provider: Option<Arc<RecordingProvider>>,
+    pub tenancy: scm::shared::tenancy::TenantServiceGroupsClient,
+    pub instances: scm::shared::subscription::InstancesClient,
+    pub licenses: scm::shared::subscription::LicensesClient,
+    pub browser: scm::prisma_browser::PrismaBrowserClient,
+    pub last_status: LastStatus,
+}
+
+impl PlatformClients {
+    pub fn build(
+        config: &TenantConfig,
+        session: &Session,
+        secrets: &SecretSet,
+        debug: Option<&DebugLog>,
+    ) -> Result<Self, SetupError> {
+        let base = admit(
+            "strataEndpoint",
+            config.effective_str("strataEndpoint"),
+            scm::shared::tenancy::DEFAULT_TENANCY_ENDPOINT,
+        )?;
+        let last_status = LastStatus::default();
+        let failed =
+            || SetupError::sdk("AISEC_SDK_ERROR:The SCM platform client could not be configured");
+        let mut limits = Limits::default();
+        limits.max_retries = MANAGEMENT_RETRIES;
+        // Accommodate full Prisma Access Browser Terraform exports (up to 10 MiB server cap).
+        limits.max_response_bytes = 32 * 1024 * 1024;
+
+        let (provider, client) = if let Some(bearer) = config
+            .effective_str("strataBearerToken")
+            .filter(|v| !js_trim(v).is_empty())
+        {
+            secrets.add(bearer);
+            let secret = Secret::new(bearer.to_owned()).map_err(|_| {
+                SetupError::config(
+                    "strataBearerToken",
+                    "Invalid strataBearerToken: token could not be accepted by the SDK",
+                )
+            })?;
+            let transport = transport(&[&base], &last_status, debug)?;
+            let policy = Arc::new(OriginPolicy::new([base.clone()]));
+            let client = Client::builder(base)
+                .transport(transport)
+                .destination_policy(policy)
+                .bearer_token(secret)
+                .session(session.clone())
+                .limits(limits)
+                .build()
+                .map_err(|_| {
+                    SetupError::config(
+                        "strataBearerToken",
+                        "Invalid strataBearerToken: token could not be accepted by the SDK",
+                    )
+                })?;
+            (None, client)
+        } else {
+            let token_configured = config
+                .effective_str("strataTokenEndpoint")
+                .or_else(|| config.effective_str("mgmtTokenEndpoint"));
+            let issuer = admit(
+                "strataTokenEndpoint",
+                token_configured,
+                DEFAULT_STRATA_TOKEN_ENDPOINT,
+            )?;
+            let OAuthParts {
+                provider,
+                transport,
+                policy,
+            } = oauth_parts(
+                config,
+                &issuer,
+                std::slice::from_ref(&base),
+                session,
+                secrets,
+                debug,
+                &last_status,
+            )?;
+            let client = Client::builder(base)
+                .transport(transport)
+                .destination_policy(policy)
+                .authentication(Authentication::oauth(
+                    provider.clone() as Arc<dyn TokenProvider>,
+                    false,
+                ))
+                .session(session.clone())
+                .limits(limits)
+                .build()
+                .map_err(|_| failed())?;
+            (Some(provider), client)
+        };
+
+        let tenancy = scm::shared::tenancy::TenantServiceGroupsClient::new(client.clone())
+            .map_err(|_| failed())?;
+        let instances = scm::shared::subscription::InstancesClient::new(client.clone())
+            .map_err(|_| failed())?;
+        let licenses =
+            scm::shared::subscription::LicensesClient::new(client.clone()).map_err(|_| failed())?;
+        let browser =
+            scm::prisma_browser::PrismaBrowserClient::new(client).map_err(|_| failed())?;
+
+        Ok(Self {
+            provider,
+            tenancy,
+            instances,
+            licenses,
+            browser,
+            last_status,
+        })
+    }
+
     pub async fn authenticate(
         &self,
         options: Option<&RequestOptions>,
@@ -2346,5 +2635,103 @@ mod tests {
             assert_eq!(error.key, Some(key));
             assert!(!error.message().contains("example.test"));
         }
+    }
+
+    #[test]
+    fn iam_and_platform_clients_admit_endpoints_and_support_oauth_or_bearer() {
+        let session = Session::new();
+        let secrets = SecretSet::default();
+
+        let defaults = config(r#"{"mgmtClientId":"c","mgmtClientSecret":"s","mgmtTsgId":"1"}"#);
+        let iam = IamClients::build(&defaults, &session, &secrets, None).unwrap();
+        assert!(iam.provider.is_some());
+        assert_eq!(
+            iam.iam
+                .client()
+                .endpoint()
+                .url()
+                .as_str()
+                .trim_end_matches('/'),
+            scm::constants::DEFAULT_IAM_ENDPOINT
+        );
+        assert_eq!(
+            iam.userinfo
+                .client()
+                .endpoint()
+                .url()
+                .as_str()
+                .trim_end_matches('/'),
+            scm::shared::iam::DEFAULT_AUTH_ENDPOINT
+        );
+
+        let platform = PlatformClients::build(&defaults, &session, &secrets, None).unwrap();
+        assert!(platform.provider.is_some());
+        assert_eq!(
+            platform
+                .tenancy
+                .client()
+                .endpoint()
+                .url()
+                .as_str()
+                .trim_end_matches('/'),
+            scm::shared::tenancy::DEFAULT_TENANCY_ENDPOINT
+        );
+        assert_eq!(
+            platform
+                .instances
+                .client()
+                .endpoint()
+                .url()
+                .as_str()
+                .trim_end_matches('/'),
+            scm::shared::tenancy::DEFAULT_TENANCY_ENDPOINT
+        );
+        assert_eq!(
+            platform
+                .browser
+                .client()
+                .endpoint()
+                .url()
+                .as_str()
+                .trim_end_matches('/'),
+            scm::shared::tenancy::DEFAULT_TENANCY_ENDPOINT
+        );
+
+        let bearer_cfg = config(
+            r#"{"strataBearerToken":"FAKE-IAM-PLATFORM-BEARER","iamEndpoint":"http://127.0.0.1:1/iam/v1","mgmtTokenEndpoint":"http://127.0.0.1:1/oauth2/access_token","strataEndpoint":"http://127.0.0.1:1"}"#,
+        );
+        let iam_bearer = IamClients::build(&bearer_cfg, &session, &secrets, None).unwrap();
+        assert!(iam_bearer.provider.is_none());
+        assert_eq!(
+            iam_bearer
+                .userinfo
+                .client()
+                .endpoint()
+                .url()
+                .as_str()
+                .trim_end_matches('/'),
+            "http://127.0.0.1:1"
+        );
+        let plat_bearer = PlatformClients::build(&bearer_cfg, &session, &secrets, None).unwrap();
+        assert!(plat_bearer.provider.is_none());
+        assert_eq!(secrets.scrub("tok=FAKE-IAM-PLATFORM-BEARER"), "[withheld]");
+
+        let bad_iam = config(
+            r#"{"mgmtClientId":"c","mgmtClientSecret":"s","mgmtTsgId":"1","iamEndpoint":"http://iam.example.test/iam/v1"}"#,
+        );
+        let err = IamClients::build(&bad_iam, &session, &secrets, None)
+            .err()
+            .unwrap();
+        assert_eq!(err.key, Some("iamEndpoint"));
+        assert!(!err.message().contains("example.test"));
+
+        let bad_plat = config(
+            r#"{"mgmtClientId":"c","mgmtClientSecret":"s","mgmtTsgId":"1","strataEndpoint":"http://sase.example.test"}"#,
+        );
+        let err = PlatformClients::build(&bad_plat, &session, &secrets, None)
+            .err()
+            .unwrap();
+        assert_eq!(err.key, Some("strataEndpoint"));
+        assert!(!err.message().contains("example.test"));
     }
 }

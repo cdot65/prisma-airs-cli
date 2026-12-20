@@ -1,6 +1,7 @@
 //! Planning (local exit-2 validation before reading tenant) and execution of
 //! `airs strata` / `scm strata` commands (`docs/STRATA_CLI_DESIGN.md`).
 
+pub mod adem;
 pub mod deployment;
 pub mod helpers;
 pub mod identity;
@@ -12,6 +13,7 @@ pub mod objects;
 pub mod operations;
 pub mod security;
 pub mod setup;
+pub mod ztna;
 
 use crate::cli::{OperationsCommand, SetupCommand, StrataCommand, StrataGroup};
 use crate::commands::Invocation;
@@ -31,6 +33,8 @@ pub enum StrataPlan {
     Deployment(Box<deployment::DeploymentPlan>),
     MobileAgent(Box<mobile_agent::MobileAgentPlan>),
     Network(Box<network::NetworkPlan>),
+    Ztna(Box<ztna::ZtnaPlan>),
+    Adem(Box<adem::AdemPlan>),
 }
 
 /// Validate a `strata` invocation locally (exit code 2 on bad flags, before reading tenant).
@@ -111,6 +115,11 @@ pub fn plan(group: &StrataGroup, explicit_output: Option<Format>) -> Result<Stra
             None => Ok(StrataPlan::GroupHelp(&["strata", "network"])),
             Some(cmd) => network::plan(cmd, explicit_output),
         },
+        StrataCommand::Ztna(ztna_group) => ztna::plan(ztna_group, explicit_output),
+        StrataCommand::Adem(adem_group) => match &adem_group.command {
+            None => Ok(StrataPlan::GroupHelp(&["strata", "adem"])),
+            Some(cmd) => adem::plan(cmd, explicit_output),
+        },
     }
 }
 
@@ -128,6 +137,8 @@ pub async fn run(invocation: &mut Invocation, plan: StrataPlan) -> Result<(), Cl
         StrataPlan::Deployment(plan) => deployment::run(invocation, *plan).await,
         StrataPlan::MobileAgent(plan) => mobile_agent::run(invocation, *plan).await,
         StrataPlan::Network(plan) => network::run(invocation, *plan).await,
+        StrataPlan::Ztna(plan) => ztna::run(invocation, *plan).await,
+        StrataPlan::Adem(plan) => adem::run(invocation, *plan).await,
     }
 }
 

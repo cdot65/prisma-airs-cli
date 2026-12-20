@@ -795,6 +795,173 @@ fn output_help_names_exactly_the_formats_each_command_accepts() {
                 ["strata", "network", "qos-rules", "move"] => &["x", "--destination", "top"][..],
                 ["strata", "network", _, "list" | "backup" | "create"] => &[][..],
                 ["strata", "network", _, "load"] => &["--file", "x.yaml"][..],
+                ["iam", "userinfo"] => &[][..],
+                ["iam", "service-accounts", "create"] => {
+                    &["--name", "ci", "--secret-file", "sa.secret"][..]
+                }
+                ["iam", "service-accounts", "update"] => &["sa-1", "--description", "d"][..],
+                ["iam", "service-accounts", "reset"] => {
+                    &["sa-1", "--secret-file", "sa.secret", "--force"][..]
+                }
+                ["iam", "service-accounts" | "custom-roles", "delete"] => &["x", "--force"][..],
+                ["iam", "users", "verify"] => &["alice@example.test"][..],
+                ["iam", "users", "create"] => &[
+                    "--email",
+                    "alice@example.test",
+                    "--firstname",
+                    "Alice",
+                    "--lastname",
+                    "Example",
+                ][..],
+                ["iam", "custom-roles", "create"] => {
+                    &["--name", "audit_ro", "--description", "d"][..]
+                }
+                ["iam", "custom-roles", "update"] => &["audit_ro", "--description", "d"][..],
+                ["iam", "scopes", "create"] => &["--name", "s_x"][..],
+                ["iam", "scopes", "bind" | "unbind"] => &["s_x", "--workspace", "w"][..],
+                ["iam", "scopes", "delete"] => &["s_x", "--force"][..],
+                ["iam", "scopes", "assign"] => &[
+                    "s_x",
+                    "--principal",
+                    "alice@example.test",
+                    "--role",
+                    "superuser",
+                ][..],
+                ["iam", "scopes", "access-policies", "list"] => &[][..],
+                ["iam", "scopes", "access-policies", "get"] | ["iam", "access-policies", "get"] => {
+                    &["11111111-1111-4111-8111-000000000001"][..]
+                }
+                ["iam", "scopes", "access-policies", "create"]
+                | ["iam", "access-policies", "create"] => &[
+                    "--principal",
+                    "alice@example.test",
+                    "--role",
+                    "superuser",
+                    "--tenant-root",
+                ][..],
+                ["iam", "scopes", "access-policies", "delete"]
+                | ["iam", "access-policies", "delete"] => {
+                    &["11111111-1111-4111-8111-000000000001", "--force"][..]
+                }
+                ["tenancy", "list"] => &[][..],
+                ["tenancy", "create"] => &["--display-name", "Child TSG"][..],
+                ["tenancy", "update"] => &["1234567890", "--display-name", "Updated"][..],
+                ["tenancy", "delete"] => &["1234567890", "--force"][..],
+                ["tenancy", "get" | "ancestors" | "children"] => &["1234567890"][..],
+                ["subscription", "instances", "create-free"] => &[
+                    "--app-id",
+                    "strata_logging_service",
+                    "--support-account-id",
+                    "10001",
+                    "--support-account-name",
+                    "Acme",
+                    "--region",
+                    "americas",
+                    "--accept-eula",
+                ][..],
+                ["subscription", "instances", "onboard"] => &["--app-id", "prisma_access"][..],
+                ["strata", "adem", _] => &[][..],
+                ["strata", "ztna", "tenant", "start-offboarding"] => &["--force"][..],
+                ["strata", "ztna", "tenant", _] => &[][..],
+                ["strata", "ztna", "connector-images", "list"] => &[][..],
+                ["strata", "ztna", _, "list" | "filters"] => &[][..],
+                ["strata", "ztna", "connector-groups", "create"] => &["--name", "grp-1"][..],
+                ["strata", "ztna", "connectors", "create"] => {
+                    &["--name", "c-1", "--group", "grp-1"][..]
+                }
+                ["strata", "ztna", "applications", "create"] => {
+                    &["--name", "a-1", "--group", "grp-1", "--fqdn", "a.internal"][..]
+                }
+                ["strata", "ztna", "subnets", "create"] => &[
+                    "--name",
+                    "s-1",
+                    "--group",
+                    "grp-1",
+                    "--ip-subnet",
+                    "10.0.0.0/24",
+                ][..],
+                ["strata", "ztna", "wildcards", "create"] => {
+                    &["--name", "w-1", "--group", "grp-1", "--fqdn", "*.internal"][..]
+                }
+                ["strata", "ztna", _, "delete"] => &["oid1", "--force"][..],
+                [
+                    "strata",
+                    "ztna",
+                    "connector-groups" | "connectors",
+                    "scheduled-upgrade",
+                    "create" | "update",
+                ] => &["oid1", "--image-id", "img-1"][..],
+                [
+                    "strata",
+                    "ztna",
+                    "connector-groups" | "connectors",
+                    "scheduled-upgrade",
+                    "delete",
+                ] => &["oid1", "--force"][..],
+                ["strata", "ztna", "connectors", "quiesce", "set"] => {
+                    &["oid1", "--mode", "QUIESCE"][..]
+                }
+                ["strata", "ztna", "connectors", "pcaps", "create"] => {
+                    &["oid1", "--interface", "internal"][..]
+                }
+                [
+                    "strata",
+                    "ztna",
+                    "connectors",
+                    "pcaps" | "tech-support",
+                    "stop",
+                ] => &["oid1", "id1"][..],
+                [
+                    "strata",
+                    "ztna",
+                    "connectors",
+                    "pcaps" | "tech-support",
+                    "download",
+                ] => &["oid1", "id1", "--output-file", "diag.bin"][..],
+                ["browser", "users", "suspend" | "resume" | "force-reauth"] => &["--id", "u1"][..],
+                [
+                    "browser",
+                    "devices",
+                    "suspend" | "resume" | "force-reauth" | "restore",
+                ] => &["--id", "d1"][..],
+                ["browser", "devices", "archive" | "delete"] => &["--id", "d1", "--force"][..],
+                ["browser", "applications", "create"] => &["--type", "custom"][..],
+                ["browser", "applications", "patch"] => &["app1", "--type", "custom"][..],
+                ["browser", "applications", "bulk-create"] => {
+                    &["--type", "custom", "--file", "apps.json"][..]
+                }
+                ["browser", "applications", "bulk-delete"] => &["--id", "app1", "--force"][..],
+                ["browser", "applications", "categories"] => &[][..],
+                ["browser", "applications", "plugins", "list"] => &[][..],
+                ["browser", "applications", "plugins", "delete"] => &["app1", "--force"][..],
+                ["browser", "application-tags", "bulk-update"] => &[][..],
+                ["browser", "assets", _] => &["--file", "logo.png"][..],
+                ["browser", "user-requests", "action"] => &["req1", "--action", "approve"][..],
+                ["browser", "evidences", "recordings" | "screenshots", "list"] => &[
+                    "--user-id",
+                    "u1",
+                    "--start-time",
+                    "2026-01-01T00:00:00Z",
+                    "--end-time",
+                    "2026-01-02T00:00:00Z",
+                ][..],
+                [
+                    "browser",
+                    "integrations",
+                    "cloud-storage",
+                    "list" | "create",
+                ] => &[][..],
+                ["browser", "integrations", "cloud-storage", "delete"] => &["p1", "--force"][..],
+                ["browser", "integrations", "idp-application-sync", "list"] => &[][..],
+                ["browser", "config", "pending-changes" | "export-terraform"] => &[][..],
+                ["browser", "config", "publish" | "discard"] => &["--force"][..],
+                ["browser", "config", "partial-publish"] => &["--entity-id", "e1", "--force"][..],
+                ["browser", "policy", _, "overview"] => &[][..],
+                ["browser", "policy", _, "positions", "replace" | "patch"] => &[][..],
+                ["browser", "policy", _, "rules" | "sections", "create"] => &[][..],
+                ["browser", "policy", _, "rules" | "sections", "delete"] => &["x", "--force"][..],
+                ["browser", _, "create"] => &[][..],
+                ["browser", _, "delete"] => &["x", "--force"][..],
                 _ => &["x"][..],
             });
             args.extend(["--output", name]);
