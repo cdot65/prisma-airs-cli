@@ -1,4 +1,4 @@
-# airs-cli 1.0.0, rendered by scripts/homebrew-formula.sh from packaging/homebrew/airs-cli.rb.in.
+# airs-cli 1.0.0, rendered by scripts/homebrew-formula.sh from packaging/homebrew/airs-cli.rb.in (https://git.cdot.io/cdot.io/prisma-airs-cli).
 class AirsCli < Formula
   desc "Native Rust CLI for Prisma AIRS"
   homepage "https://crates.io/crates/airs-cli"

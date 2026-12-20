@@ -167,3 +167,12 @@ Displayable preview literals are explicitly a privacy policy, and zero dry-run
 exit status certifies local preparation rather than readiness to execute.
 The SDK guide explicitly documents opaque graph-local schema IDs and best-effort
 reason/expected-kind hints for composite constraints.
+
+## Original-publisher release follow-through
+
+The owner authorized publishing SDK0.2.6 first, then CLI9.1.0 through the
+existing original-repository channels. The separate
+[publication record](PUBLICATION_9_1_0.md) binds the merged source, registry
+packages, signed/notarized assets, consumer checks and documentation deployment.
+Earlier source-preparation and qualification entries above retain their original
+execution scope and outcomes.

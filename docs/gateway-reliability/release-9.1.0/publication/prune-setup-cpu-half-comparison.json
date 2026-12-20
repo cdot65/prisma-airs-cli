@@ -1,0 +1,16 @@
+[
+  {
+    "setup_budget_seconds": 60,
+    "source": "71df49f9.0.0; repository fixture source identical to52cf2a9 except diagnostic setup budget/timing",
+    "whole_case_seconds": 90.12801195285283,
+    "exit_code": 101,
+    "log": "\nrunning 1 test\ntest repository::tests::a_prune_of_twenty_thousand_events_stays_within_sqlite_limits ... \nthread 'repository::tests::a_prune_of_twenty_thousand_events_stays_within_sqlite_limits' (1418) panicked at crates/airs-history-store/src/repository_tests.rs:776:19:\ncalled `Result::unwrap()` on an `Err` value: Operational(Failure { message: \"Runtime history: archive write deadline exceeded\", status: None, details: [] })\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\nFAILED\n\nfailures:\n\nfailures:\n    repository::tests::a_prune_of_twenty_thousand_events_stays_within_sqlite_limits\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 110 filtered out; finished in 90.08s\n\n"
+  },
+  {
+    "setup_budget_seconds": 300,
+    "source": "71df49f9.0.0; repository fixture source identical to52cf2a9 except diagnostic setup budget/timing",
+    "whole_case_seconds": 205.1487002898939,
+    "exit_code": 0,
+    "log": "\nrunning 1 test\ntest repository::tests::a_prune_of_twenty_thousand_events_stays_within_sqlite_limits ... [DEBUG-prune-setup] populated 20000 events in 84.699317452s\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 110 filtered out; finished in 205.13s\n\n"
+  }
+]

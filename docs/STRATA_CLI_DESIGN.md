@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (2026-12-19)
 - **Tracking:** Issues `#15` (PR `#16`, pure `scm` alias), `#17` (this ADR), `#18` (`src/cli.rs` modular split), `#19`–`#22` (Waves 1–4)
-- **SDK target:** `goshawks.io/scm-sdk-rs` (`scm_sdk::prisma_access` + `scm_sdk::strata`, 93 services + Commit/Jobs, 1:1 `pan-scm-sdk 0.15.1` parity, plus `#35` stretch goals)
+- **SDK target:** `cdot.io/scm-sdk-rs` (`scm_sdk::prisma_access` + `scm_sdk::strata`, 93 services + Commit/Jobs, 1:1 `pan-scm-sdk 0.15.1` parity, plus `#35` stretch goals)
 
 ---
 

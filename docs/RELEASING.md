@@ -1,7 +1,7 @@
 # Releasing airs-cli
 
-Releases are cut by the maintainer on an Apple Silicon Mac, from `cdot/prisma-airs-cli`
-(the Rust CLI moved here from `cdot/prisma-airs-cli-rs` for 8.0). From 8.0.0 one version
+Releases are cut by the maintainer on an Apple Silicon Mac, from `cdot.io/prisma-airs-cli`
+(consolidated from `cdot/prisma-airs-cli` and `goshawks.io/prisma-airs-cli`; previously moved from `cdot/prisma-airs-cli-rs` for 8.0). From 8.0.0 one version
 is used everywhere: the crate, `airs --version`, the tag, the Forgejo release, the Homebrew
 formula and npm. A release has four parts, in this order:
 
@@ -191,7 +191,7 @@ does: `printf` is a shell builtin, so the token never appears in a process's arg
 and is never printed.
 
 ```sh
-api=https://git.cdot.io/api/v1/repos/cdot/prisma-airs-cli
+api=https://git.cdot.io/api/v1/repos/cdot.io/prisma-airs-cli
 fj() {
   printf 'header = "Authorization: token %s"\n' \
     "$(security find-generic-password -s airs-cli-forgejo -w)" | curl -sS -K - "$@"
@@ -264,7 +264,7 @@ unset HOMEBREW_NO_AUTO_UPDATE
 
 - `scripts/homebrew-formula.sh <version>` asks crates.io's public API for the version
   (no credential; `curl -q`, so no `.curlrc` is read, with https only and the user agent
-  `airs-cli-homebrew-formula (+https://git.cdot.io/cdot/prisma-airs-cli)`), refuses
+  `airs-cli-homebrew-formula (+https://git.cdot.io/cdot.io/prisma-airs-cli)`), refuses
   a version that is missing, yanked or has no checksum, downloads the `.crate` file and
   requires its SHA-256 to equal the API's, then renders
   `packaging/homebrew/airs-cli.rb.in` into `target/homebrew/Formula/airs-cli.rb`

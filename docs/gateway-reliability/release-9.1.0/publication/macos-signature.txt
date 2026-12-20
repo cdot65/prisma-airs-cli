@@ -1,0 +1,16 @@
+Executable=/private/var/folders/gb/80rbbhr936z3k_4n4m3fr0j00000gn/T/airs-gateway-release-402_1ljd/signed-macos-final/airs
+Identifier=airs
+Format=Mach-O thin (arm64)
+CodeDirectory v=20500 size=72272 flags=0x10000(runtime) hashes=2253+2 location=embedded
+Signature size=8981
+Authority=Developer ID Application: Calvin Remsburg (G5QLZ5A8TA)
+Authority=Developer ID Certification Authority
+Authority=Apple Root CA
+Timestamp=Nov 13, 2026 at 11:06:24 PM
+Info.plist=not bound
+TeamIdentifier=G5QLZ5A8TA
+Runtime Version=27.2.0
+Sealed Resources=none
+Internal requirements count=1 size=164
+Total signatures=1
+Chosen signature=1

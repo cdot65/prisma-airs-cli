@@ -99,7 +99,7 @@ const config: Config = {
           position: 'right',
         },
         {
-          href: 'https://git.cdot.io/cdot/prisma-airs-cli',
+          href: 'https://git.cdot.io/cdot.io/prisma-airs-cli',
           label: 'Forgejo',
           position: 'right',
         },
@@ -121,7 +121,7 @@ const config: Config = {
           title: 'More',
           items: [
             { label: 'scm-sdk (Rust SDK)', href: 'https://cdot65.github.io/scm-sdk-rs/' },
-            { label: 'Forgejo', href: 'https://git.cdot.io/cdot/prisma-airs-cli' },
+            { label: 'Forgejo', href: 'https://git.cdot.io/cdot.io/prisma-airs-cli' },
             { label: 'npm', href: 'https://www.npmjs.com/package/@cdot65/prisma-airs-cli' },
             { label: 'crates.io', href: 'https://crates.io/crates/airs-cli' },
           ],

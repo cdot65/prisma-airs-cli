@@ -31,5 +31,5 @@ and hints name `airs`.
   your tenants; see the upgrade guide.
 
 Documentation: https://cdot65.github.io/prisma-airs-cli/ ·
-Source: https://git.cdot.io/cdot/prisma-airs-cli (mirrored to
+Source: https://git.cdot.io/cdot.io/prisma-airs-cli (mirrored to
 https://github.com/cdot65/prisma-airs-cli) · License: Apache-2.0.

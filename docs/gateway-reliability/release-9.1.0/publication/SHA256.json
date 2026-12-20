@@ -1,0 +1,20 @@
+{
+  "crates-registry.json": "62c43c28acd599939dfcab3017b5cce0956e0df7f010780b498c494271bab742",
+  "deployed-guide-verification.json": "c7446c577d29e122bcbe381e88515d3da9d0430c4e04ce864bc1f5e651eea9cc",
+  "docs-release-gate.json": "c3a6769275b11ca6f75ff3464ae64c569ec92b8c4825a443f0ab593f7fe1030f",
+  "final-ci-status.json": "44de51053b75d79323e17f777bddb076585d49427fd42e055e6baa72ca7e98ea",
+  "final-linux-artifact-receipts.json": "80e04818a302c491d1fc18b26e60edfb3376a86d7dcff323f00f7968636be7e8",
+  "forgejo-release-download-verification.json": "aad98c1fac27b7dcd02a98b6525c3ed65c907181aa2691d2236473a58fda6653",
+  "github-pages-deployment.json": "26a42274a13a1ef1fe6d3cb0406fe9addf9a5f4582af58760ea96de1ab7037f7",
+  "goshawks-publisher-source-equivalence.json": "66baf3bf43b0cf62655d5a9ac7bb7f749162dd17978529c10e35e6a1bdf34403",
+  "homebrew-audit.log": "4861ed1db0affdb3fefc8490566a8d9191c0f262e96fa6a155653153b866d8ac",
+  "homebrew-test.log": "ae083ef378afcb8f87aa81ac4ca8f44832c43c5f0deb112006188cbe8058b5f6",
+  "macos-notarization.json": "b3fb1868528d42f21a3d7ff7b26682e92885c3f5c66057283eaa6a0572727f6d",
+  "macos-signature.txt": "7648313809db4488ce8b7a4ad3a2d770b381ca1e8207e3f6b915b3ab252048db",
+  "merged-main-ci-status.json": "d6c6eb0020e90634929d3cd30b5854eb4ea1e48b29494b2384cff1df648e4a9d",
+  "npm-9.1.0-registry-verification.json": "dcb58e826e3280e66f8ac37709fff35575707abcf29eb12cd2ea24b7e673c60b",
+  "npm-consumer-macos.json": "f46d6fce443046c765a1b1b025833818c55413aa64039c1eb79b1be1b6f81d4c",
+  "npm-linux-arm64-consumer.log": "c443d81ffdfc7bfb63253d2b2d0c1888c3a93a82ec38a5681dc6cfb3b0fd7988",
+  "npm-linux-x64-consumer.log": "7258c7b6a71421e5d8d847cbc8096821a906b4acadafccee3105aaa09aa52cc8",
+  "prune-setup-cpu-half-comparison.json": "ee34fee1a7c185726ded525a1eed77d1f8afcb67dc2d98bd8ba3d19a6a672a5f"
+}

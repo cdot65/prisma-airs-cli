@@ -1,0 +1,13 @@
+{
+  "goshawks_head": "5c2b0bce1863efda4746712cd8a235a3ecef8c59",
+  "publisher_main": "c054ed5b56bfdbd6b6570dc387449d15e6414b8f",
+  "equal_paths": [
+    "src",
+    "crates",
+    "Cargo.toml",
+    "Cargo.lock",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scope": "Git blobs/modes for all runtime/crate/test source beneath these paths plus manifests/locks/licenses; original publisher CI is not relabeled as Goshawks CI."
+}

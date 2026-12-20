@@ -1,0 +1,150 @@
+{
+  "conclusion": "success",
+  "headSha": "c054ed5b56bfdbd6b6570dc387449d15e6414b8f",
+  "jobs": [
+    {
+      "completedAt": "2026-11-14T05:56:57Z",
+      "conclusion": "success",
+      "databaseId": 132353407543,
+      "name": "build",
+      "startedAt": "2026-11-14T05:56:31Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completedAt": "2026-11-14T05:56:33Z",
+          "conclusion": "success",
+          "name": "Set up job",
+          "number": 1,
+          "startedAt": "2026-11-14T05:56:32Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-14T05:56:33Z",
+          "conclusion": "success",
+          "name": "Verify Forgejo release source tag",
+          "number": 2,
+          "startedAt": "2026-11-14T05:56:33Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-14T05:56:35Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09",
+          "number": 3,
+          "startedAt": "2026-11-14T05:56:33Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-14T05:56:36Z",
+          "conclusion": "success",
+          "name": "Run pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa",
+          "number": 4,
+          "startedAt": "2026-11-14T05:56:35Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-14T05:56:37Z",
+          "conclusion": "success",
+          "name": "Run actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444",
+          "number": 5,
+          "startedAt": "2026-11-14T05:56:36Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-14T05:56:46Z",
+          "conclusion": "success",
+          "name": "Install docs-site deps",
+          "number": 6,
+          "startedAt": "2026-11-14T05:56:37Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-14T05:56:52Z",
+          "conclusion": "success",
+          "name": "Build Docusaurus site",
+          "number": 7,
+          "startedAt": "2026-11-14T05:56:46Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-14T05:56:53Z",
+          "conclusion": "success",
+          "name": "Run actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa",
+          "number": 8,
+          "startedAt": "2026-11-14T05:56:52Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-14T05:56:56Z",
+          "conclusion": "success",
+          "name": "Post Run actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444",
+          "number": 14,
+          "startedAt": "2026-11-14T05:56:53Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-14T05:56:56Z",
+          "conclusion": "success",
+          "name": "Post Run pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa",
+          "number": 15,
+          "startedAt": "2026-11-14T05:56:56Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-14T05:56:56Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09",
+          "number": 16,
+          "startedAt": "2026-11-14T05:56:56Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-14T05:56:56Z",
+          "conclusion": "success",
+          "name": "Complete job",
+          "number": 17,
+          "startedAt": "2026-11-14T05:56:56Z",
+          "status": "completed"
+        }
+      ],
+      "url": "https://github.com/cdot65/prisma-airs-cli/actions/runs/43563902363/job/132353407543"
+    },
+    {
+      "completedAt": "2026-11-14T05:57:11Z",
+      "conclusion": "success",
+      "databaseId": 132353519800,
+      "name": "deploy",
+      "startedAt": "2026-11-14T05:57:02Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completedAt": "2026-11-14T05:57:03Z",
+          "conclusion": "success",
+          "name": "Set up job",
+          "number": 1,
+          "startedAt": "2026-11-14T05:57:03Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-14T05:57:10Z",
+          "conclusion": "success",
+          "name": "Run actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e",
+          "number": 2,
+          "startedAt": "2026-11-14T05:57:03Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-11-14T05:57:10Z",
+          "conclusion": "success",
+          "name": "Complete job",
+          "number": 3,
+          "startedAt": "2026-11-14T05:57:10Z",
+          "status": "completed"
+        }
+      ],
+      "url": "https://github.com/cdot65/prisma-airs-cli/actions/runs/43563902363/job/132353519800"
+    }
+  ],
+  "status": "completed",
+  "url": "https://github.com/cdot65/prisma-airs-cli/actions/runs/43563902363"
+}

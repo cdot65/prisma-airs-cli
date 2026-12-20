@@ -1,0 +1,34 @@
+[
+  {
+    "run": 5836,
+    "commit": "c15d97b3bbdf6f8ec3647e7a0bcffba8766c31e0",
+    "target": "x86_64-unknown-linux-musl",
+    "file": "airs.sha256",
+    "bytes": 71,
+    "sha256": "5fa926aca322394703571770b2938c54abae2713fdaaf1ae5c85db859be17616"
+  },
+  {
+    "run": 5836,
+    "commit": "c15d97b3bbdf6f8ec3647e7a0bcffba8766c31e0",
+    "target": "x86_64-unknown-linux-musl",
+    "file": "airs",
+    "bytes": 46040880,
+    "sha256": "d746b2a4a2a405fe1914b31c3f5bd784e906040cf276a93d8dfa1b6134c96505"
+  },
+  {
+    "run": 5836,
+    "commit": "c15d97b3bbdf6f8ec3647e7a0bcffba8766c31e0",
+    "target": "aarch64-unknown-linux-musl",
+    "file": "airs.sha256",
+    "bytes": 71,
+    "sha256": "5cf9069dcd57d4522802cfc0bd51c680b0f0b78712694429d077f2ad02288816"
+  },
+  {
+    "run": 5836,
+    "commit": "c15d97b3bbdf6f8ec3647e7a0bcffba8766c31e0",
+    "target": "aarch64-unknown-linux-musl",
+    "file": "airs",
+    "bytes": 36452936,
+    "sha256": "5e06167842df464a5f57d6bed163ce49d6f0b377ec0e4e8d5f9ab7a7f4cbb5b6"
+  }
+]
