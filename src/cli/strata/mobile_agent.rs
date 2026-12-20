@@ -1,4 +1,4 @@
-//! CLI definitions for `airs strata mobile-agent` (all 11 Prisma Access Mobile Agent /
+//! CLI definitions for `airs strata mobile-agent` (all 13 Prisma Access Mobile Agent /
 //! GlobalProtect services, `docs/STRATA_CLI_DESIGN.md` §6).
 
 use crate::cli::{
@@ -12,6 +12,8 @@ const MOBILE_AGENT_EXAMPLES: &str = "Examples:
   $ airs strata mobile-agent auth-settings create --name corp-sso --authentication-profile okta-auth --os Any
   $ airs strata mobile-agent auth-settings move corp-sso --destination before --destination-rule fallback-auth
   $ airs strata mobile-agent global-settings update --agent-version 6.2.5
+  $ airs strata mobile-agent locations update --add-location americas:us-east-1 --dry-run --output json
+  $ airs strata mobile-agent enablement get --output json
   $ airs strata mobile-agent tunnel-profiles create --name corp-tunnel --os Windows,Mac --access-route 10.0.0.0/8";
 
 #[derive(Args, Clone)]
@@ -29,9 +31,12 @@ pub enum MobileAgentCommand {
     /// Inspect available GlobalProtect Agent Versions (read-only)
     #[command(visible_alias = "agent-version")]
     AgentVersions(AgentVersionsGroup),
-    /// Manage GlobalProtect Authentication Settings (`folder="Mobile Users"`, supports `move`)
+    /// Manage GlobalProtect Authentication Settings (`folder="Mobile Users"`, name-addressed, supports `move`)
     #[command(visible_aliases = ["authentication-settings", "auth-setting", "authentication-setting"])]
     AuthSettings(AuthSettingsGroup),
+    /// Show or turn on GlobalProtect Mobile Users for the tenant (SASE host; enabling cannot be undone)
+    #[command(visible_alias = "mobile-users-enable")]
+    Enablement(MobileUsersEnablementGroup),
     /// Manage GlobalProtect Forwarding Profiles (`folder="Mobile Users"`)
     #[command(visible_alias = "forwarding-profile")]
     ForwardingProfiles(ForwardingProfilesGroup),
@@ -53,6 +58,9 @@ pub enum MobileAgentCommand {
     /// Manage GlobalProtect Infrastructure Settings (`folder="Mobile Users"`, name-addressed)
     #[command(visible_alias = "infrastructure-setting")]
     InfrastructureSettings(InfrastructureSettingsGroup),
+    /// Manage the selected Mobile Users Prisma Access locations (`folder="Mobile Users"`, SASE host)
+    #[command(visible_aliases = ["mobile-users-locations", "location"])]
+    Locations(MobileUsersLocationsGroup),
     /// Manage GlobalProtect Tunnel Profiles (`folder="Mobile Users"`, name-addressed)
     #[command(visible_alias = "tunnel-profile")]
     TunnelProfiles(TunnelProfilesGroup),
@@ -315,16 +323,16 @@ pub struct AuthSettingsGroup {
 pub enum AuthSettingsCommand {
     /// List GlobalProtect authentication settings
     List(UnscopedListArgs),
-    /// Get authentication settings by name or UUID
-    Get(UnscopedGetArgs),
+    /// Get authentication settings by name
+    Get(MobileNameGetArgs),
     /// Create GlobalProtect authentication settings
     Create(Box<AuthSettingsCreateArgs>),
-    /// Update GlobalProtect authentication settings (read-modify-write)
+    /// Update GlobalProtect authentication settings by name (read-modify-write)
     Update(Box<AuthSettingsUpdateArgs>),
     /// Reorder authentication settings (`top`, `bottom`, `before`, `after`)
     Move(AuthSettingsMoveArgs),
-    /// Delete GlobalProtect authentication settings
-    Delete(UnscopedDeleteArgs),
+    /// Delete GlobalProtect authentication settings by name
+    Delete(MobileNameDeleteArgs),
     /// Export authentication settings as YAML or JSON
     Backup(StrataBackupArgs),
     /// Load authentication settings from YAML or JSON
@@ -351,11 +359,9 @@ pub struct AuthSettingsCreateArgs {
 
 #[derive(Args, Clone, Debug)]
 pub struct AuthSettingsUpdateArgs {
-    /// Authentication settings name or UUID
-    #[arg(value_name = "name-or-id")]
-    pub reference: String,
-    #[arg(long, value_name = "name")]
-    pub name: Option<String>,
+    /// Authentication settings name (the API addresses authentication settings by name, so they cannot be renamed)
+    #[arg(value_name = "name")]
+    pub name: String,
     #[arg(long, value_name = "profile")]
     pub authentication_profile: Option<String>,
     #[arg(long, value_name = "os")]
@@ -368,14 +374,14 @@ pub struct AuthSettingsUpdateArgs {
 
 #[derive(Args, Clone, Debug)]
 pub struct AuthSettingsMoveArgs {
-    /// Authentication settings name or UUID to reorder
-    #[arg(value_name = "name-or-id")]
-    pub reference: String,
+    /// Authentication settings name to reorder
+    #[arg(value_name = "name")]
+    pub name: String,
     /// Target placement: top, bottom, before, or after
     #[arg(long, alias = "where", value_name = "top|bottom|before|after")]
     pub destination: String,
-    /// Anchor authentication settings name or UUID (required for `--destination before|after`)
-    #[arg(long, alias = "anchor", value_name = "name-or-id")]
+    /// Anchor authentication settings name (required for `--destination before|after`)
+    #[arg(long, alias = "anchor", value_name = "name")]
     pub destination_rule: Option<String>,
 }
 
@@ -1099,4 +1105,88 @@ pub struct TunnelProfileUpdateArgs {
     pub clear_split_tunneling: bool,
     #[command(flatten)]
     pub overrides: StrataOverridesArgs,
+}
+
+// ---------------------------------------------------------------------------
+// 12. locations (Mobile Users selected locations, SASE host)
+// ---------------------------------------------------------------------------
+
+const MOBILE_USERS_LOCATIONS_EXAMPLES: &str = "Examples:
+  $ airs strata mobile-agent locations get --output table
+  $ airs strata mobile-agent locations update --add-location americas:us-east-1 --remove-location europe:eu-west-2
+  $ airs strata mobile-agent locations update --region 'name=americas,locations=[\"us-east-1\",\"us-west-2\"]' --dry-run --output json";
+
+#[derive(Args, Clone)]
+#[command(after_help = MOBILE_USERS_LOCATIONS_EXAMPLES)]
+pub struct MobileUsersLocationsGroup {
+    #[command(subcommand)]
+    pub command: Option<MobileUsersLocationsCommand>,
+}
+
+#[derive(Subcommand, Clone)]
+pub enum MobileUsersLocationsCommand {
+    /// Get the selected Mobile Users locations by region
+    #[command(visible_alias = "list")]
+    Get,
+    /// Update the selected Mobile Users locations (read-modify-write, non-replayable `PUT`)
+    Update(Box<MobileUsersLocationsUpdateArgs>),
+}
+
+#[derive(Args, Clone, Debug)]
+pub struct MobileUsersLocationsUpdateArgs {
+    /// Replace every region (`name=americas,locations=["us-east-1"]` or JSON, repeatable)
+    #[arg(long, value_name = "spec")]
+    pub region: Vec<String>,
+    /// Add or replace a region by `name` (`name=...,locations=[...]` or JSON, repeatable)
+    #[arg(long, value_name = "spec")]
+    pub add_region: Vec<String>,
+    /// Remove regions by name (repeatable or comma-separated)
+    #[arg(long, value_name = "name")]
+    pub remove_region: Vec<String>,
+    /// Add a location to a region, creating the region when needed (`<region>:<location>`, repeatable)
+    #[arg(long, value_name = "region:location")]
+    pub add_location: Vec<String>,
+    /// Remove a location from a region; a region left without locations is dropped (`<region>:<location>`, repeatable)
+    #[arg(long, value_name = "region:location")]
+    pub remove_location: Vec<String>,
+    /// Read the current locations and print the planned `PUT` body without writing
+    #[arg(long = "dry-run")]
+    pub dry_run: bool,
+    #[command(flatten)]
+    pub overrides: StrataOverridesArgs,
+}
+
+// ---------------------------------------------------------------------------
+// 13. enablement (Mobile Users enablement, SASE host)
+// ---------------------------------------------------------------------------
+
+const MOBILE_USERS_ENABLE_EXAMPLES: &str = "Examples:
+  $ airs strata mobile-agent enablement get --output json
+  $ airs strata mobile-agent enablement enable --dry-run --output json
+  $ airs strata mobile-agent enablement enable --force --output json";
+
+#[derive(Args, Clone)]
+#[command(after_help = MOBILE_USERS_ENABLE_EXAMPLES)]
+pub struct MobileUsersEnablementGroup {
+    #[command(subcommand)]
+    pub command: Option<MobileUsersEnablementCommand>,
+}
+
+#[derive(Subcommand, Clone)]
+pub enum MobileUsersEnablementCommand {
+    /// Show whether GlobalProtect Mobile Users is enabled
+    #[command(visible_alias = "status")]
+    Get,
+    /// Enable GlobalProtect Mobile Users (no `POST` when already enabled; there is no disable)
+    Enable(MobileUsersEnableArgs),
+}
+
+#[derive(Args, Clone, Debug)]
+pub struct MobileUsersEnableArgs {
+    /// Skip the interactive confirmation (required when not on a terminal)
+    #[arg(long)]
+    pub force: bool,
+    /// Read the status and report whether `enable` would send the `POST`, without writing
+    #[arg(long = "dry-run")]
+    pub dry_run: bool,
 }

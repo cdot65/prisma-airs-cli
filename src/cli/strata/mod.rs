@@ -63,10 +63,10 @@ pub enum StrataCommand {
     /// Prisma Access Insights v3.0 alerts and resource queries (`/insights/v3.0`)
     #[command(visible_alias = "insight")]
     Insights(InsightsGroup),
-    /// Prisma Access Deployment services (remote-networks, service-connections, bandwidth-allocations, bgp-routing, internal-dns-servers, locations)
+    /// Prisma Access Deployment services (remote-networks, service-connections, bandwidth-allocations, bgp-routing, internal-dns-servers, locations, shared-infrastructure-settings)
     #[command(visible_alias = "dep")]
     Deployment(Box<DeploymentGroup>),
-    /// Prisma Access Mobile Agent / GlobalProtect services (agent-profiles, agent-versions, auth-settings, forwarding-*, global-settings, infrastructure-settings, tunnel-profiles)
+    /// Prisma Access Mobile Agent / GlobalProtect services (agent-profiles, agent-versions, auth-settings, enablement, forwarding-*, global-settings, infrastructure-settings, locations, tunnel-profiles)
     #[command(visible_aliases = ["mobile", "gp"])]
     MobileAgent(Box<MobileAgentGroup>),
     /// Strata Cloud Manager Network services (30 services: tunnels, zones, QoS, DNS, NAT, PBF, 9 interfaces, 10 routing/BGP/OSPF)

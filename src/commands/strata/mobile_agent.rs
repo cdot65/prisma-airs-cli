@@ -1,10 +1,11 @@
-//! Planning and execution for `airs strata mobile-agent` (all 11 Prisma Access Mobile Agent /
-//! GlobalProtect services, `docs/STRATA_CLI_DESIGN.md` §6).
+//! Planning and execution for `airs strata mobile-agent` (all 13 Prisma Access Mobile Agent /
+//! GlobalProtect services, `docs/STRATA_CLI_DESIGN.md` §6). The name-addressed
+//! `auth-settings` live in [`super::mobile_auth_settings`]; the SASE-host Mobile Users
+//! `locations` and `enablement` live in [`super::mobile_users`].
 
 use crate::cli::{
     AgentProfileCreateArgs, AgentProfileUpdateArgs, AgentProfilesCommand, AgentVersionGetArgs,
-    AgentVersionsCommand, AuthSettingsCommand, AuthSettingsCreateArgs, AuthSettingsMoveArgs,
-    AuthSettingsUpdateArgs, ForwardingDestCreateArgs, ForwardingDestUpdateArgs,
+    AgentVersionsCommand, ForwardingDestCreateArgs, ForwardingDestUpdateArgs,
     ForwardingDestinationsCommand, ForwardingProfileCreateArgs, ForwardingProfileUpdateArgs,
     ForwardingProfilesCommand, ForwardingProxiesCommand, ForwardingProxyCreateArgs,
     ForwardingProxyUpdateArgs, ForwardingSourceAppsCommand, ForwardingSourceAppsCreateArgs,
@@ -37,14 +38,13 @@ use crate::strata::input::{
 };
 use crate::strata::list_query::ValidatedListQuery;
 use crate::strata::render::{Column, render_deleted, render_item, render_list};
-use crate::strata::rulebase::validate_move_args;
 use crate::strata::{connect, is_uuid, map_error, read_options, strip_id, walk_options};
 use scm::prisma_access::mobile_agent::{
-    AuthSettingsClient, ForwardingProfileDestinationsClient,
-    ForwardingProfileRegionalAndCustomProxiesClient, ForwardingProfileSourceApplicationsClient,
-    ForwardingProfileUserLocationsClient, ForwardingProfilesClient, MOBILE_USERS_FOLDER, models,
+    ForwardingProfileDestinationsClient, ForwardingProfileRegionalAndCustomProxiesClient,
+    ForwardingProfileSourceApplicationsClient, ForwardingProfileUserLocationsClient,
+    ForwardingProfilesClient, MOBILE_USERS_FOLDER, models,
 };
-use scm::strata::{ListOptions, ListPage, MoveDestination};
+use scm::strata::{ListOptions, ListPage};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -52,7 +52,7 @@ use std::collections::BTreeMap;
 use std::future::Future;
 
 // ---------------------------------------------------------------------------
-// Uniform trait for the 6 Mobile-Users ID+name CRUD clients
+// Uniform trait for the 5 Mobile-Users ID+name CRUD clients (forwarding-*)
 // ---------------------------------------------------------------------------
 
 trait MobileIdCrudClient {
@@ -186,25 +186,6 @@ macro_rules! impl_mobile_id_client {
     };
 }
 
-const COLS_AUTH_SETTINGS: &[Column] = &[
-    Column {
-        header: "NAME",
-        field: "name",
-    },
-    Column {
-        header: "ID",
-        field: "id",
-    },
-    Column {
-        header: "AUTH PROFILE",
-        field: "authentication_profile",
-    },
-    Column {
-        header: "OS",
-        field: "os",
-    },
-];
-
 const COLS_FWD_BASIC: &[Column] = &[
     Column {
         header: "NAME",
@@ -309,16 +290,6 @@ const COLS_VERSIONS: &[Column] = &[Column {
 }];
 
 impl_mobile_id_client!(
-    AuthSettingsClient,
-    create: models::auth_settings::AuthSettingsCreateModel,
-    update: models::auth_settings::AuthSettingsUpdateModel,
-    response: models::auth_settings::AuthSettingsResponseModel,
-    singular: "auth-setting",
-    plural: "auth-settings",
-    title: "Authentication Settings",
-    columns: COLS_AUTH_SETTINGS
-);
-impl_mobile_id_client!(
     ForwardingProfilesClient,
     create: models::forwarding_profiles::ForwardingProfileCreateModel,
     update: models::forwarding_profiles::ForwardingProfileUpdateModel,
@@ -373,9 +344,10 @@ impl_mobile_id_client!(
 // Validated execution plans
 // ---------------------------------------------------------------------------
 
+/// The id-addressed services: the five `forwarding-*` subgroups, named after them.
+#[allow(clippy::enum_variant_names)]
 #[derive(Clone, Copy)]
 pub enum MobileIdKind {
-    AuthSettings,
     ForwardingProfiles,
     ForwardingDestinations,
     ForwardingProxies,
@@ -409,24 +381,11 @@ pub enum MobileIdGenericOp {
 }
 
 pub enum MobileAgentPlan {
+    AuthSettings(Box<super::mobile_auth_settings::AuthSettingsPlan>),
+    MobileUsers(super::mobile_users::MobileUsersPlan),
     IdGeneric {
         kind: MobileIdKind,
         op: MobileIdGenericOp,
-    },
-    AuthSettingsCreate {
-        args: Box<AuthSettingsCreateArgs>,
-        format: Format,
-    },
-    AuthSettingsUpdate {
-        reference: String,
-        args: Box<AuthSettingsUpdateArgs>,
-        format: Format,
-    },
-    AuthSettingsMove {
-        reference: String,
-        destination: MoveDestination,
-        destination_rule: Option<String>,
-        format: Format,
     },
     ForwardingProfileCreate {
         args: Box<ForwardingProfileCreateArgs>,
@@ -662,60 +621,15 @@ pub fn plan(
                 }
             }
         },
-        MobileAgentCommand::AuthSettings(g) => match &g.command {
-            None => {
-                return Ok(StrataPlan::GroupHelp(&[
-                    "strata",
-                    "mobile-agent",
-                    "auth-settings",
-                ]));
-            }
-            Some(AuthSettingsCommand::List(a)) => {
-                plan_id_list(MobileIdKind::AuthSettings, a, explicit_output)?
-            }
-            Some(AuthSettingsCommand::Get(a)) => {
-                plan_id_get(MobileIdKind::AuthSettings, a, explicit_output)?
-            }
-            Some(AuthSettingsCommand::Delete(a)) => {
-                plan_id_delete(MobileIdKind::AuthSettings, a, format)?
-            }
-            Some(AuthSettingsCommand::Backup(a)) => plan_id_backup(MobileIdKind::AuthSettings, a)?,
-            Some(AuthSettingsCommand::Load(a)) => {
-                plan_id_load(MobileIdKind::AuthSettings, a, format)?
-            }
-            Some(AuthSettingsCommand::Create(a)) => {
-                validate_overrides(&a.overrides)?;
-                validate_auth_settings_create(a)?;
-                MobileAgentPlan::AuthSettingsCreate {
-                    args: a.clone(),
-                    format,
-                }
-            }
-            Some(AuthSettingsCommand::Update(a)) => {
-                let reference = validate_ref("authentication settings", &a.reference)?;
-                validate_overrides(&a.overrides)?;
-                validate_auth_settings_update(a)?;
-                MobileAgentPlan::AuthSettingsUpdate {
-                    reference,
-                    args: a.clone(),
-                    format,
-                }
-            }
-            Some(AuthSettingsCommand::Move(AuthSettingsMoveArgs {
-                reference,
-                destination,
-                destination_rule,
-            })) => {
-                let reference = validate_ref("authentication settings", reference)?;
-                let (dest, anchor) = validate_move_args(destination, destination_rule.as_deref())?;
-                MobileAgentPlan::AuthSettingsMove {
-                    reference,
-                    destination: dest,
-                    destination_rule: anchor,
-                    format,
-                }
-            }
-        },
+        MobileAgentCommand::AuthSettings(g) => {
+            return super::mobile_auth_settings::plan(g, explicit_output);
+        }
+        MobileAgentCommand::Locations(g) => {
+            return super::mobile_users::plan_locations(g, explicit_output);
+        }
+        MobileAgentCommand::Enablement(g) => {
+            return super::mobile_users::plan_enablement(g, explicit_output);
+        }
         MobileAgentCommand::ForwardingProfiles(g) => match &g.command {
             None => {
                 return Ok(StrataPlan::GroupHelp(&[
@@ -1137,6 +1051,15 @@ fn plan_id_load(
 // ---------------------------------------------------------------------------
 
 pub async fn run(invocation: &mut Invocation, plan: MobileAgentPlan) -> Result<(), CliError> {
+    let plan = match plan {
+        MobileAgentPlan::AuthSettings(plan) => {
+            return super::mobile_auth_settings::run(invocation, *plan).await;
+        }
+        MobileAgentPlan::MobileUsers(plan) => {
+            return super::mobile_users::run(invocation, plan).await;
+        }
+        other => other,
+    };
     let (passcode, uninstall_password) = match &plan {
         MobileAgentPlan::AgentProfileCreate { args, .. } => {
             register_inline_agent_ui_secrets(args.agent_ui.as_deref(), invocation);
@@ -1198,90 +1121,11 @@ pub async fn run(invocation: &mut Invocation, plan: MobileAgentPlan) -> Result<(
     let pa = &conn.clients.prisma_access;
 
     match plan {
+        MobileAgentPlan::AuthSettings(_) | MobileAgentPlan::MobileUsers(_) => {
+            unreachable!("handled before the Agent UI secrets")
+        }
         MobileAgentPlan::IdGeneric { kind, op } => {
             dispatch_mobile_id_kind(pa, invocation, default_output.as_deref(), kind, op).await
-        }
-        MobileAgentPlan::AuthSettingsCreate { args, format } => {
-            run_mobile_id_create(
-                &pa.auth_settings(),
-                invocation,
-                &args.overrides,
-                format,
-                |obj| populate_auth_settings_create(obj, &args),
-            )
-            .await
-        }
-        MobileAgentPlan::AuthSettingsUpdate {
-            reference,
-            args,
-            format,
-        } => {
-            run_mobile_id_update(
-                &pa.auth_settings(),
-                invocation,
-                &reference,
-                &args.overrides,
-                format,
-                |obj| mutate_auth_settings_update(obj, &args),
-            )
-            .await
-        }
-        MobileAgentPlan::AuthSettingsMove {
-            reference,
-            destination,
-            destination_rule,
-            format,
-        } => {
-            let client = pa.auth_settings();
-            let target_name = if is_uuid(&reference) {
-                let opts = read_options()?;
-                let found = client.get(&reference, Some(&opts)).await.map_err(|e| {
-                    map_error(invocation, &e, Operation::Read, SINGLE_REQUEST_BUDGET)
-                })?;
-                found.name
-            } else {
-                reference.clone()
-            };
-            let anchor_name = match destination_rule {
-                None => None,
-                Some(ref r) if is_uuid(r) => {
-                    let opts = read_options()?;
-                    let found = client.get(r, Some(&opts)).await.map_err(|e| {
-                        map_error(invocation, &e, Operation::Read, SINGLE_REQUEST_BUDGET)
-                    })?;
-                    Some(found.name)
-                }
-                Some(r) => Some(r),
-            };
-            let mut move_obj = Map::new();
-            move_obj.insert("name".into(), Value::String(target_name.clone()));
-            move_obj.insert("folder".into(), Value::String(MOBILE_USERS_FOLDER.into()));
-            move_obj.insert("where".into(), Value::String(destination.as_str().into()));
-            if let Some(ref dest) = anchor_name {
-                move_obj.insert("destination".into(), Value::String(dest.clone()));
-            }
-            let req: models::auth_settings::AuthSettingsMoveModel =
-                serde_json::from_value(Value::Object(move_obj)).map_err(|err| {
-                    CliError::usage(format!("Invalid auth-settings move payload: {err}"))
-                })?;
-            let opts = read_options()?;
-            client
-                .move_rule(&req, Some(&opts))
-                .await
-                .map_err(|e| map_error(invocation, &e, Operation::Write, SINGLE_REQUEST_BUDGET))?;
-            render_item(
-                &mut invocation.output,
-                format,
-                "Strata Mobile Agent — auth-settings moved",
-                &target_name,
-                &json!({
-                    "moved": true,
-                    "resource": "auth-setting",
-                    "name": target_name,
-                    "where": destination.as_str(),
-                    "destination": anchor_name,
-                }),
-            )
         }
         MobileAgentPlan::ForwardingProfileCreate { args, format } => {
             run_mobile_id_create(
@@ -2347,9 +2191,6 @@ async fn dispatch_mobile_id_kind(
     op: MobileIdGenericOp,
 ) -> Result<(), CliError> {
     match kind {
-        MobileIdKind::AuthSettings => {
-            dispatch_mobile_id(&pa.auth_settings(), invocation, default_output, op).await
-        }
         MobileIdKind::ForwardingProfiles => {
             dispatch_mobile_id(&pa.forwarding_profiles(), invocation, default_output, op).await
         }
@@ -2707,7 +2548,7 @@ where
     )
 }
 
-fn write_backup_items<T: Serialize>(
+pub(super) fn write_backup_items<T: Serialize>(
     invocation: &mut Invocation,
     items: &[T],
     plural: &str,
@@ -2736,7 +2577,7 @@ fn write_backup_items<T: Serialize>(
     Ok(())
 }
 
-fn check_conflicts(
+pub(super) fn check_conflicts(
     singular: &str,
     desired: &[Map<String, Value>],
     existing: &BTreeMap<String, Map<String, Value>>,
@@ -2759,7 +2600,7 @@ fn check_conflicts(
     Ok(())
 }
 
-fn require_name(singular: &str, item: &Map<String, Value>) -> Result<String, CliError> {
+pub(super) fn require_name(singular: &str, item: &Map<String, Value>) -> Result<String, CliError> {
     item.get("name")
         .and_then(Value::as_str)
         .filter(|s| !s.trim().is_empty())
@@ -2866,7 +2707,11 @@ fn validate_yes_no(flag: &str, raw: Option<&str>) -> Result<(), CliError> {
     Ok(())
 }
 
-fn validate_enum_opt(flag: &str, raw: Option<&str>, allowed: &[&str]) -> Result<(), CliError> {
+pub(super) fn validate_enum_opt(
+    flag: &str,
+    raw: Option<&str>,
+    allowed: &[&str],
+) -> Result<(), CliError> {
     if let Some(v) = raw
         && !allowed.contains(&v)
     {
@@ -3303,94 +3148,6 @@ fn mutate_agent_profile_update(
             json!({ key: {} }),
         );
     }
-    Ok(())
-}
-
-// --- 3. auth-settings ---
-
-const AUTH_SETTINGS_OS: &[&str] = &[
-    "Any",
-    "Android",
-    "Browser",
-    "Chrome",
-    "IoT",
-    "Linux",
-    "Mac",
-    "Satellite",
-    "Windows",
-    "WindowsUWP",
-    "iOS",
-];
-
-fn validate_auth_settings_create(args: &AuthSettingsCreateArgs) -> Result<(), CliError> {
-    if args.overrides.file.is_none() {
-        if args.name.is_none() {
-            return Err(CliError::usage("--name is required unless --file is given"));
-        }
-        if args.authentication_profile.is_none() {
-            return Err(CliError::usage(
-                "--authentication-profile is required unless --file is given",
-            ));
-        }
-    }
-    validate_enum_opt("--os", args.os.as_deref(), AUTH_SETTINGS_OS)?;
-    validate_opt_bool(
-        "--user-credential-or-client-cert-required",
-        args.user_credential_or_client_cert_required.as_deref(),
-    )?;
-    Ok(())
-}
-
-fn populate_auth_settings_create(
-    obj: &mut Map<String, Value>,
-    args: &AuthSettingsCreateArgs,
-) -> Result<(), CliError> {
-    if let Some(ref v) = args.name {
-        obj.insert("name".into(), Value::String(v.clone()));
-    }
-    if let Some(ref v) = args.authentication_profile {
-        obj.insert("authentication_profile".into(), Value::String(v.clone()));
-    }
-    if let Some(ref v) = args.os {
-        obj.insert("os".into(), Value::String(v.clone()));
-    }
-    apply_opt_bool_field(
-        obj,
-        "user_credential_or_client_cert_required",
-        "--user-credential-or-client-cert-required",
-        args.user_credential_or_client_cert_required.as_deref(),
-    )?;
-    Ok(())
-}
-
-fn validate_auth_settings_update(args: &AuthSettingsUpdateArgs) -> Result<(), CliError> {
-    validate_enum_opt("--os", args.os.as_deref(), AUTH_SETTINGS_OS)?;
-    validate_opt_bool(
-        "--user-credential-or-client-cert-required",
-        args.user_credential_or_client_cert_required.as_deref(),
-    )?;
-    Ok(())
-}
-
-fn mutate_auth_settings_update(
-    obj: &mut Map<String, Value>,
-    args: &AuthSettingsUpdateArgs,
-) -> Result<(), CliError> {
-    if let Some(ref v) = args.name {
-        obj.insert("name".into(), Value::String(v.clone()));
-    }
-    if let Some(ref v) = args.authentication_profile {
-        obj.insert("authentication_profile".into(), Value::String(v.clone()));
-    }
-    if let Some(ref v) = args.os {
-        obj.insert("os".into(), Value::String(v.clone()));
-    }
-    apply_opt_bool_field(
-        obj,
-        "user_credential_or_client_cert_required",
-        "--user-credential-or-client-cert-required",
-        args.user_credential_or_client_cert_required.as_deref(),
-    )?;
     Ok(())
 }
 

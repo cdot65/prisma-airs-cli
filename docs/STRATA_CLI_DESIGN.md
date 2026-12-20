@@ -3,6 +3,7 @@
 - **Status:** Accepted (2026-12-19)
 - **Tracking:** Issues `#15` (PR `#16`, pure `scm` alias), `#17` (this ADR), `#18` (`src/cli.rs` modular split), `#19`–`#22` (Waves 1–4)
 - **SDK target:** `cdot.io/scm-sdk-rs` (`scm_sdk::prisma_access` + `scm_sdk::strata`, 93 services + Commit/Jobs, 1:1 `pan-scm-sdk 0.15.1` parity, plus `#35` stretch goals)
+- **Amended (9.8.0, `scm-sdk` 0.10.0, Forgejo `cdot.io/prisma-airs-cli#5`):** 96 services. Adds `deployment shared-infrastructure-settings`, `mobile-agent locations` and `mobile-agent enablement`, and makes `mobile-agent auth-settings` name-addressed (no `/{id}` routes).
 
 ---
 
@@ -46,8 +47,8 @@ scm / airs  (pure aliases — identical command tree)
     ├── security        12 security rulebase & profile services
     ├── identity        6 auth & identity server profile services
     ├── network         30 tunnel, zone, QoS, DNS, NAT, PBF, interface & routing services
-    ├── deployment      6 Prisma Access deployment services
-    ├── mobile-agent    11 Prisma Access Mobile Users / GlobalProtect services
+    ├── deployment      7 Prisma Access deployment services
+    ├── mobile-agent    13 Prisma Access Mobile Users / GlobalProtect services
     ├── setup           5 device, folder, label, snippet & variable services
     ├── operations      commit, jobs, local-config, and `device <op>` (7 live device jobs)
     ├── incidents       Unified Incident Framework (`search`, `get`)
@@ -96,15 +97,16 @@ Every standard config resource exposes unified `airs` verbs:
 | `create` | Named `--name <name>` plus full typed CLI flags for all resource parameters (optionally layered over `--file <path>`). Non-replayable `POST`. |
 | `update` | Positional `<name-or-id>`. Read-modify-write preserving untouched fields (see §4.3). Non-replayable `PUT`. |
 | `delete` | Positional `<name-or-id>`. Interactive confirmation unless `--force` is passed. Non-replayable `DELETE`. |
-| `move` | Ordered rulebases only (`security rules`, `decryption-rules`, `app-override-rules`, `auth-rules`, `network qos-rules`, `mobile-agent auth-settings`). Positional `<name-or-id>` + `--destination <top\|bottom\|before\|after>` + optional `--destination-rule <name-or-id>` (validated locally before any request). |
+| `move` | Ordered rulebases only (`security rules`, `decryption-rules`, `app-override-rules`, `auth-rules`, `network qos-rules`, `mobile-agent auth-settings`). Positional `<name-or-id>` + `--destination <top\|bottom\|before\|after>` + optional `--destination-rule <name-or-id>` (validated locally before any request). `mobile-agent auth-settings` takes names only (from 9.8.0). |
 | `backup` | Export matching resources in the container to YAML or JSON (`--file <path>` or stdout). |
 | `load` | Declarative bulk import from YAML or JSON (`--file <path>`, `--dry-run`, `--on-conflict <error\|skip\|update>` defaulting to `error`). |
 
 Exceptions strictly mirror the SCM wire contract:
-- **Singletons** (`deployment bgp-routing`, `mobile-agent global-settings`): `get`, `update` (and `reset` on `bgp-routing` where supported).
+- **Singletons** (`deployment bgp-routing`, `deployment shared-infrastructure-settings`, `mobile-agent global-settings`, `mobile-agent locations`): `get`, `update` (and `reset` on `bgp-routing` where supported). From 9.8.0, `shared-infrastructure-settings update` and `mobile-agent locations update` also take `--dry-run`, which reads the current value and prints `{"dryRun": true, "resource", "changed", "request"}` without writing.
+- **One-way actions** (`mobile-agent enablement`): `get` (alias `status`) and `enable`. The SDK has no disable route, so `enable` reads the status first and sends no `POST` when Mobile Users is already enabled (`{"enabled": true, "changed": false}`). Otherwise it asks for confirmation unless `--force`, and when stdin or stdout is not a terminal and `--force` is absent it exits `2` before reading the tenant. `--dry-run` prints `{"dryRun": true, "enabled", "wouldEnable"}`. An empty answer to the `POST` is followed by one status read.
 - **Read-only resources** (`deployment locations`, `mobile-agent agent-versions`): `list`, `get`.
 - **Device inventory** (`setup devices`): `list`, `get`, `update` (no `create`/`delete`).
-- **Query/name-addressed resources** (`deployment bandwidth-allocations`, `objects quarantined-devices`, `mobile-agent agent-profiles|infrastructure-settings|tunnel-profiles`): omit unsupported `GET /{id}` paths and address by name/query parameter per `scm-sdk`.
+- **Query/name-addressed resources** (`deployment bandwidth-allocations`, `objects quarantined-devices`, `mobile-agent agent-profiles|auth-settings|infrastructure-settings|tunnel-profiles`): omit unsupported `GET /{id}` paths and address by name/query parameter per `scm-sdk`.
 - **Rulebases** (`security rules`, `decryption-rules`, `app-override-rules`, `auth-rules`, `network qos-rules`, `network nat-rules`): `--position <pre\|post>` **defaults to `pre`** (overridable to `post`).
 
 ### 4.2 Full Ad-Hoc CLI Flag Conventions
@@ -156,7 +158,7 @@ In all four modes, secret values are **always redacted** in `--debug` JSONL logs
 - Container flags `--folder <name>`, `--snippet <name>`, and `--device <name>` are mutually exclusive.
 - **Container-scoped commands** require exactly one container (or a configured tenant `strataDefaultFolder`); omitting all three or passing more than one fails locally with **exit code `2`** before any HTTP call.
 - **Container-constrained commands** (e.g., `applications` and `application-filters` disallow `--device`; `setup variables` and `mobile-agent` accept `--folder` only; `deployment service-connections` fixes `folder="Service Connections"`) validate locally with exit code `2`.
-- **Unscoped commands** (`setup folders|labels|snippets|devices`, `deployment bandwidth-allocations|bgp-routing|internal-dns-servers|locations`, `objects quarantined-devices`, `operations`, `incidents`, `insights`) reject `--folder`/`--snippet`/`--device` with exit code `2` (note: `strata commit` uses `--folder <name>` explicitly to list target commit folders).
+- **Unscoped commands** (`setup folders|labels|snippets|devices`, `deployment bandwidth-allocations|bgp-routing|internal-dns-servers|locations|shared-infrastructure-settings`, `objects quarantined-devices`, `operations`, `incidents`, `insights`) reject `--folder`/`--snippet`/`--device` with exit code `2` (note: `strata commit` uses `--folder <name>` explicitly to list target commit folders).
 - **`--region <name>`** (for `incidents` and `insights` `X-PANW-Region`) defaults to tenant `strataRegion` or `"americas"`.
 
 ### 5.2 Tenant Configuration Keys
@@ -247,7 +249,7 @@ Add a 10th check to `airs doctor` / `scm doctor`:
 - `scm strata incidents <search|get>` (`--region`)
 - `scm strata insights alerts <list|get|stats|timeline|query>` (`--region`)
 
-### `strata deployment` (6 — Wave 3)
+### `strata deployment` (7 — Wave 3, +1 in 9.8.0)
 | Canonical Command | Aliases | Special Semantics |
 |---|---|---|
 | `remote-networks` | `remote-network` | `folder\|snippet\|device`, dual-host `OriginPolicy` handled internally |
@@ -256,13 +258,15 @@ Add a 10th check to `airs doctor` / `scm doctor`:
 | `bgp-routing` | `bgp` | Singleton (`get`, `update`, `reset`) |
 | `internal-dns-servers` | `internal-dns-server` | Unscoped CRUD |
 | `locations` | `network-locations`, `location`, `network-location` | Read-only (`list`, `get`) |
+| `shared-infrastructure-settings` | `shared-infrastructure`, `shared-infra`, `shared-infrastructure-setting` | Singleton (`get`, `update [--dry-run]`). Unscoped, so `--folder`/`--snippet`/`--device` exit `2`. `update` is a read-modify-write over the six writable fields only (`infrastructure_subnet`, `infrastructure_subnet_ipv6`, `infra_bgp_as`, `egress_ip_notification_url`, `connector-connector-blocks`, `connector-application-blocks`). Read-only fields, `api_key` and unknown wire fields are never sent back, and `--file` keys outside the six are named in one stderr warning and dropped. `--set`/`--clear` paths outside the six exit `2`. Clearing the IPv6 subnet or egress URL sends `null`; clearing a block list sends `[]`. More than 100 blocks, a blank or control-character value, or conflicting replace/add/remove/clear flags exit `2`. The response's `api_key` is registered as a secret and printed as `[REDACTED]` in every format. The `PUT` is non-replayable. |
 
-### `strata mobile-agent` (11 — Wave 3)
+### `strata mobile-agent` (13 — Wave 3, +2 in 9.8.0)
 | Canonical Command | Aliases | Special Semantics |
 |---|---|---|
 | `agent-profiles` | `agent-profile` | `folder`, name-addressed |
 | `agent-versions` | `agent-version` | Read-only (`list`, `get`) |
-| `auth-settings` | `authentication-settings`, `auth-setting`, `authentication-setting` | `folder`, supports `move` |
+| `auth-settings` | `authentication-settings`, `auth-setting`, `authentication-setting` | `folder`, name-addressed, supports `move`. From 9.8.0 (`scm-sdk` 0.10.0) the service returns no `id` and has no `/{id}` routes. `get`/`update`/`delete`/`move` take a name; a UUID-shaped reference is looked up as a name, and a miss exits `1` (`… (authentication settings are addressed by name)`). `update <name>` sends `PUT ?folder=Mobile Users` with the name in the body and has no `--name` (no rename). `delete` sends `DELETE ?name=…&folder=Mobile Users`. `load` matches by name. |
+| `enablement` | `mobile-users-enable` | SASE host `/sse/config/v1/mobile-agent/enable`. One-way action (`get`/`status`, `enable [--force] [--dry-run]`, §4.1). |
 | `forwarding-profiles` | `forwarding-profile` | `folder` |
 | `forwarding-destinations` | `forwarding-profile-destinations`, `forwarding-destination` | `folder` |
 | `forwarding-proxies` | `forwarding-profile-regional-and-custom-proxies`, `forwarding-proxy` | `folder` |
@@ -270,6 +274,7 @@ Add a 10th check to `airs doctor` / `scm doctor`:
 | `forwarding-user-locations` | `forwarding-profile-user-locations`, `forwarding-user-location` | `folder` |
 | `global-settings` | `global-setting` | Singleton (`get`, `update`) |
 | `infrastructure-settings` | `infrastructure-setting` | `folder`, name-addressed |
+| `locations` | `mobile-users-locations`, `location` | SASE host `/sse/config/v1/mobile-agent/locations?folder=Mobile Users`. Singleton (`get`/`list`, `update [--dry-run]`); `--folder` exits `2`. `get` prints the one `{"region": [{"name", "locations"}]}` object, or an array when the service answers several entries; `table`/`pretty` show one row per region. `update` replaces regions (`--region`), adds or replaces them by name (`--add-region`), removes them (`--remove-region`), and adds or removes single locations (`--add-location`/`--remove-location <region>:<location>`). A region a removal empties is dropped. `--region` cannot be combined with location edits, and `--set`/`--clear` may only target `region`. Incremental edits on a multi-entry read exit `1` (replace with `--region` or `--file`). An empty `200` prints the body that was sent. |
 | `tunnel-profiles` | `tunnel-profile` | `folder`, name-addressed |
 
 ### `strata network` (30 — Wave 4)
@@ -294,3 +299,4 @@ Add a 10th check to `airs doctor` / `scm doctor`:
 | **Wave 2** | `security` (12), `identity` (6), `incidents` (1), `insights` (1) | `#20` |
 | **Wave 3** | `deployment` (6), `mobile-agent` (11) | `#21` |
 | **Wave 4** | `network` (30) + multi-step `workflows` (e.g., `strata-deploy`: load + commit + wait) | `#22` |
+| **9.8.0** | `scm-sdk` 0.10.0: `deployment shared-infrastructure-settings`, `mobile-agent locations`, `mobile-agent enablement`, name-addressed `auth-settings`. Not added to `backup`/`load` or `workflows strata-deploy`, which stay folder-scoped config resources: these are tenant singletons or a one-way action. | Forgejo `cdot.io/prisma-airs-cli#5` |

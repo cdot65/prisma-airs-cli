@@ -1,5 +1,6 @@
-//! Planning and execution for `airs strata deployment` (all 6 Prisma Access Deployment
-//! services, `docs/STRATA_CLI_DESIGN.md` §6).
+//! Planning and execution for `airs strata deployment` (all 7 Prisma Access Deployment
+//! services, `docs/STRATA_CLI_DESIGN.md` §6). `shared-infrastructure-settings` lives in
+//! [`super::shared_infra`].
 
 use crate::cli::{
     BandwidthAllocationsCommand, BandwidthCreateArgs, BandwidthDeleteArgs, BandwidthGetArgs,
@@ -171,6 +172,7 @@ impl_scoped_client!(
 // ---------------------------------------------------------------------------
 
 pub enum DeploymentPlan {
+    SharedInfra(super::shared_infra::SharedInfraPlan),
     RemoteNetworkGeneric(ScopedGenericOp),
     RemoteNetworkCreate {
         container: Option<Container>,
@@ -591,6 +593,9 @@ pub fn plan(
                 }
             }
         },
+        DeploymentCommand::SharedInfrastructureSettings(g) => {
+            return super::shared_infra::plan(g, explicit_output);
+        }
     };
     Ok(StrataPlan::Deployment(Box::new(planned)))
 }
@@ -600,6 +605,9 @@ pub fn plan(
 // ---------------------------------------------------------------------------
 
 pub async fn run(invocation: &mut Invocation, plan: DeploymentPlan) -> Result<(), CliError> {
+    if let DeploymentPlan::SharedInfra(plan) = plan {
+        return super::shared_infra::run(invocation, plan).await;
+    }
     let (bgp_secret, bgp_peer_secret) = match &plan {
         DeploymentPlan::RemoteNetworkCreate { args, .. } => {
             register_inline_secrets(
@@ -738,6 +746,7 @@ pub async fn run(invocation: &mut Invocation, plan: DeploymentPlan) -> Result<()
     let pa = &conn.clients.prisma_access;
 
     match plan {
+        DeploymentPlan::SharedInfra(_) => unreachable!("handled before the BGP secrets"),
         DeploymentPlan::RemoteNetworkGeneric(op) => {
             let client = pa
                 .remote_networks()

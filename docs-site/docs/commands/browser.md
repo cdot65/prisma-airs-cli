@@ -5,7 +5,7 @@ sidebar_position: 13
 
 # `airs browser` (aliases `prisma-browser`, `seb`)
 
-Manage Palo Alto Networks Prisma Access Browser (`/seb-api/v1/*`) through `scm-sdk 0.9.1`.
+Manage Palo Alto Networks Prisma Access Browser (`/seb-api/v1/*`) through `scm-sdk 0.10.0`.
 All commands reuse the active tenant's `mgmt*` OAuth2 credentials (or optional `strataBearerToken`)
 and target `strataEndpoint` (default `https://api.sase.paloaltonetworks.com`).
 

@@ -1,4 +1,4 @@
-//! CLI definitions for `airs strata deployment` (all 6 Prisma Access Deployment services,
+//! CLI definitions for `airs strata deployment` (all 7 Prisma Access Deployment services,
 //! `docs/STRATA_CLI_DESIGN.md` §6).
 
 use crate::cli::{
@@ -14,7 +14,9 @@ const DEPLOYMENT_EXAMPLES: &str = "Examples:
   $ airs strata deployment remote-networks create --folder \"Remote Networks\" --name branch-nyc --region us-east-1 --ipsec-tunnel tun-nyc --spn-name us-east-spn --subnets 10.10.0.0/16
   $ airs strata deployment service-connections create --name dc-primary --region us-west-1 --ipsec-tunnel tun-dc1 --subnets 172.16.0.0/12 --source-nat true
   $ airs strata deployment bgp-routing update --routing-preference hot-potato-routing --backbone-routing asymmetric-routing-with-load-share
-  $ airs strata deployment internal-dns-servers create --name corp-dns --primary 10.0.0.53 --secondary 10.0.0.54 --domain-name corp.local,internal.example";
+  $ airs strata deployment internal-dns-servers create --name corp-dns --primary 10.0.0.53 --secondary 10.0.0.54 --domain-name corp.local,internal.example
+  $ airs strata deployment shared-infrastructure-settings get --output json
+  $ airs strata deployment shared-infra update --add-connector-block 10.202.0.0/24 --dry-run --output json";
 
 #[derive(Args, Clone)]
 #[command(after_help = DEPLOYMENT_EXAMPLES)]
@@ -43,6 +45,9 @@ pub enum DeploymentCommand {
     /// Inspect Prisma Access Network Locations (read-only)
     #[command(visible_aliases = ["network-locations", "location", "network-location"])]
     Locations(LocationsGroup),
+    /// Manage singleton Prisma Access Shared Infrastructure Settings (`get`, `update`; the egress API key is always redacted)
+    #[command(visible_aliases = ["shared-infrastructure", "shared-infra", "shared-infrastructure-setting"])]
+    SharedInfrastructureSettings(SharedInfraGroup),
 }
 
 // ---------------------------------------------------------------------------
@@ -694,4 +699,80 @@ pub struct UnscopedDeleteArgs {
     /// Skip interactive confirmation prompt
     #[arg(long)]
     pub force: bool,
+}
+
+// ---------------------------------------------------------------------------
+// 7. shared-infrastructure-settings (singleton)
+// ---------------------------------------------------------------------------
+
+const SHARED_INFRA_EXAMPLES: &str = "Examples:
+  $ airs strata deployment shared-infrastructure-settings get --output json
+  $ airs strata deployment shared-infra update --infra-bgp-as 65534 --output json
+  $ airs strata deployment shared-infra update --add-connector-block 10.202.0.0/24 --dry-run --output json
+  $ airs strata deployment shared-infra update --file shared-infra.json --dry-run --output json";
+
+#[derive(Args, Clone)]
+#[command(after_help = SHARED_INFRA_EXAMPLES)]
+pub struct SharedInfraGroup {
+    #[command(subcommand)]
+    pub command: Option<SharedInfraCommand>,
+}
+
+#[derive(Subcommand, Clone)]
+pub enum SharedInfraCommand {
+    /// Get the tenant's singleton shared infrastructure settings (`api_key` redacted)
+    Get,
+    /// Update the six writable shared infrastructure settings (read-modify-write, non-replayable `PUT`)
+    Update(Box<SharedInfraUpdateArgs>),
+}
+
+#[derive(Args, Clone, Debug)]
+pub struct SharedInfraUpdateArgs {
+    /// IPv4 infrastructure subnet CIDR
+    #[arg(long, value_name = "cidr")]
+    pub infrastructure_subnet: Option<String>,
+    /// IPv6 infrastructure subnet CIDR
+    #[arg(long, value_name = "cidr")]
+    pub infrastructure_subnet_ipv6: Option<String>,
+    /// Clear the IPv6 infrastructure subnet (sends `null`)
+    #[arg(long)]
+    pub clear_infrastructure_subnet_ipv6: bool,
+    /// Infrastructure BGP autonomous system number
+    #[arg(long, value_name = "asn")]
+    pub infra_bgp_as: Option<String>,
+    /// Egress IP notification webhook URL
+    #[arg(long, value_name = "url")]
+    pub egress_ip_notification_url: Option<String>,
+    /// Clear the egress IP notification URL (sends `null`)
+    #[arg(long)]
+    pub clear_egress_ip_notification_url: bool,
+    /// Replace the connector-to-connector CIDR blocks (`connector-connector-blocks`; repeatable or comma-separated, at most 100)
+    #[arg(long, value_name = "cidr", aliases = ["connector-connector-block", "connector-connector-blocks"])]
+    pub connector_block: Vec<String>,
+    /// Append connector-to-connector CIDR blocks
+    #[arg(long, value_name = "cidr")]
+    pub add_connector_block: Vec<String>,
+    /// Remove connector-to-connector CIDR blocks
+    #[arg(long, value_name = "cidr")]
+    pub remove_connector_block: Vec<String>,
+    /// Clear the connector-to-connector CIDR blocks (sends `[]`)
+    #[arg(long)]
+    pub clear_connector_blocks: bool,
+    /// Replace the connector-to-application CIDR blocks (`connector-application-blocks`; repeatable or comma-separated, at most 100)
+    #[arg(long, value_name = "cidr", aliases = ["connector-application-block", "connector-application-blocks"])]
+    pub application_block: Vec<String>,
+    /// Append connector-to-application CIDR blocks
+    #[arg(long, value_name = "cidr")]
+    pub add_application_block: Vec<String>,
+    /// Remove connector-to-application CIDR blocks
+    #[arg(long, value_name = "cidr")]
+    pub remove_application_block: Vec<String>,
+    /// Clear the connector-to-application CIDR blocks (sends `[]`)
+    #[arg(long)]
+    pub clear_application_blocks: bool,
+    /// Read the current settings and print the planned `PUT` body and changed fields without writing
+    #[arg(long = "dry-run")]
+    pub dry_run: bool,
+    #[command(flatten)]
+    pub overrides: StrataOverridesArgs,
 }

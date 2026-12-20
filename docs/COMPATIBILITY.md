@@ -1777,6 +1777,33 @@ behavior is claimed:
 | Receipts | Client-asserted provenance, forged complete identities, both arrival orders, two-second CLI wait, bulk-state upload gaps |
 | Transfer/lifecycle | crates/airs-history-store/tests/support/history_transfer_adversarial.rs against the service adapters, all-copy prune previews, migration from read-only staging |
 
+## 14. Strata Prisma Access on scm-sdk 0.10.0 (9.8.0)
+
+These are not differences from the TypeScript CLI, which has no Strata commands. The
+contract is `docs/STRATA_CLI_DESIGN.md` §4.1 and §6, amended for 9.8.0. Each row is
+covered by loopback tests only.
+
+| Behavior | Executable coverage |
+| --- | --- |
+| `deployment shared-infrastructure-settings get` redacts `api_key` in `json`, `pretty`, `table` and `--debug`, and `scm` prints the same output | `tests/strata_deployment.rs::shared_infrastructure_settings_get_redacts_the_api_key_in_every_format` |
+| `update` sends only the six writable fields, and clearing the egress URL sends `null` | `tests/strata_deployment.rs::shared_infrastructure_settings_update_sends_only_the_writable_fields` |
+| `--file` keeps only writable fields and names the rest on stderr; clearing a block list sends `[]` | `tests/strata_deployment.rs::shared_infrastructure_settings_file_keeps_only_writable_fields_and_clear_blocks_sends_empty` |
+| `--dry-run` reads the settings but never writes them | `tests/strata_deployment.rs::shared_infrastructure_settings_dry_run_reads_but_never_writes` |
+| Usage errors exit 2 before any request: scope flags, no change flags, more than 100 blocks, blank values, conflicting flags, read-only override paths | `tests/strata_deployment.rs::shared_infrastructure_settings_usage_errors_exit_2_before_any_request` |
+| The non-replayable `PUT` is sent once, and a failure exits 1 | `tests/strata_deployment.rs::shared_infrastructure_settings_put_is_sent_once_and_failure_exits_1` |
+| `mobile-agent auth-settings` is addressed by name only: no `/{id}` request, `update` sends `PUT ?folder=` with no `id` or `folder` in the body, `delete` sends a query, and a UUID miss exits 1 | `tests/strata_mobile_agent.rs::auth_settings_are_addressed_by_name_without_id_routes` |
+| `auth-settings update --name` and invalid `move` combinations exit 2 | `tests/strata_mobile_agent.rs::auth_settings_usage_errors_exit_2` |
+| `auth-settings backup` and `load` match by name | `tests/strata_mobile_agent.rs::auth_settings_backup_and_load_match_by_name` |
+| `mobile-agent locations get` reads the object, array and envelope wire shapes and always sends `folder=Mobile Users` | `tests/strata_mobile_agent.rs::mobile_users_locations_get_reads_every_wire_shape` |
+| `locations update` edits regions and locations, drops an emptied region, renders the sent body after an empty `200`, and supports `--dry-run` | `tests/strata_mobile_agent.rs::mobile_users_locations_update_edits_regions_and_locations` |
+| Incremental location edits on a multi-entry read exit 1 without a `PUT` | `tests/strata_mobile_agent.rs::mobile_users_locations_refuses_incremental_edits_on_an_ambiguous_read` |
+| Locations usage errors exit 2 before any request | `tests/strata_mobile_agent.rs::mobile_users_locations_usage_errors_exit_2_before_any_request` |
+| `mobile-agent enablement`: `enable` without `--force` exits 2 off a terminal; `--dry-run`; no `POST` when already enabled; a status read after an empty answer | `tests/strata_mobile_agent.rs::mobile_users_enablement_reads_status_and_enables_once` |
+| `enable` uses a JSON answer as is, and a failed `POST` is sent once and exits 1 | `tests/strata_mobile_agent.rs::mobile_users_enable_json_answer_and_failure_is_sent_once` |
+| On a terminal, `enable` prompts, and declining sends nothing | `tests/strata_mobile_agent.rs::mobile_users_enable_prompts_on_a_terminal` |
+
+Unit coverage: `src/strata/render.rs::tests::secret_fields_are_registered_and_redacted_at_any_depth`, `src/commands/strata/shared_infra.rs::tests::writable_subset_drops_read_only_secret_and_unknown_fields`, `src/commands/strata/mobile_users.rs::tests::location_edits_create_regions_dedupe_and_drop_emptied_regions`, `src/commands/strata/mobile_auth_settings.rs::tests::a_miss_names_the_addressing_rule`.
+
 ## Gateway reliability source additions
 
 The CLI9.1.0 candidate adopts published scm-sdk0.2.6 with an exact registry pin.

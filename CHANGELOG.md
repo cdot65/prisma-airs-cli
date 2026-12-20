@@ -3,6 +3,18 @@
 Release notes for each version are in [docs/RELEASE-NOTES/](docs/RELEASE-NOTES/). This
 file records the changes to the repository itself.
 
+## 9.8.0 (unreleased)
+
+- **Adopt `scm-sdk = "=0.10.0"`: Prisma Access shared infrastructure settings, Mobile Users locations and enablement, and name-addressed GlobalProtect authentication settings.**
+  Release notes: [9.8.0](docs/RELEASE-NOTES/9.8.0.md). Forgejo issue #5.
+  - **SDK bump.** All workspace crates now pin `scm-sdk = "=0.10.0"`, which sends the user agent `PAN-AIRS/0.10.0-rust-sdk`.
+  - **`airs strata deployment shared-infrastructure-settings`** (aliases `shared-infrastructure`, `shared-infra`). A singleton with `get` and `update [--dry-run]`. `update` is a read-modify-write over the six writable fields only. The egress notification `api_key` is redacted in every format.
+  - **`airs strata mobile-agent locations`** (aliases `mobile-users-locations`, `location`). `get` and `update [--dry-run]`, which can replace, add or remove regions and add or remove single locations. Served from the SASE host.
+  - **`airs strata mobile-agent enablement`** (alias `mobile-users-enable`). `get` (alias `status`) and `enable [--force] [--dry-run]`. Enabling cannot be undone: the command sends nothing when Mobile Users is already enabled, prompts for confirmation, and exits 2 when there is no terminal and `--force` is absent.
+  - **Breaking: `airs strata mobile-agent auth-settings` is addressed by name only.** The service returns no `id` and has no `/{id}` routes. A UUID is now looked up as a name. `update` takes the name positionally and its `--name` (rename) flag is removed. `delete` and `load` match by name.
+  - **Shared redaction.** The ZTNA secret-field redaction moved to `crate::strata::render` (`redact_secret_fields`, `scrub_strings`) and is reused for the shared infrastructure `api_key`.
+  - **Docs & agent skill.** Updated `docs/STRATA_CLI_DESIGN.md`, added a COMPATIBILITY §14 test map, updated the docs-site `strata` guide and overview, regenerated the CLI reference, and updated `skills/prisma-airs-cli` (`min-cli-version: "9.8.0"`).
+
 ## 9.7.0 (2026-12-20)
 
 - **Adopt `scm-sdk = "=0.9.1"`, adding SCM IAM, Tenancy, Subscription, Prisma Access ZTNA Connector v2.0, ADEM Telemetry v2, and complete Prisma Access Browser parity (126/126 ops).**

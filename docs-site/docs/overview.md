@@ -7,7 +7,7 @@ sidebar_position: 1
 
 `airs` is a native command line for Palo Alto Networks Prisma AIRS and Strata Cloud Manager. It is a single
 self-contained executable, written in Rust on the published
-[`scm-sdk` 0.9.1](https://cdot65.github.io/scm-sdk-rs/) crate, and it replaces the TypeScript
+[`scm-sdk` 0.10.0](https://cdot65.github.io/scm-sdk-rs/) crate, and it replaces the TypeScript
 Prisma AIRS CLI (7.x). From 8.0.0 it is published from this repository on every channel:
 Homebrew, npm, crates.io and prebuilt release tarballs.
 
@@ -29,7 +29,7 @@ It covers:
 | IAM, Tenancy & Subscription | [`airs iam`, `airs tenancy`, and `airs subscription`](./commands/platform.md): SCM IAM (`service-accounts`, `users`, `roles`, `custom-roles`, `permissions`, `permission-sets`, `userinfo`, `scopes`, `access-policies`), Tenant Service Groups (`list`/`get`/`create`/`update`/`delete`/`ancestors`/`children`), and Subscription (`instances`, `licenses`) |
 | Guided workflows | [`airs workflows`](./reference/commands/workflows.md): multi-step operational workflows including `workspace-bootstrap` (scope → workspace → bind → principal/service-account assignment) and `strata-deploy` (dependency-ordered YAML/JSON Strata deploy + `--commit` + `--wait`), both with offline `--dry-run` and structured resume receipts |
 | AI Supply Chain | [`airs supplychain`](./commands/supplychain.md): scans, findings, statistics, rules and the report |
-| Strata Cloud Manager | [`airs strata`](./commands/strata.md): Setup (5), Operations (`commit`, `jobs`, `local-config`, live `device` queries), Objects (19), Security (12, incl. 4 ordered rulebases with `move`), Identity (6, 4-mode secrets), Incidents, Insights alerts, Deployment (6, dual-host SASE routing), Mobile Agent / GlobalProtect (11), Network (30, VPN/zones/QoS/NAT/interfaces/routing/BGP/OSPF), ZTNA Connector v2.0 (8 subclients / 61 ops, diagnostic downloads & token redaction), and ADEM Telemetry v2 (13 read-only endpoints) with full ad-hoc flags plus YAML/JSON `backup` & `load` |
+| Strata Cloud Manager | [`airs strata`](./commands/strata.md): Setup (5), Operations (`commit`, `jobs`, `local-config`, live `device` queries), Objects (19), Security (12, incl. 4 ordered rulebases with `move`), Identity (6, 4-mode secrets), Incidents, Insights alerts, Deployment (7, dual-host SASE routing, shared infrastructure settings), Mobile Agent / GlobalProtect (13, incl. Mobile Users locations & enablement), Network (30, VPN/zones/QoS/NAT/interfaces/routing/BGP/OSPF), ZTNA Connector v2.0 (8 subclients / 61 ops, diagnostic downloads & token redaction), and ADEM Telemetry v2 (13 read-only endpoints) with full ad-hoc flags plus YAML/JSON `backup` & `load` |
 | Prisma Access Browser | [`airs browser`](./commands/browser.md) (aliases `prisma-browser`, `seb`): Complete 126/126 `/seb-api/v1/*` parity — users, user groups (incl. preview `members`), devices, device groups, applications & plugins, application groups, application tags (preview), multipart binary assets (`background-image`, `browser-icon`, `company-logo`, `eula`, `pac-file`, `web-app-icon`), user requests, evidences (`recordings`, `screenshots`), cloud-storage & IdP integrations (with stdin/file secret hygiene), draft configuration (`pending-changes`, `publish`, `partial-publish`, `discard`, `export-terraform`), and `policy` across all 4 planes (`access-and-data`, `customization`, `security`, `sign-in`: `overview`, `positions`, `rules`, `sections`) |
 
 ## Want history, schedules and reports?

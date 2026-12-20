@@ -20,11 +20,12 @@ use crate::cli::{
 };
 use crate::clients::SINGLE_REQUEST_BUDGET;
 use crate::commands::{Invocation, write_common as wc};
-use crate::error::{CliError, InterruptContext, Operation, SecretSet};
+use crate::error::{CliError, InterruptContext, Operation};
 use crate::output::{self, Format, terminal_safe};
 use crate::strata::input::{apply_overrides, parse_list, read_document};
 use crate::strata::render::{
-    Column, render_deleted, render_item, render_json_item, render_json_list,
+    Column, redact_secret_fields, render_deleted, render_item, render_json_item, render_json_list,
+    scrub_strings,
 };
 use crate::strata::{connect, map_error, read_options};
 use scm::prisma_access::ztna::{
@@ -803,56 +804,6 @@ fn validate_connector_upgrade_write(a: &ZtnaConnectorUpgradeWriteArgs) -> Result
 // Secret redaction & body assembly helpers
 // ---------------------------------------------------------------------------
 
-fn redact_ztna_secrets(value: &mut Value, secrets: &SecretSet) {
-    match value {
-        Value::Object(map) => {
-            for (k, v) in map.iter_mut() {
-                let lower = k.to_ascii_lowercase();
-                let is_secret = lower == "token_secret"
-                    || lower == "token_active"
-                    || lower == "secret"
-                    || lower == "password"
-                    || lower == "api_key"
-                    || (lower != "token_state"
-                        && (lower.ends_with("_secret") || lower.ends_with("_password")));
-                if is_secret {
-                    if let Value::String(text) = v
-                        && !text.is_empty()
-                    {
-                        secrets.add(text);
-                        *text = "[REDACTED]".to_owned();
-                    }
-                } else {
-                    redact_ztna_secrets(v, secrets);
-                }
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                redact_ztna_secrets(item, secrets);
-            }
-        }
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
-    }
-}
-
-fn scrub_value(value: &mut Value, secrets: &SecretSet) {
-    match value {
-        Value::String(s) => *s = secrets.scrub(s).to_owned(),
-        Value::Array(items) => {
-            for item in items {
-                scrub_value(item, secrets);
-            }
-        }
-        Value::Object(map) => {
-            for v in map.values_mut() {
-                scrub_value(v, secrets);
-            }
-        }
-        Value::Null | Value::Bool(_) | Value::Number(_) => {}
-    }
-}
-
 fn load_base_map(overrides: &StrataOverridesArgs) -> Result<Map<String, Value>, CliError> {
     if let Some(path) = overrides.file.as_deref() {
         let doc = read_document(path)?;
@@ -1070,8 +1021,8 @@ pub async fn run(invocation: &mut Invocation, plan: ZtnaPlan) -> Result<(), CliE
                     CliError::operational("AISEC_SDK_ERROR:Could not serialize connector groups")
                 })?;
             for item in &mut items {
-                redact_ztna_secrets(item, &invocation.secrets);
-                scrub_value(item, &invocation.secrets);
+                redact_secret_fields(item, &invocation.secrets);
+                scrub_strings(item, &invocation.secrets);
             }
             render_json_list(
                 &mut invocation.output,
@@ -1092,8 +1043,8 @@ pub async fn run(invocation: &mut Invocation, plan: ZtnaPlan) -> Result<(), CliE
             let mut val = serde_json::to_value(&item).map_err(|_| {
                 CliError::operational("AISEC_SDK_ERROR:Could not serialize connector group")
             })?;
-            redact_ztna_secrets(&mut val, &invocation.secrets);
-            scrub_value(&mut val, &invocation.secrets);
+            redact_secret_fields(&mut val, &invocation.secrets);
+            scrub_strings(&mut val, &invocation.secrets);
             render_json_item(
                 &mut invocation.output,
                 format,
@@ -1250,8 +1201,8 @@ pub async fn run(invocation: &mut Invocation, plan: ZtnaPlan) -> Result<(), CliE
                 .await
                 .map_err(|e| map_error(invocation, &e, Operation::Read, SINGLE_REQUEST_BUDGET))?;
             let mut val = res.as_value().clone();
-            redact_ztna_secrets(&mut val, &invocation.secrets);
-            scrub_value(&mut val, &invocation.secrets);
+            redact_secret_fields(&mut val, &invocation.secrets);
+            scrub_strings(&mut val, &invocation.secrets);
             render_json_item(
                 &mut invocation.output,
                 format,
@@ -1412,8 +1363,8 @@ pub async fn run(invocation: &mut Invocation, plan: ZtnaPlan) -> Result<(), CliE
                     CliError::operational("AISEC_SDK_ERROR:Could not serialize connectors")
                 })?;
             for item in &mut items {
-                redact_ztna_secrets(item, &invocation.secrets);
-                scrub_value(item, &invocation.secrets);
+                redact_secret_fields(item, &invocation.secrets);
+                scrub_strings(item, &invocation.secrets);
             }
             render_json_list(
                 &mut invocation.output,
@@ -1434,8 +1385,8 @@ pub async fn run(invocation: &mut Invocation, plan: ZtnaPlan) -> Result<(), CliE
             let mut val = serde_json::to_value(&item).map_err(|_| {
                 CliError::operational("AISEC_SDK_ERROR:Could not serialize connector")
             })?;
-            redact_ztna_secrets(&mut val, &invocation.secrets);
-            scrub_value(&mut val, &invocation.secrets);
+            redact_secret_fields(&mut val, &invocation.secrets);
+            scrub_strings(&mut val, &invocation.secrets);
             render_json_item(
                 &mut invocation.output,
                 format,

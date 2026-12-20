@@ -5,7 +5,7 @@ sidebar_position: 11
 
 # `airs iam`, `airs tenancy` and `airs subscription`
 
-Shared Palo Alto Networks Strata Cloud Manager platform services backed by `scm-sdk 0.9.1`:
+Shared Palo Alto Networks Strata Cloud Manager platform services backed by `scm-sdk 0.10.0`:
 
 - **`airs iam`**: Complete `/iam/v1/*` management (`service-accounts`, `users`, `roles`,
   `custom-roles`, `permissions`, `permission-sets`, `scopes`, `access-policies`) plus OAuth2

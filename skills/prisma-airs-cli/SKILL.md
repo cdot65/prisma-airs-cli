@@ -13,7 +13,7 @@ description: >
   or `scm`, configure Strata Cloud Manager / Prisma Access / SASE / firewall policy or interfaces,
   gate prompts fail-closed, manage AIRS or Prisma Access Browser resources, or diagnose CLI errors.
 metadata:
-  min-cli-version: "9.7.0"
+  min-cli-version: "9.8.0"
 ---
 
 # Prisma AIRS & Strata Cloud Manager CLI (`airs` / `scm`)
@@ -26,7 +26,7 @@ exact subcommands, flags, and schemas.
 
 ## Quick start (always preflight first)
 
-Requires `airs >= 9.7.0` (verified automatically by `scripts/airs-preflight.sh`).
+Requires `airs >= 9.8.0` (verified automatically by `scripts/airs-preflight.sh`).
 
 ```bash
 # Recommended: one-shot binary, tenant, doctor, and 3-credential-plane readiness check
@@ -78,7 +78,7 @@ Portable stdlib-only scripts (Linux & macOS; support `--tenant`, `--output json|
 
 | Script | Purpose |
 |--------|---------|
-| [airs-preflight.sh](scripts/airs-preflight.sh) | Checks binary/minimum version (`>= 9.7.0`)/PATH shadowing, `tenant list`, `doctor`, and 3-plane readiness (including `gatewayInferenceApiKey`). |
+| [airs-preflight.sh](scripts/airs-preflight.sh) | Checks binary/minimum version (`>= 9.8.0`)/PATH shadowing, `tenant list`, `doctor`, and 3-plane readiness (including `gatewayInferenceApiKey`). |
 | [airs-scan-gate.sh](scripts/airs-scan-gate.sh) | Fail-closed scan gate (`0`=allow, `3`=block, `1`=fail-closed, `2`=usage/UUID guard; optional `--fail-on-triggered`). |
 | [airs-debug-summary.py](scripts/airs-debug-summary.py) | Parses latest `$XDG_STATE_HOME/airs-cli/debug/debug-api-*.jsonl` (HTTP attempts, `x-request-id`, `validation_failure`/`validation_diagnostic`). |
 | [airs-workspace-diagnose.sh](scripts/airs-workspace-diagnose.sh) | Cross-checks workspace status across Workspace Service and Gateway planes to pinpoint `403` mismatches. |
@@ -90,7 +90,7 @@ Load only the reference matching the task:
 | Domain | Commands & topics covered | Reference |
 |--------|---------------------------|-----------|
 | Strata Cloud Manager — Core, Policy, Objects & Identity | `strata` (`setup` 5, `operations`/`commit`/`jobs`, `objects` 19, `security` 12 incl. ordered rulebases & `move`, `identity` 6, `incidents`, `insights alerts`, YAML/JSON `backup`/`load`) & `workflows` | [strata.md](references/strata.md) |
-| Strata Network, Interfaces & Prisma Access SASE | `strata network` (30: 9 interface types, zones, VPN/IKE/IPsec, NAT, PBF, QoS, logical routers, BGP/OSPF), `deployment` (6: Remote Networks, Service Connections, bandwidth, BGP), `mobile-agent` (11), `ztna` (61 ops), `adem` (13) | [strata-network-and-sase.md](references/strata-network-and-sase.md) |
+| Strata Network, Interfaces & Prisma Access SASE | `strata network` (30: 9 interface types, zones, VPN/IKE/IPsec, NAT, PBF, QoS, logical routers, BGP/OSPF), `deployment` (7: Remote Networks, Service Connections, bandwidth, BGP, shared infra), `mobile-agent` (13: incl. Mobile Users locations & enablement), `ztna` (61 ops), `adem` (13) | [strata-network-and-sase.md](references/strata-network-and-sase.md) |
 | Prisma Access Browser | `browser` (`prisma-browser`, `seb`): `users`, `user-groups`, `devices`, `device-groups`, `applications` & `plugins`, `application-groups`, `application-tags`, `assets`, `user-requests`, `evidences`, `integrations`, `config`, `policy` (4 planes) | [browser.md](references/browser.md) |
 | Tenants, Diagnostics, Workspaces & Platform | `tenant`, `doctor`, `workspaces`, `tenancy` (`tsgs`), `subscription` (`instances`, `licenses`), `workflows` (run `airs workflows --help`) | [tenants-and-workspaces.md](references/tenants-and-workspaces.md) |
 | Runtime Security, DLP & Optional MCP | `runtime scan\|bulk-scan\|resume-poll`, workspace-scoped `profiles`, `topics`, `exception-patterns`, `api-keys`, `customer-apps`, `report`, plus `scan-logs`, `dashboard`, `sessions`, `runtime dlp` (14 families), `mcp` | [runtime-and-dlp.md](references/runtime-and-dlp.md) |

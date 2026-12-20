@@ -4,7 +4,7 @@
 # redacted `airs tenant read` (never reads raw tenant TOML files).
 set -euo pipefail
 
-MIN_CLI_VERSION="9.7.0"
+MIN_CLI_VERSION="9.8.0"
 
 tenant=""
 output="json"
@@ -130,7 +130,7 @@ def semver_gte(actual_text: str, required_text: str):
 
 
 if parse_semver(min_version) is None:
-    print(f"Error: invalid --min-version '{min_version}' (expected semver like 9.7.0)", file=sys.stderr)
+    print(f"Error: invalid --min-version '{min_version}' (expected semver like 9.8.0)", file=sys.stderr)
     sys.exit(2)
 
 

@@ -215,7 +215,7 @@ mod records {
         assert_eq!(page["request"]["headers"]["service-name"], "api");
         assert_eq!(
             page["request"]["headers"]["user-agent"],
-            "PAN-AIRS/0.9.1-rust-sdk"
+            "PAN-AIRS/0.10.0-rust-sdk"
         );
         assert_eq!(
             page["request"]["headers"]["x-workspace-id"], "***",

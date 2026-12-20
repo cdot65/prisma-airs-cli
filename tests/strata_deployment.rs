@@ -1,7 +1,7 @@
 //! Loopback end-to-end tests for `airs strata deployment` / `scm strata deployment`
-//! covering all 6 Prisma Access Deployment services (`docs/STRATA_CLI_DESIGN.md` §6):
+//! covering all 7 Prisma Access Deployment services (`docs/STRATA_CLI_DESIGN.md` §6):
 //! `remote-networks`, `service-connections`, `bandwidth-allocations`, `bgp-routing`,
-//! `internal-dns-servers`, and `locations`.
+//! `internal-dns-servers`, `locations`, and `shared-infrastructure-settings`.
 
 use airs_test_harness::{Cli, Run, RunOptions, Sandbox, run};
 use axum::{
@@ -11,11 +11,12 @@ use axum::{
     routing::{get, post},
 };
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
 const TSG: &str = "100";
 const TOKEN: &str = "mock-strata-deployment-token-100";
+const EGRESS_KEY: &str = "FAKE-EGRESS-API-KEY-5512";
 
 fn airs() -> Cli {
     Cli::rust(env!("CARGO_BIN_EXE_airs"))
@@ -36,6 +37,10 @@ struct Store {
     bgp_routing: Value,
     locations: Vec<Value>,
     bandwidth_deletes: Vec<RecordedBandwidthDelete>,
+    shared_infra: Value,
+    shared_infra_puts: Vec<Value>,
+    shared_infra_requests: u32,
+    shared_infra_fail_put: bool,
     next_id: u32,
 }
 
@@ -72,6 +77,24 @@ impl Default for Store {
                 }),
             ],
             bandwidth_deletes: Vec::new(),
+            shared_infra: json!({
+                "folder": "Shared",
+                "infra_bgp_as": "65534",
+                "infrastructure_subnet": "172.16.0.0/23",
+                "ipv6": false,
+                "infrastructure_subnet_ipv6": "2001:db8::/56",
+                "tunnel_monitor_ip_address": "169.254.0.1",
+                "captive_portal_redirect_ip_address": "10.0.0.1",
+                "loopback_ips": ["10.1.1.1"],
+                "egress_ip_notification_url": "https://hooks.example.test/egress",
+                "api_key": EGRESS_KEY,
+                "connector-connector-blocks": ["10.200.0.0/24"],
+                "connector-application-blocks": ["10.201.0.0/24"],
+                "future_wire_field": "preserved"
+            }),
+            shared_infra_puts: Vec::new(),
+            shared_infra_requests: 0,
+            shared_infra_fail_put: false,
             next_id: 0,
         }
     }
@@ -389,6 +412,42 @@ async fn put_bgp_routing(
     Ok(Json(store.bgp_routing.clone()))
 }
 
+async fn get_shared_infra(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
+    check_auth(&headers)?;
+    let mut store = state.lock().unwrap();
+    store.shared_infra_requests += 1;
+    Ok(Json(store.shared_infra.clone()))
+}
+
+async fn put_shared_infra(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    check_auth(&headers)?;
+    let mut store = state.lock().unwrap();
+    store.shared_infra_requests += 1;
+    store.shared_infra_puts.push(body.clone());
+    if store.shared_infra_fail_put {
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    let Some(patch) = body.as_object() else {
+        return Err(StatusCode::BAD_REQUEST);
+    };
+    let current = store.shared_infra.as_object_mut().unwrap();
+    for (k, v) in patch {
+        if v.is_null() {
+            current.remove(k);
+        } else {
+            current.insert(k.clone(), v.clone());
+        }
+    }
+    Ok(Json(store.shared_infra.clone()))
+}
+
 async fn list_locations(
     State(state): State<Shared>,
     headers: HeaderMap,
@@ -447,6 +506,10 @@ impl DeploymentFx {
             )
             .route("/config/deployment/v1/locations", get(list_locations))
             .route(
+                "/config/deployment/v1/shared-infrastructure-settings",
+                get(get_shared_infra).put(put_shared_infra),
+            )
+            .route(
                 "/config/deployment/v1/{resource}",
                 get(list_deployment_resource).post(create_deployment_resource),
             )
@@ -500,6 +563,7 @@ impl DeploymentFx {
         sandbox.write_tenant_file_raw("prod", tenant.as_bytes(), 0o600);
         sandbox.add_secret("strata client secret", &format!("FAKE-SECRET-{TSG}"));
         sandbox.add_secret("strata bearer token", TOKEN);
+        sandbox.add_secret("egress IP notification API key", EGRESS_KEY);
 
         Self {
             sandbox,
@@ -1019,4 +1083,286 @@ fn deployment_local_usage_validation_exits_2() {
         "--bgp-secret-stdin",
     ]);
     assert_eq!(bad_rn.code, 2, "stderr: {}", bad_rn.stderr);
+}
+
+// ---------------------------------------------------------------------------
+// shared-infrastructure-settings (singleton, scm-sdk 0.10.0)
+// ---------------------------------------------------------------------------
+
+const SHARED_INFRA_WRITABLE: [&str; 6] = [
+    "infrastructure_subnet",
+    "infrastructure_subnet_ipv6",
+    "infra_bgp_as",
+    "egress_ip_notification_url",
+    "connector-connector-blocks",
+    "connector-application-blocks",
+];
+
+#[test]
+fn shared_infrastructure_settings_get_redacts_the_api_key_in_every_format() {
+    let fx = DeploymentFx::start();
+
+    let got = fx.run(&[
+        "strata",
+        "deployment",
+        "shared-infrastructure-settings",
+        "get",
+        "--output",
+        "json",
+    ]);
+    got.assert_success();
+    let value = got.json();
+    assert_eq!(value["api_key"], "[REDACTED]");
+    assert_eq!(value["infra_bgp_as"], "65534");
+    assert_eq!(value["infrastructure_subnet"], "172.16.0.0/23");
+    assert_eq!(value["loopback_ips"], json!(["10.1.1.1"]));
+    assert_eq!(
+        value["connector-connector-blocks"],
+        json!(["10.200.0.0/24"])
+    );
+    assert_eq!(
+        value["egress_ip_notification_url"],
+        "https://hooks.example.test/egress"
+    );
+    assert_eq!(value["future_wire_field"], "preserved");
+
+    for (alias, format) in [
+        ("shared-infra", "pretty"),
+        ("shared-infrastructure", "table"),
+    ] {
+        let shown = fx.run(&["strata", "deployment", alias, "get", "--output", format]);
+        shown.assert_success();
+        assert!(!shown.stdout.contains(EGRESS_KEY));
+        assert!(shown.stdout.contains("[REDACTED]"), "{}", shown.stdout);
+        assert!(shown.stdout.contains("172.16.0.0/23"), "{}", shown.stdout);
+    }
+
+    let debugged = fx.run(&[
+        "strata",
+        "deployment",
+        "shared-infra",
+        "get",
+        "--debug",
+        "--output",
+        "json",
+    ]);
+    debugged.assert_success();
+    let log = extract_debug_log(&debugged.stderr);
+    assert!(log.contains("shared-infrastructure-settings"), "{log}");
+    assert!(!log.contains(EGRESS_KEY));
+
+    let via_scm = fx.run_scm(&[
+        "strata",
+        "deployment",
+        "shared-infrastructure-settings",
+        "get",
+        "--output",
+        "json",
+    ]);
+    via_scm.assert_success();
+    assert_eq!(via_scm.stdout, got.stdout);
+}
+
+#[test]
+fn shared_infrastructure_settings_update_sends_only_the_writable_fields() {
+    let fx = DeploymentFx::start();
+
+    let updated = fx.run(&[
+        "strata",
+        "deployment",
+        "shared-infrastructure-settings",
+        "update",
+        "--infra-bgp-as",
+        "65535",
+        "--add-connector-block",
+        "10.202.0.0/24",
+        "--application-block",
+        "10.210.0.0/24,10.211.0.0/24",
+        "--clear-egress-ip-notification-url",
+        "--output",
+        "json",
+    ]);
+    updated.assert_success();
+    let shown = updated.json();
+    assert_eq!(shown["api_key"], "[REDACTED]");
+    assert_eq!(shown["infra_bgp_as"], "65535");
+
+    let store = fx.state.lock().unwrap();
+    assert_eq!(store.shared_infra_puts.len(), 1);
+    let body = store.shared_infra_puts[0].as_object().unwrap();
+    let keys: BTreeSet<&str> = body.keys().map(String::as_str).collect();
+    assert_eq!(keys, BTreeSet::from(SHARED_INFRA_WRITABLE));
+    assert_eq!(body["infra_bgp_as"], "65535");
+    assert_eq!(body["infrastructure_subnet"], "172.16.0.0/23");
+    assert_eq!(body["infrastructure_subnet_ipv6"], "2001:db8::/56");
+    assert_eq!(
+        body["connector-connector-blocks"],
+        json!(["10.200.0.0/24", "10.202.0.0/24"])
+    );
+    assert_eq!(
+        body["connector-application-blocks"],
+        json!(["10.210.0.0/24", "10.211.0.0/24"])
+    );
+    assert!(body["egress_ip_notification_url"].is_null());
+}
+
+#[test]
+fn shared_infrastructure_settings_file_keeps_only_writable_fields_and_clear_blocks_sends_empty() {
+    let fx = DeploymentFx::start();
+    let path = fx.sandbox.cwd().join("shared-infra.json");
+    std::fs::write(
+        &path,
+        serde_json::to_vec(&json!({
+            "folder": "Shared",
+            "api_key": "[REDACTED]",
+            "loopback_ips": ["10.9.9.9"],
+            "infrastructure_subnet": "172.18.0.0/23",
+            "infra_bgp_as": "65000"
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let updated = fx.run(&[
+        "strata",
+        "deployment",
+        "shared-infra",
+        "update",
+        "--file",
+        path.to_str().unwrap(),
+        "--clear-application-blocks",
+        "--output",
+        "json",
+    ]);
+    updated.assert_success();
+    assert!(
+        updated.stderr.contains("api_key, folder, loopback_ips"),
+        "{}",
+        updated.stderr
+    );
+
+    let store = fx.state.lock().unwrap();
+    assert_eq!(store.shared_infra_puts.len(), 1);
+    let body = store.shared_infra_puts[0].as_object().unwrap();
+    assert!(
+        body.keys()
+            .all(|k| SHARED_INFRA_WRITABLE.contains(&k.as_str()))
+    );
+    assert_eq!(body["infrastructure_subnet"], "172.18.0.0/23");
+    assert_eq!(body["infra_bgp_as"], "65000");
+    assert_eq!(body["connector-application-blocks"], json!([]));
+    assert_eq!(body["connector-connector-blocks"], json!(["10.200.0.0/24"]));
+}
+
+#[test]
+fn shared_infrastructure_settings_dry_run_reads_but_never_writes() {
+    let fx = DeploymentFx::start();
+
+    let dry = fx.run(&[
+        "strata",
+        "deployment",
+        "shared-infrastructure-settings",
+        "update",
+        "--infra-bgp-as",
+        "65000",
+        "--remove-connector-block",
+        "10.200.0.0/24",
+        "--dry-run",
+        "--output",
+        "json",
+    ]);
+    dry.assert_success();
+    let plan = dry.json();
+    assert_eq!(plan["dryRun"], true);
+    assert_eq!(plan["resource"], "shared-infrastructure-settings");
+    assert_eq!(
+        plan["changed"],
+        json!(["connector-connector-blocks", "infra_bgp_as"])
+    );
+    assert_eq!(plan["request"]["infra_bgp_as"], "65000");
+    assert_eq!(plan["request"]["connector-connector-blocks"], json!([]));
+    assert!(plan["request"].get("api_key").is_none());
+
+    let unchanged = fx.run(&[
+        "strata",
+        "deployment",
+        "shared-infra",
+        "update",
+        "--infra-bgp-as",
+        "65534",
+        "--dry-run",
+        "--output",
+        "json",
+    ]);
+    unchanged.assert_success();
+    assert_eq!(unchanged.json()["changed"], json!([]));
+
+    let store = fx.state.lock().unwrap();
+    assert!(store.shared_infra_puts.is_empty());
+    assert_eq!(store.shared_infra_requests, 2);
+}
+
+#[test]
+fn shared_infrastructure_settings_usage_errors_exit_2_before_any_request() {
+    let fx = DeploymentFx::start();
+    let many: Vec<String> = (0..101).map(|i| format!("10.0.{i}.0/24")).collect();
+    let many = many.join(",");
+
+    let cases: Vec<Vec<&str>> = vec![
+        vec!["get", "--folder", "Texas"],
+        vec!["update"],
+        vec!["update", "--folder", "Shared", "--infra-bgp-as", "65000"],
+        vec!["update", "--connector-block", many.as_str()],
+        vec!["update", "--application-block", "  "],
+        vec![
+            "update",
+            "--connector-block",
+            "10.1.0.0/24",
+            "--add-connector-block",
+            "10.2.0.0/24",
+        ],
+        vec![
+            "update",
+            "--clear-connector-blocks",
+            "--remove-connector-block",
+            "10.2.0.0/24",
+        ],
+        vec![
+            "update",
+            "--egress-ip-notification-url",
+            "https://hooks.example.test/x",
+            "--clear-egress-ip-notification-url",
+        ],
+        vec!["update", "--infrastructure-subnet", "bad\u{7}value"],
+        vec!["update", "--set", "api_key=x"],
+        vec!["update", "--clear", "loopback_ips"],
+    ];
+    for case in cases {
+        let mut args = vec!["strata", "deployment", "shared-infrastructure-settings"];
+        args.extend(case.iter().copied());
+        let ran = fx.run(&args);
+        assert_eq!(ran.code, 2, "{args:?}: {}", ran.stderr);
+    }
+    assert_eq!(fx.state.lock().unwrap().shared_infra_requests, 0);
+}
+
+#[test]
+fn shared_infrastructure_settings_put_is_sent_once_and_failure_exits_1() {
+    let fx = DeploymentFx::start();
+    fx.state.lock().unwrap().shared_infra_fail_put = true;
+
+    let failed = fx.run(&[
+        "strata",
+        "deployment",
+        "shared-infra",
+        "update",
+        "--infra-bgp-as",
+        "65001",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(failed.code, 1, "stderr: {}", failed.stderr);
+    assert!(failed.stdout.is_empty());
+    let store = fx.state.lock().unwrap();
+    assert_eq!(store.shared_infra_puts.len(), 1);
 }

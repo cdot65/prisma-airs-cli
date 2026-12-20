@@ -1,14 +1,14 @@
 # Strata Cloud Manager — Core, Policy, Objects & Identity (`airs strata` / `scm strata`)
 
 `airs strata` (equivalently `scm strata`) provides full Palo Alto Networks Strata Cloud Manager
-and Prisma Access configuration and operations (93+ services plus ZTNA and ADEM). This reference
+and Prisma Access configuration and operations (96+ services plus ZTNA and ADEM). This reference
 covers **Setup**, **Operations / Commit / Jobs**, **Objects (19)**, **Security Policy & Profiles (12)**,
 **Identity (6)**, **Incidents & Insights**, **YAML/JSON Backup & Load**, and **Declarative
 Workflows**.
 
 > For **Interfaces (9)**, **Zones**, **VPN / IKE / IPsec**, **NAT / PBF**, **QoS**, **Logical
 > Routers & BGP/OSPF**, **Prisma Access SASE Deployment (Remote Networks, Service Connections,
-> Bandwidth)**, **GlobalProtect / Mobile Agent (11)**, **ZTNA Connector v2.0 (61 ops)**, and
+> Bandwidth, Shared Infrastructure)**, **GlobalProtect / Mobile Agent (13)**, **ZTNA Connector v2.0 (61 ops)**, and
 > **ADEM Telemetry v2 (13)**, load [strata-network-and-sase.md](strata-network-and-sase.md).
 
 ## Authentication & Configuration Guardrails

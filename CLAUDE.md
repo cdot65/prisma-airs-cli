@@ -98,6 +98,8 @@ scm strata security rules list --folder Texas --position pre --output json
 scm strata network zones list --folder Texas --output json
 scm strata ztna connector-groups list --output json
 scm strata adem agent-score --output json
+scm strata deployment shared-infrastructure-settings get --output json
+scm strata mobile-agent locations get --output json
 scm strata commit --folder Texas --description "Deploy changes" --wait --output json
 scm workflows strata-deploy --dir ./strata-bundle --folder Texas --commit --wait --dry-run --output json
 

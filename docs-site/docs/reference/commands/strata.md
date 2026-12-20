@@ -23,8 +23,8 @@ Commands:
   identity      Strata Cloud Manager identity and authentication server profiles (auth, Kerberos, LDAP, RADIUS, SAML, TACACS+) [aliases: id]
   incidents     Strata Cloud Manager unified incidents (`/incidents/v1`) [aliases: incident]
   insights      Prisma Access Insights v3.0 alerts and resource queries (`/insights/v3.0`) [aliases: insight]
-  deployment    Prisma Access Deployment services (remote-networks, service-connections, bandwidth-allocations, bgp-routing, internal-dns-servers, locations) [aliases: dep]
-  mobile-agent  Prisma Access Mobile Agent / GlobalProtect services (agent-profiles, agent-versions, auth-settings, forwarding-*, global-settings, infrastructure-settings, tunnel-profiles) [aliases: mobile, gp]
+  deployment    Prisma Access Deployment services (remote-networks, service-connections, bandwidth-allocations, bgp-routing, internal-dns-servers, locations, shared-infrastructure-settings) [aliases: dep]
+  mobile-agent  Prisma Access Mobile Agent / GlobalProtect services (agent-profiles, agent-versions, auth-settings, enablement, forwarding-*, global-settings, infrastructure-settings, locations, tunnel-profiles) [aliases: mobile, gp]
   network       Strata Cloud Manager Network services (30 services: tunnels, zones, QoS, DNS, NAT, PBF, 9 interfaces, 10 routing/BGP/OSPF) [aliases: net]
   ztna          Prisma Access ZTNA Connector v2.0 (tenant, connector-groups, connectors, images, applications, subnets, wildcards, discovered-applications)
   adem          Prisma Access Autonomous Digital Experience Management (ADEM) Telemetry v2 (13 read-only endpoints)
@@ -11013,18 +11013,19 @@ Options:
 ## airs strata deployment
 
 ```text
-Prisma Access Deployment services (remote-networks, service-connections, bandwidth-allocations, bgp-routing, internal-dns-servers, locations)
+Prisma Access Deployment services (remote-networks, service-connections, bandwidth-allocations, bgp-routing, internal-dns-servers, locations, shared-infrastructure-settings)
 
 Usage: airs strata deployment [OPTIONS] [COMMAND]
 
 Commands:
-  remote-networks        Manage Prisma Access Remote Networks (`/sse/config/v1/remote-networks`, dual-host SASE routing) [aliases: remote-network]
-  service-connections    Manage Prisma Access Service Connections (fixed folder `Service Connections`) [aliases: service-connection]
-  bandwidth-allocations  Manage Prisma Access Bandwidth Allocations (unscoped, query-addressed delete) [aliases: bandwidth-allocation]
-  bgp-routing            Manage singleton Prisma Access BGP Routing settings (`get`, `update`, `reset`) [aliases: bgp]
-  internal-dns-servers   Manage Prisma Access Internal DNS Servers (unscoped) [aliases: internal-dns-server]
-  locations              Inspect Prisma Access Network Locations (read-only) [aliases: network-locations, location, network-location]
-  help                   Print this message or the help of the given subcommand(s)
+  remote-networks                 Manage Prisma Access Remote Networks (`/sse/config/v1/remote-networks`, dual-host SASE routing) [aliases: remote-network]
+  service-connections             Manage Prisma Access Service Connections (fixed folder `Service Connections`) [aliases: service-connection]
+  bandwidth-allocations           Manage Prisma Access Bandwidth Allocations (unscoped, query-addressed delete) [aliases: bandwidth-allocation]
+  bgp-routing                     Manage singleton Prisma Access BGP Routing settings (`get`, `update`, `reset`) [aliases: bgp]
+  internal-dns-servers            Manage Prisma Access Internal DNS Servers (unscoped) [aliases: internal-dns-server]
+  locations                       Inspect Prisma Access Network Locations (read-only) [aliases: network-locations, location, network-location]
+  shared-infrastructure-settings  Manage singleton Prisma Access Shared Infrastructure Settings (`get`, `update`; the egress API key is always redacted) [aliases: shared-infrastructure, shared-infra, shared-infrastructure-setting]
+  help                            Print this message or the help of the given subcommand(s)
 
 Options:
       --output <format>  Output format: pretty, table, json
@@ -11039,6 +11040,8 @@ Examples:
   $ airs strata deployment service-connections create --name dc-primary --region us-west-1 --ipsec-tunnel tun-dc1 --subnets 172.16.0.0/12 --source-nat true
   $ airs strata deployment bgp-routing update --routing-preference hot-potato-routing --backbone-routing asymmetric-routing-with-load-share
   $ airs strata deployment internal-dns-servers create --name corp-dns --primary 10.0.0.53 --secondary 10.0.0.54 --domain-name corp.local,internal.example
+  $ airs strata deployment shared-infrastructure-settings get --output json
+  $ airs strata deployment shared-infra update --add-connector-block 10.202.0.0/24 --dry-run --output json
 ```
 
 ### airs strata deployment remote-networks
@@ -12179,17 +12182,117 @@ Options:
   -h, --help             Print help
 ```
 
+### airs strata deployment shared-infrastructure-settings
+
+```text
+Manage singleton Prisma Access Shared Infrastructure Settings (`get`, `update`; the egress API key is always redacted)
+
+Usage: airs strata deployment shared-infrastructure-settings [OPTIONS] [COMMAND]
+
+Commands:
+  get     Get the tenant's singleton shared infrastructure settings (`api_key` redacted)
+  update  Update the six writable shared infrastructure settings (read-modify-write, non-replayable `PUT`)
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+
+Examples:
+  $ airs strata deployment shared-infrastructure-settings get --output json
+  $ airs strata deployment shared-infra update --infra-bgp-as 65534 --output json
+  $ airs strata deployment shared-infra update --add-connector-block 10.202.0.0/24 --dry-run --output json
+  $ airs strata deployment shared-infra update --file shared-infra.json --dry-run --output json
+```
+
+#### airs strata deployment shared-infrastructure-settings get
+
+```text
+Get the tenant's singleton shared infrastructure settings (`api_key` redacted)
+
+Usage: airs strata deployment shared-infrastructure-settings get [OPTIONS]
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs strata deployment shared-infrastructure-settings update
+
+```text
+Update the six writable shared infrastructure settings (read-modify-write, non-replayable `PUT`)
+
+Usage: airs strata deployment shared-infrastructure-settings update [OPTIONS]
+
+Options:
+      --infrastructure-subnet <cidr>
+          IPv4 infrastructure subnet CIDR
+      --output <format>
+          Output format: pretty, table, json
+      --infrastructure-subnet-ipv6 <cidr>
+          IPv6 infrastructure subnet CIDR
+      --quiet
+          Suppress status and decorative output (data and errors still print)
+      --clear-infrastructure-subnet-ipv6
+          Clear the IPv6 infrastructure subnet (sends `null`)
+      --debug
+          Write redacted API diagnostics to a private JSONL file
+      --infra-bgp-as <asn>
+          Infrastructure BGP autonomous system number
+      --tenant <name>
+          Use this registered tenant for one invocation without changing the selection
+      --egress-ip-notification-url <url>
+          Egress IP notification webhook URL
+      --clear-egress-ip-notification-url
+          Clear the egress IP notification URL (sends `null`)
+      --connector-block <cidr>
+          Replace the connector-to-connector CIDR blocks (`connector-connector-blocks`; repeatable or comma-separated, at most 100)
+      --add-connector-block <cidr>
+          Append connector-to-connector CIDR blocks
+      --remove-connector-block <cidr>
+          Remove connector-to-connector CIDR blocks
+      --clear-connector-blocks
+          Clear the connector-to-connector CIDR blocks (sends `[]`)
+      --application-block <cidr>
+          Replace the connector-to-application CIDR blocks (`connector-application-blocks`; repeatable or comma-separated, at most 100)
+      --add-application-block <cidr>
+          Append connector-to-application CIDR blocks
+      --remove-application-block <cidr>
+          Remove connector-to-application CIDR blocks
+      --clear-application-blocks
+          Clear the connector-to-application CIDR blocks (sends `[]`)
+      --dry-run
+          Read the current settings and print the planned `PUT` body and changed fields without writing
+      --file <path>
+          Optional JSON or YAML base payload file (`-` for stdin); named flags override file fields
+      --set <path=value>
+          Set a field via dotted path with JSON-typed value (e.g. --set port=443, repeatable)
+      --set-string <path=value>
+          Set a field via dotted path as a literal string (e.g. --set-string code=007, repeatable)
+      --clear <path>
+          Remove a field via dotted path (repeatable)
+  -h, --help
+          Print help
+```
+
 ## airs strata mobile-agent
 
 ```text
-Prisma Access Mobile Agent / GlobalProtect services (agent-profiles, agent-versions, auth-settings, forwarding-*, global-settings, infrastructure-settings, tunnel-profiles)
+Prisma Access Mobile Agent / GlobalProtect services (agent-profiles, agent-versions, auth-settings, enablement, forwarding-*, global-settings, infrastructure-settings, locations, tunnel-profiles)
 
 Usage: airs strata mobile-agent [OPTIONS] [COMMAND]
 
 Commands:
   agent-profiles             Manage GlobalProtect Agent Profiles (`folder="Mobile Users"`, name-addressed) [aliases: agent-profile]
   agent-versions             Inspect available GlobalProtect Agent Versions (read-only) [aliases: agent-version]
-  auth-settings              Manage GlobalProtect Authentication Settings (`folder="Mobile Users"`, supports `move`) [aliases: authentication-settings, auth-setting, authentication-setting]
+  auth-settings              Manage GlobalProtect Authentication Settings (`folder="Mobile Users"`, name-addressed, supports `move`) [aliases: authentication-settings, auth-setting, authentication-setting]
+  enablement                 Show or turn on GlobalProtect Mobile Users for the tenant (SASE host; enabling cannot be undone) [aliases: mobile-users-enable]
   forwarding-profiles        Manage GlobalProtect Forwarding Profiles (`folder="Mobile Users"`) [aliases: forwarding-profile]
   forwarding-destinations    Manage Forwarding Profile Destinations (`folder="Mobile Users"`) [aliases: forwarding-profile-destinations, forwarding-destination]
   forwarding-proxies         Manage Forwarding Profile Regional and Custom Proxies (`folder="Mobile Users"`) [aliases: forwarding-profile-regional-and-custom-proxies, forwarding-proxy]
@@ -12197,6 +12300,7 @@ Commands:
   forwarding-user-locations  Manage Forwarding Profile User Locations (`folder="Mobile Users"`) [aliases: forwarding-profile-user-locations, forwarding-user-location]
   global-settings            Manage singleton GlobalProtect Global Settings (`get`, `update`) [aliases: global-setting]
   infrastructure-settings    Manage GlobalProtect Infrastructure Settings (`folder="Mobile Users"`, name-addressed) [aliases: infrastructure-setting]
+  locations                  Manage the selected Mobile Users Prisma Access locations (`folder="Mobile Users"`, SASE host) [aliases: mobile-users-locations, location]
   tunnel-profiles            Manage GlobalProtect Tunnel Profiles (`folder="Mobile Users"`, name-addressed) [aliases: tunnel-profile]
   help                       Print this message or the help of the given subcommand(s)
 
@@ -12212,6 +12316,8 @@ Examples:
   $ airs strata mobile-agent auth-settings create --name corp-sso --authentication-profile okta-auth --os Any
   $ airs strata mobile-agent auth-settings move corp-sso --destination before --destination-rule fallback-auth
   $ airs strata mobile-agent global-settings update --agent-version 6.2.5
+  $ airs strata mobile-agent locations update --add-location americas:us-east-1 --dry-run --output json
+  $ airs strata mobile-agent enablement get --output json
   $ airs strata mobile-agent tunnel-profiles create --name corp-tunnel --os Windows,Mac --access-route 10.0.0.0/8
 ```
 
@@ -12593,17 +12699,17 @@ Options:
 ### airs strata mobile-agent auth-settings
 
 ```text
-Manage GlobalProtect Authentication Settings (`folder="Mobile Users"`, supports `move`)
+Manage GlobalProtect Authentication Settings (`folder="Mobile Users"`, name-addressed, supports `move`)
 
 Usage: airs strata mobile-agent auth-settings [OPTIONS] [COMMAND]
 
 Commands:
   list    List GlobalProtect authentication settings
-  get     Get authentication settings by name or UUID
+  get     Get authentication settings by name
   create  Create GlobalProtect authentication settings
-  update  Update GlobalProtect authentication settings (read-modify-write)
+  update  Update GlobalProtect authentication settings by name (read-modify-write)
   move    Reorder authentication settings (`top`, `bottom`, `before`, `after`)
-  delete  Delete GlobalProtect authentication settings
+  delete  Delete GlobalProtect authentication settings by name
   backup  Export authentication settings as YAML or JSON
   load    Load authentication settings from YAML or JSON
   help    Print this message or the help of the given subcommand(s)
@@ -12642,12 +12748,12 @@ Options:
 #### airs strata mobile-agent auth-settings get
 
 ```text
-Get authentication settings by name or UUID
+Get authentication settings by name
 
-Usage: airs strata mobile-agent auth-settings get [OPTIONS] <name-or-id>
+Usage: airs strata mobile-agent auth-settings get [OPTIONS] <name>
 
 Arguments:
-  <name-or-id>  Resource name or UUID
+  <name>  Resource name
 
 Options:
       --output <format>  Output format: pretty, table, json
@@ -12696,32 +12802,30 @@ Options:
 #### airs strata mobile-agent auth-settings update
 
 ```text
-Update GlobalProtect authentication settings (read-modify-write)
+Update GlobalProtect authentication settings by name (read-modify-write)
 
-Usage: airs strata mobile-agent auth-settings update [OPTIONS] <name-or-id>
+Usage: airs strata mobile-agent auth-settings update [OPTIONS] <name>
 
 Arguments:
-  <name-or-id>  Authentication settings name or UUID
+  <name>  Authentication settings name (the API addresses authentication settings by name, so they cannot be renamed)
 
 Options:
-      --name <name>
+      --authentication-profile <profile>
           
       --output <format>
           Output format: pretty, table, json
-      --authentication-profile <profile>
+      --os <os>
           
       --quiet
           Suppress status and decorative output (data and errors still print)
       --debug
           Write redacted API diagnostics to a private JSONL file
-      --os <os>
-          
-      --tenant <name>
-          Use this registered tenant for one invocation without changing the selection
       --user-credential-or-client-cert-required <true|false>
           
       --file <path>
           Optional JSON or YAML base payload file (`-` for stdin); named flags override file fields
+      --tenant <name>
+          Use this registered tenant for one invocation without changing the selection
       --set <path=value>
           Set a field via dotted path with JSON-typed value (e.g. --set port=443, repeatable)
       --set-string <path=value>
@@ -12737,18 +12841,18 @@ Options:
 ```text
 Reorder authentication settings (`top`, `bottom`, `before`, `after`)
 
-Usage: airs strata mobile-agent auth-settings move [OPTIONS] --destination <top|bottom|before|after> <name-or-id>
+Usage: airs strata mobile-agent auth-settings move [OPTIONS] --destination <top|bottom|before|after> <name>
 
 Arguments:
-  <name-or-id>  Authentication settings name or UUID to reorder
+  <name>  Authentication settings name to reorder
 
 Options:
       --destination <top|bottom|before|after>
           Target placement: top, bottom, before, or after
       --output <format>
           Output format: pretty, table, json
-      --destination-rule <name-or-id>
-          Anchor authentication settings name or UUID (required for `--destination before|after`)
+      --destination-rule <name>
+          Anchor authentication settings name (required for `--destination before|after`)
       --quiet
           Suppress status and decorative output (data and errors still print)
       --debug
@@ -12762,12 +12866,12 @@ Options:
 #### airs strata mobile-agent auth-settings delete
 
 ```text
-Delete GlobalProtect authentication settings
+Delete GlobalProtect authentication settings by name
 
-Usage: airs strata mobile-agent auth-settings delete [OPTIONS] <name-or-id>
+Usage: airs strata mobile-agent auth-settings delete [OPTIONS] <name>
 
 Arguments:
-  <name-or-id>  Resource name or UUID
+  <name>  Resource name
 
 Options:
       --force            Skip interactive confirmation prompt
@@ -12820,6 +12924,63 @@ Options:
           Use this registered tenant for one invocation without changing the selection
   -h, --help
           Print help
+```
+
+### airs strata mobile-agent enablement
+
+```text
+Show or turn on GlobalProtect Mobile Users for the tenant (SASE host; enabling cannot be undone)
+
+Usage: airs strata mobile-agent enablement [OPTIONS] [COMMAND]
+
+Commands:
+  get     Show whether GlobalProtect Mobile Users is enabled [aliases: status]
+  enable  Enable GlobalProtect Mobile Users (no `POST` when already enabled; there is no disable)
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+
+Examples:
+  $ airs strata mobile-agent enablement get --output json
+  $ airs strata mobile-agent enablement enable --dry-run --output json
+  $ airs strata mobile-agent enablement enable --force --output json
+```
+
+#### airs strata mobile-agent enablement get
+
+```text
+Show whether GlobalProtect Mobile Users is enabled
+
+Usage: airs strata mobile-agent enablement get [OPTIONS]
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs strata mobile-agent enablement enable
+
+```text
+Enable GlobalProtect Mobile Users (no `POST` when already enabled; there is no disable)
+
+Usage: airs strata mobile-agent enablement enable [OPTIONS]
+
+Options:
+      --force            Skip the interactive confirmation (required when not on a terminal)
+      --output <format>  Output format: pretty, table, json
+      --dry-run          Read the status and report whether `enable` would send the `POST`, without writing
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
 ```
 
 ### airs strata mobile-agent forwarding-profiles
@@ -14089,6 +14250,86 @@ Options:
           Conflict behavior when a named resource already exists: error (default), skip, or update
       --tenant <name>
           Use this registered tenant for one invocation without changing the selection
+  -h, --help
+          Print help
+```
+
+### airs strata mobile-agent locations
+
+```text
+Manage the selected Mobile Users Prisma Access locations (`folder="Mobile Users"`, SASE host)
+
+Usage: airs strata mobile-agent locations [OPTIONS] [COMMAND]
+
+Commands:
+  get     Get the selected Mobile Users locations by region [aliases: list]
+  update  Update the selected Mobile Users locations (read-modify-write, non-replayable `PUT`)
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+
+Examples:
+  $ airs strata mobile-agent locations get --output table
+  $ airs strata mobile-agent locations update --add-location americas:us-east-1 --remove-location europe:eu-west-2
+  $ airs strata mobile-agent locations update --region 'name=americas,locations=["us-east-1","us-west-2"]' --dry-run --output json
+```
+
+#### airs strata mobile-agent locations get
+
+```text
+Get the selected Mobile Users locations by region
+
+Usage: airs strata mobile-agent locations get [OPTIONS]
+
+Options:
+      --output <format>  Output format: pretty, table, json
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
+```
+
+#### airs strata mobile-agent locations update
+
+```text
+Update the selected Mobile Users locations (read-modify-write, non-replayable `PUT`)
+
+Usage: airs strata mobile-agent locations update [OPTIONS]
+
+Options:
+      --output <format>
+          Output format: pretty, table, json
+      --region <spec>
+          Replace every region (`name=americas,locations=["us-east-1"]` or JSON, repeatable)
+      --add-region <spec>
+          Add or replace a region by `name` (`name=...,locations=[...]` or JSON, repeatable)
+      --quiet
+          Suppress status and decorative output (data and errors still print)
+      --debug
+          Write redacted API diagnostics to a private JSONL file
+      --remove-region <name>
+          Remove regions by name (repeatable or comma-separated)
+      --add-location <region:location>
+          Add a location to a region, creating the region when needed (`<region>:<location>`, repeatable)
+      --tenant <name>
+          Use this registered tenant for one invocation without changing the selection
+      --remove-location <region:location>
+          Remove a location from a region; a region left without locations is dropped (`<region>:<location>`, repeatable)
+      --dry-run
+          Read the current locations and print the planned `PUT` body without writing
+      --file <path>
+          Optional JSON or YAML base payload file (`-` for stdin); named flags override file fields
+      --set <path=value>
+          Set a field via dotted path with JSON-typed value (e.g. --set port=443, repeatable)
+      --set-string <path=value>
+          Set a field via dotted path as a literal string (e.g. --set-string code=007, repeatable)
+      --clear <path>
+          Remove a field via dotted path (repeatable)
   -h, --help
           Print help
 ```

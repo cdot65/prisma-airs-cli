@@ -1,6 +1,6 @@
 //! Shared `pretty`, `table`, and `json` renderers for Strata Cloud Manager resources.
 
-use crate::error::CliError;
+use crate::error::{CliError, SecretSet};
 use crate::output::{Format, Output, terminal_safe};
 use crate::render::{pretty, table};
 use serde::Serialize;
@@ -205,5 +205,89 @@ pub fn render_deleted(
             };
             output.success(&label);
         }
+    }
+}
+
+/// Whether `key` names a secret-bearing field: `api_key`, `secret`, `password`,
+/// `token_secret`, `token_active`, or any `*_secret` / `*_password` key (never
+/// `token_state`), compared case-insensitively.
+fn is_secret_key(key: &str) -> bool {
+    let lower = key.to_ascii_lowercase();
+    lower == "token_secret"
+        || lower == "token_active"
+        || lower == "secret"
+        || lower == "password"
+        || lower == "api_key"
+        || (lower != "token_state" && (lower.ends_with("_secret") || lower.ends_with("_password")))
+}
+
+/// Register the value of every secret-bearing field (see [`is_secret_key`]) in `secrets`
+/// and replace it with `"[REDACTED]"`, at any depth, before a response is rendered in
+/// any format (ZTNA connector tokens, the Prisma Access egress IP notification API key).
+pub fn redact_secret_fields(value: &mut Value, secrets: &SecretSet) {
+    match value {
+        Value::Object(map) => {
+            for (key, entry) in map.iter_mut() {
+                if is_secret_key(key) {
+                    if let Value::String(text) = entry
+                        && !text.is_empty()
+                    {
+                        secrets.add(text);
+                        *text = "[REDACTED]".to_owned();
+                    }
+                } else {
+                    redact_secret_fields(entry, secrets);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                redact_secret_fields(item, secrets);
+            }
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+    }
+}
+
+/// Scrub every string in `value` against the invocation's [`SecretSet`], so printed server
+/// text never carries a registered secret.
+pub fn scrub_strings(value: &mut Value, secrets: &SecretSet) {
+    match value {
+        Value::String(text) => *text = secrets.scrub(text).to_owned(),
+        Value::Array(items) => {
+            for item in items {
+                scrub_strings(item, secrets);
+            }
+        }
+        Value::Object(map) => {
+            for entry in map.values_mut() {
+                scrub_strings(entry, secrets);
+            }
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn secret_fields_are_registered_and_redacted_at_any_depth() {
+        let secrets = SecretSet::default();
+        let mut value = json!({
+            "api_key": "egress-key-1",
+            "token_state": "active",
+            "nested": [{"bind_password": "pw-2", "name": "keep"}],
+            "note": "carries egress-key-1 inline"
+        });
+        redact_secret_fields(&mut value, &secrets);
+        scrub_strings(&mut value, &secrets);
+        assert_eq!(value["api_key"], "[REDACTED]");
+        assert_eq!(value["token_state"], "active");
+        assert_eq!(value["nested"][0]["bind_password"], "[REDACTED]");
+        assert_eq!(value["nested"][0]["name"], "keep");
+        assert!(!value["note"].as_str().unwrap().contains("egress-key-1"));
     }
 }

@@ -6,7 +6,7 @@ sidebar_position: 10
 # `airs strata`
 
 `airs strata` (equivalently `scm strata`) manages Palo Alto Networks Strata Cloud Manager
-configuration and operations on top of `scm-sdk` 0.9.1. It reuses the active tenant's management
+configuration and operations on top of `scm-sdk` 0.10.0. It reuses the active tenant's management
 OAuth credentials (`mgmtClientId`, `mgmtClientSecret`, `mgmtTsgId`) or an optional stateless
 `strataBearerToken`, and supports full first-class ad-hoc CLI flags alongside optional YAML/JSON
 `backup` and `load`.
@@ -141,7 +141,7 @@ airs strata insights alerts query --resource prisma_sase_external_alerts_current
 
 ### Deployment (`airs strata deployment`, alias `dep`)
 
-Manage all 6 Prisma Access Deployment services:
+Manage all 7 Prisma Access Deployment services:
 
 - **`remote-networks`** (`remote-network`): container-scoped (`--folder`/`--snippet`/`--device`) via dual-host SASE routing (`/sse/config/v1/remote-networks` against `https://api.sase.paloaltonetworks.com` by default, or `strataEndpoint` when explicitly overridden), with 4-mode BGP/BGP-peer secret channels (`--bgp-secret-*`, `--bgp-peer-secret-*`)
 - **`service-connections`** (`service-connection`): fixed `folder="Service Connections"`, with 4-mode BGP/BGP-peer secret channels
@@ -149,6 +149,7 @@ Manage all 6 Prisma Access Deployment services:
 - **`bgp-routing`** (`bgp`): singleton (`get`, `update`, `reset`)
 - **`internal-dns-servers`** (`internal-dns-server`): unscoped CRUD + YAML/JSON `backup`/`load`
 - **`locations`** (`network-locations`): read-only (`list` with `--continent`/`--region`/`--aggregate-region`, case-insensitive `get <value>`)
+- **`shared-infrastructure-settings`** (`shared-infrastructure`, `shared-infra`): tenant singleton (`get`, `update`). `update` is a read-modify-write over the six writable fields only (`infrastructure_subnet`, `infrastructure_subnet_ipv6`, `infra_bgp_as`, `egress_ip_notification_url`, `connector-connector-blocks`, `connector-application-blocks`); read-only fields and the `api_key` are never sent back. The `api_key` is redacted as `[REDACTED]` in every format. `--clear-infrastructure-subnet-ipv6` and `--clear-egress-ip-notification-url` send `null`; `--clear-connector-blocks` and `--clear-application-blocks` send `[]`; each block list holds at most 100 CIDRs. `--dry-run` prints `{dryRun, resource, changed, request}` without writing. The `PUT` is not retried.
 
 ```sh
 airs strata deployment locations list --continent "North America" --output table
@@ -157,16 +158,20 @@ airs strata deployment service-connections create --name dc-primary --region us-
 airs strata deployment bandwidth-allocations delete --name us-east-1 --spn-name us-east-spn-1,us-east-spn-2 --force
 airs strata deployment bgp-routing update --routing-preference hot-potato-routing --accept-route-over-sc true
 airs strata deployment internal-dns-servers create --name corp-dns --primary 10.0.0.53 --secondary 10.0.0.54 --domain-name corp.local
+airs strata deployment shared-infrastructure-settings get --output json
+airs strata deployment shared-infra update --add-connector-block 10.202.0.0/24 --infra-bgp-as 65535 --dry-run --output json
 ```
 
 ### Mobile Agent / GlobalProtect (`airs strata mobile-agent`, aliases `mobile`, `gp`)
 
-Manage all 11 Prisma Access Mobile Agent services (folder-scoped resources automatically target
+Manage all 13 Prisma Access Mobile Agent services (folder-scoped resources automatically target
 `folder="Mobile Users"`):
 
 - **`agent-profiles`** (`agent-profile`): name-addressed CRUD + `backup`/`load`, with 4-mode secret channels for `agent_ui.passcode` (`--passcode-*`) and `agent_ui.uninstall_password` (`--uninstall-password-*`)
 - **`agent-versions`** (`agent-version`): read-only (`list`, case-insensitive `get <version>`)
-- **`auth-settings`** (`authentication-settings`): ID+name CRUD + `move` (`--destination top|bottom|before|after` and `--destination-rule <name-or-id>`)
+- **`auth-settings`** (`authentication-settings`): name-addressed CRUD + `move` (`--destination top|bottom|before|after` and `--destination-rule <name>`) + `backup`/`load`. From 9.8.0 (`scm-sdk` 0.10.0) the service has no `id` routes: `get`, `update`, `delete` and `move` take the name, a UUID is looked up as a name, and `update` cannot rename.
+- **`enablement`** (`mobile-users-enable`): `get` (alias `status`) shows whether GlobalProtect Mobile Users is enabled; `enable` turns it on. There is no disable, so `enable` reads the status first, sends nothing when already enabled, prompts unless `--force` (exit 2 without `--force` when not on a terminal), and supports `--dry-run`. SASE host.
+- **`locations`** (`mobile-users-locations`, `location`): `get` (alias `list`) shows the selected Mobile Users locations by region; `update` replaces regions (`--region`), adds or replaces them (`--add-region`), removes them (`--remove-region`), or edits single locations (`--add-location <region>:<location>`, `--remove-location <region>:<location>`), with `--dry-run`. SASE host.
 - **Forwarding profiles & objects**: `forwarding-profiles`, `forwarding-destinations`, `forwarding-proxies`, `forwarding-source-apps`, `forwarding-user-locations` (ID+name CRUD + RMW list edits + `backup`/`load`)
 - **`global-settings`**: singleton (`get`, `update`)
 - **`infrastructure-settings`**: name-addressed CRUD (`list --name <name>`, `backup --name <name>`)
@@ -177,6 +182,8 @@ airs strata mobile-agent agent-versions list --output table
 airs strata mobile-agent auth-settings create --name corp-sso --authentication-profile okta-auth --os Any
 airs strata mobile-agent auth-settings move corp-sso --destination before --destination-rule fallback-auth
 airs strata mobile-agent global-settings update --agent-version 6.3.0
+airs strata mobile-agent locations update --add-location americas:us-central-1 --dry-run --output json
+airs strata mobile-agent enablement enable --dry-run --output json
 airs strata mobile-agent tunnel-profiles create --name corp-tunnel --os Windows,Mac --access-route 10.0.0.0/8 --include-domain name=*.corp.local
 ```
 

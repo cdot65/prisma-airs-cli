@@ -5,7 +5,7 @@
 TypeScript `airs-cli`, which `prisma-airs-cli` held until 7.x; from 8.0 the repository holds
 only the Rust CLI, and nothing is compared against the TypeScript CLI any more (the
 TypeScript parity tests and reference build were removed on 2026-11-08). It is built on
-the `scm-sdk` crate, imported as `scm`, at the exact pin `=0.9.1` from crates.io
+the `scm-sdk` crate, imported as `scm`, at the exact pin `=0.10.0` from crates.io
 (DESIGN §15.25). The scope and the milestone order are recorded in
 [docs/MILESTONES.md](docs/MILESTONES.md).
 
@@ -97,7 +97,7 @@ Details: [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md).
 # Using the `airs` CLI
 
 `airs` (also invoked as `airs-cli`, `airs-cli-rs`, or `scm`) is the native Rust CLI for
-Palo Alto Networks Prisma AIRS and Strata Cloud Manager, built on `scm-sdk` (`=0.9.1`). Full generated
+Palo Alto Networks Prisma AIRS and Strata Cloud Manager, built on `scm-sdk` (`=0.10.0`). Full generated
 flag documentation lives in [docs-site/docs/reference/commands/](docs-site/docs/reference/commands/)
 and at https://cdot65.github.io/prisma-airs-cli/.
 
@@ -160,7 +160,7 @@ Every subcommand accepts:
 | `airs redteam` | Adversarial scanning (`scan` with `STATIC`/`DYNAMIC`/`CUSTOM`, `list`, `status`, `report`, `abort`), targets & custom adapters (`targets`, `adapter`, `network-broker`), prompt sets (`prompt-sets`, `prompts`, `properties`), tenant setup (`categories`, `devices`, `eula`, `instances`, `languages`, `registry-credentials`). Accepts `--workspace <id>` (`x-workspace-id`). |
 | `airs model-security` | Model security (`groups`, `rules`, `rule-instances`, `scans`, `labels`, `models`, `install`, `pypi-auth`) and supply chain security (`artifact-scans`, `artifacts`, `supply-chain-groups` / `scsg`, `artifact-overrides`). |
 | `airs supplychain` | Experimental OAuth agent/skill scan telemetry (`scans`, `rules`, `stats`, `report`). Note: `supplychain report` writes HTML (`--output-file`) and rejects `--output`. |
-| `airs strata` | Strata Cloud Manager configuration and operations (`setup` 5, `operations` + `commit`/`jobs`, `objects` 19, `security` 12 incl. 4 ordered rulebases with `move`, `identity` 6 with 4-mode secrets, `incidents`, `insights alerts`, `deployment` 6 incl. dual-host SASE routing, `mobile-agent` 11, `network` 30 incl. VPN/zones/QoS/NAT/interfaces/routing/BGP/OSPF, `ztna` 8 subclients / 61 ops with diagnostic downloads & token redaction, `adem` 13 read-only endpoints; full ad-hoc flags and YAML/JSON `backup`/`load`). Reuses `mgmt*` OAuth or optional `strataBearerToken`. |
+| `airs strata` | Strata Cloud Manager configuration and operations (`setup` 5, `operations` + `commit`/`jobs`, `objects` 19, `security` 12 incl. 4 ordered rulebases with `move`, `identity` 6 with 4-mode secrets, `incidents`, `insights alerts`, `deployment` 7 incl. dual-host SASE routing and `shared-infrastructure-settings`, `mobile-agent` 13 incl. Mobile Users `locations` & `enablement` and name-addressed `auth-settings`, `network` 30 incl. VPN/zones/QoS/NAT/interfaces/routing/BGP/OSPF, `ztna` 8 subclients / 61 ops with diagnostic downloads & token redaction, `adem` 13 read-only endpoints; full ad-hoc flags and YAML/JSON `backup`/`load`). Reuses `mgmt*` OAuth or optional `strataBearerToken`. |
 | `airs browser` (aliases `prisma-browser`, `seb`) | Complete Prisma Access Browser (`/seb-api/v1/*`, 126/126 ops): `users`, `user-groups`, `devices`, `device-groups`, `applications` + `plugins`, `application-groups`, `application-tags`, multipart `assets`, `user-requests`, `evidences`, `integrations` with stdin/file secret hygiene, `config` (`pending-changes`, `publish`, `partial-publish`, `discard`, `export-terraform`), and `policy` across all 4 planes (`access-and-data`, `customization`, `security`, `sign-in`: `overview`, `positions`, `rules`, `sections`). Reuses `mgmt*` OAuth or `strataBearerToken`. |
 | `airs mcp` | Optional runtime MCP service client (`connections`, `login`, `logout`, `status`, `confirm`). |
 
