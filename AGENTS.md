@@ -1,7 +1,8 @@
 # airs-cli-rs contributor contract
 
-`airs-cli-rs` is the Rust CLI (crate `airs-cli`, command `airs`). It replaced the
-TypeScript `airs-cli`, which this repository held until 7.x; from 8.0 the repository holds
+`airs-cli-rs` is the Rust CLI (crate `airs-cli`, command `airs`) in the canonical
+`cdot.io/prisma-airs-cli` repository. It replaced the
+TypeScript `airs-cli`, which `prisma-airs-cli` held until 7.x; from 8.0 the repository holds
 only the Rust CLI, and nothing is compared against the TypeScript CLI any more (the
 TypeScript parity tests and reference build were removed on 2026-11-08). It is built on
 the `scm-sdk` crate, imported as `scm`, at the exact pin `=0.9.1` from crates.io
@@ -111,7 +112,7 @@ Details: `docs/agents/issue-tracker.md`.
 # Using the `airs` CLI
 
 `airs` (also invoked as `airs-cli`, `airs-cli-rs`, or `scm`) is the native Rust CLI for
-Palo Alto Networks Prisma AIRS and Strata Cloud Manager, built on `scm-sdk` (`=0.8.0`). Full generated
+Palo Alto Networks Prisma AIRS and Strata Cloud Manager, built on `scm-sdk` (`=0.9.1`). Full generated
 flag documentation lives in [docs-site/docs/reference/commands/](docs-site/docs/reference/commands/)
 and at https://cdot65.github.io/prisma-airs-cli/.
 

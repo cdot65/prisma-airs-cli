@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 const api = 'https://git.cdot.io/api/v1';
 const repo = process.env.GITHUB_REPOSITORY;
 assert.equal(process.env.GITHUB_REF, 'refs/heads/main');
-assert.ok(repo?.startsWith('cdot/prisma-airs-'));
+assert.ok(repo?.startsWith('cdot.io/prisma-airs-'));
 const headers = {
   Authorization: `token ${process.env.AIRS_RELEASE_TOKEN}`,
   'Content-Type': 'application/json',

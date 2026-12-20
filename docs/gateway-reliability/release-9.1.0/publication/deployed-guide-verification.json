@@ -1,0 +1,11 @@
+{
+  "url": "https://cdot65.github.io/prisma-airs-cli/commands/gateway",
+  "http_status": 200,
+  "sha256": "c6289ad38858b0a69071df359952a02b162f7324795d009e2bb82d7f1f850482",
+  "verified_at": "2026-11-14T05:58:12.359977+00:00",
+  "required_content": [
+    "--dry-run",
+    "execution_requirements",
+    "secret-output"
+  ]
+}

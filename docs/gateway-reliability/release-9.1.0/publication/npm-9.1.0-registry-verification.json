@@ -1,0 +1,22 @@
+[
+  {
+    "version": "9.1.0-darwin-arm64",
+    "integrity": "sha512-IjPEOvDOz+hAJgOxIQywW9aw/438Jfug7HL9Ezz1nqdfsUih98GwRy6Oosbb0mueLDbQfksRLZcnI2w/f/q0rg==",
+    "tarball": "https://registry.npmjs.org/@cdot65/prisma-airs-cli/-/prisma-airs-cli-9.1.0-darwin-arm64.tgz"
+  },
+  {
+    "version": "9.1.0-linux-x64",
+    "integrity": "sha512-ft7UiQbY82xQvy0wXJqFZyDYZhQVbaTGxjzDIf/SGYGTugR3SKe+fxPd1tSbzrPeQqUKsfUVM9OD7J+j7VVbFg==",
+    "tarball": "https://registry.npmjs.org/@cdot65/prisma-airs-cli/-/prisma-airs-cli-9.1.0-linux-x64.tgz"
+  },
+  {
+    "version": "9.1.0-linux-arm64",
+    "integrity": "sha512-WhAaeVo3J8+mBKVxTmFclfqw5nsXi5ONDlXoKnnUn0YnVFscboID3PgfeAh3Fcqam5Mhhc0cp95iR91MQnoyDw==",
+    "tarball": "https://registry.npmjs.org/@cdot65/prisma-airs-cli/-/prisma-airs-cli-9.1.0-linux-arm64.tgz"
+  },
+  {
+    "version": "9.1.0",
+    "integrity": "sha512-HlWbsKttZQzEl9ct/NiYaM2aUkUAT25ZSTfCBHopRZ0QawvAWz67crwxBKkX4ohT8mJ74Bo1AlWy6P1y+s5D1Q==",
+    "tarball": "https://registry.npmjs.org/@cdot65/prisma-airs-cli/-/prisma-airs-cli-9.1.0.tgz"
+  }
+]

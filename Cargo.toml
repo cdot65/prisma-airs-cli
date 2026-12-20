@@ -6,7 +6,7 @@ resolver = "3"
 edition = "2024"
 rust-version = "1.89"
 license = "Apache-2.0"
-repository = "https://git.cdot.io/cdot/prisma-airs-cli"
+repository = "https://git.cdot.io/cdot.io/prisma-airs-cli"
 homepage = "https://cdot65.github.io/prisma-airs-cli/"
 authors = ["Calvin Remsburg"]
 

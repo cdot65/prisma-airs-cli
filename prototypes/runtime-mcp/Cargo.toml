@@ -16,7 +16,7 @@ version = "8.2.0-dev.1"
 edition = "2024"
 rust-version = "1.89"
 license = "Apache-2.0"
-repository = "https://git.cdot.io/cdot/prisma-airs-cli"
+repository = "https://git.cdot.io/cdot.io/prisma-airs-cli"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

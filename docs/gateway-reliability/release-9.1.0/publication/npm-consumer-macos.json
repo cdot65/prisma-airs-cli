@@ -1,0 +1,10 @@
+{
+  "version": "9.1.0",
+  "airs_and_airs_cli_version": "9.1.0",
+  "synthetic_tenant_list": [],
+  "dist_tags": {
+    "forgejo-preview": "7.2.1-forgejo.0",
+    "next": "9.1.0",
+    "latest": "9.1.0"
+  }
+}

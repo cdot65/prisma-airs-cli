@@ -5,8 +5,9 @@ Follow [AGENTS.md](AGENTS.md). It holds the invariants and the required checks.
 intentional difference from the TypeScript CLI. Issue tracking is on BonBon: see the
 `## Issue tracking: BonBon` section of AGENTS.md and `docs/agents/issue-tracker.md`.
 
-This repository, `cdot/prisma-airs-cli`, held the TypeScript CLI through 7.x. From 8.0 it
-holds the Rust CLI (crate `airs-cli`, command `airs`). Nothing is compared against the
+This repository, `cdot.io/prisma-airs-cli`, is the canonical development home for the
+Rust CLI (crate `airs-cli`, command `airs`; moved from `cdot/prisma-airs-cli`, which held
+the TypeScript CLI through 7.x and the Rust CLI from 8.0). Nothing is compared against the
 TypeScript CLI any more (parity tests and the reference build were removed 2026-11-08).
 
 Quick commands (prefix with `export PATH="$HOME/.cargo/bin:$PATH";`):
@@ -32,6 +33,8 @@ Generated clap help for every command lives in
 [docs-site/docs/reference/commands/](docs-site/docs/reference/commands/) and at
 https://cdot65.github.io/prisma-airs-cli/.
 
+### Essentials
+
 - **Config source**: tenant TOML files only (`~/.config/airs-cli/`, or
   `AIRS_CLI_CONFIG_DIR` / `$XDG_CONFIG_HOME/airs-cli`). Never use `PANW_*` env vars.
 - **Global flags**: `--output pretty|table|json` (always use `--output json` for
@@ -39,6 +42,8 @@ https://cdot65.github.io/prisma-airs-cli/.
 - **Exit codes**: `0` ok, `1` operational error, `2` usage/arg error, `130`/`143` signal.
 - **Safety**: inspect with `airs tenant read` (redacted), never read raw secret files;
   confirm with the user before `--force` on deletes/archives/cleanups/restores.
+
+### Common recipes
 
 ```sh
 # Preflight & tenant inspection

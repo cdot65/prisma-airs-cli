@@ -1,0 +1,38 @@
+[
+  {
+    "crate": "airs-runtime-core",
+    "version": "9.1.0",
+    "sha256": "d179f30e7a4897a80370b097548467db6062ba3a59853bb77e7bb4c0af767842",
+    "vcs": {
+      "git": {
+        "sha1": "c054ed5b56bfdbd6b6570dc387449d15e6414b8f"
+      },
+      "path_in_vcs": "crates/airs-runtime-core"
+    },
+    "published_at": "2026-11-14T05:25:51.538923Z"
+  },
+  {
+    "crate": "airs-mcp-client",
+    "version": "9.1.0",
+    "sha256": "93bef61f3ad07763c09945b32cb651fd9402571aa79189b547a931e80538c23c",
+    "vcs": {
+      "git": {
+        "sha1": "c054ed5b56bfdbd6b6570dc387449d15e6414b8f"
+      },
+      "path_in_vcs": "crates/airs-mcp-client"
+    },
+    "published_at": "2026-11-14T05:31:00.219997Z"
+  },
+  {
+    "crate": "airs-cli",
+    "version": "9.1.0",
+    "sha256": "9a91cfc25d4449b9defc61631150070fcaccbdc8a5913db290224c6fe6d7004f",
+    "vcs": {
+      "git": {
+        "sha1": "c054ed5b56bfdbd6b6570dc387449d15e6414b8f"
+      },
+      "path_in_vcs": ""
+    },
+    "published_at": "2026-11-14T05:35:34.586631Z"
+  }
+]

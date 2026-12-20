@@ -995,9 +995,9 @@ live tier (§6) is only run by hand. Releases are cut separately
 
 | Job | Runner | What it runs |
 |---|---|---|
-| `linux` | `prisma-airs-cli` (Ubuntu 22.04 container, as root) | rustup stable with rustfmt and clippy; Node 24 (the npm launcher tests); `jq` (installed with `apt-get` when the image lacks it, for `tests/homebrew_formula.rs`); `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; `cargo +1.89 check --workspace --all-targets --locked` (the MSRV); `AIRS_REQUIRE_PARITY=1 cargo test --workspace --locked --no-fail-fast` |
-| `musl` | `prisma-airs-cli` | `cargo zigbuild --release` for `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` (zig 0.17.0, checksum-verified; cargo-zigbuild 0.23.4); a smoke test of the native binary (`--version` of `airs` and of the compatibility name, then `tenant list --output json` with `AIRS_CLI_CONFIG_DIR` pointing at an empty directory, which must print `[]`); both `airs` binaries uploaded as artifacts `airs-cli-<target>` with an `airs.sha256` file |
-| `docs-site` | `prisma-airs-cli` | Node 24 and pnpm 10.6.5 (from `docs-site/package.json`'s `packageManager`); `pnpm -C docs-site install --frozen-lockfile`; `pnpm -C docs-site build`, where `onBrokenLinks` and `onBrokenAnchors` are `throw`, so a broken link or anchor fails the job. The Forgejo `docs-release` workflow requires it (with `linux` and `musl`) to pass on `main` before it tags `airs-docs-<sha>`, which the GitHub mirror's `deploy-docs.yml` publishes to <https://cdot65.github.io/prisma-airs-cli/>. |
+| `linux` | `ubuntu-latest` (`talos-legacy-cdot-io` Ubuntu 22.04 container, as root) | rustup stable with rustfmt and clippy; Node 24 (the npm launcher tests); `jq` (installed with `apt-get` when the image lacks it, for `tests/homebrew_formula.rs`); `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; `cargo +1.89 check --workspace --all-targets --locked` (the MSRV); `AIRS_REQUIRE_PARITY=1 cargo test --workspace --locked --no-fail-fast` |
+| `musl` | `ubuntu-latest` | `cargo zigbuild --release` for `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` (zig 0.17.0, checksum-verified; cargo-zigbuild 0.23.4); a smoke test of the native binary (`--version` of `airs` and of the compatibility name, then `tenant list --output json` with `AIRS_CLI_CONFIG_DIR` pointing at an empty directory, which must print `[]`); both `airs` binaries uploaded as artifacts `airs-cli-<target>` with an `airs.sha256` file |
+| `docs-site` | `ubuntu-latest` | Node 24 and pnpm 10.6.5 (from `docs-site/package.json`'s `packageManager`); `pnpm -C docs-site install --frozen-lockfile`; `pnpm -C docs-site build`, where `onBrokenLinks` and `onBrokenAnchors` are `throw`, so a broken link or anchor fails the job. The Forgejo `docs-release` workflow requires it (with `linux` and `musl`) to pass on `main` before it tags `airs-docs-<sha>`, which the GitHub mirror's `deploy-docs.yml` publishes to <https://cdot65.github.io/prisma-airs-cli/>. |
 | `macos` (`.forgejo/workflows/ci-macos.yml`) | `macos-arm64`, a placeholder for the maintainer's runner `jadzia` | The `linux` checks, `continue-on-error`. Its own workflow, run only on demand (`workflow_dispatch`): Forgejo evaluates a job's `if` only once a runner with its label picks the job up, so a macOS job in `ci.yml` left every push run waiting forever while no runner serves the label. Rename the label and dispatch it once `jadzia` is online and meets the self-hosted runner requirements below. |
 
 Notes:
@@ -1023,7 +1023,7 @@ Notes:
   for pull requests, but a fork pull request could add one that does, so the runner
   setup is what protects the host. Before dispatching `ci-macos.yml` (or adding a
   push trigger to it):
-  - register the runner at repository scope for `cdot/prisma-airs-cli` only, never
+  - register the runner at repository scope for `cdot.io/prisma-airs-cli` only, never
     for the instance, an organisation or a user;
   - run it as a dedicated non-admin macOS user with no login keychain entries, no
     Developer ID key, no notary profile, no Forgejo token, and no access to
@@ -1045,7 +1045,7 @@ Notes:
   `Argument list too long (os error 7)`. Keep each argument under 128 KiB
   (`tests/scan.rs::request::large_prompt_is_sent_byte_exact` uses 120 KiB).
 - **Results.** The Forgejo API lists each job's outcome:
-  `GET /api/v1/repos/cdot/prisma-airs-cli/actions/tasks`. Job logs are only in the
+  `GET /api/v1/repos/cdot.io/prisma-airs-cli/actions/tasks`. Job logs are only in the
   web UI.
 
 ## Signal Brief regression coverage

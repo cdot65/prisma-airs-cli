@@ -1,6 +1,6 @@
 # Repository authority and delivery
 
-The canonical repository is https://git.cdot.io/cdot/prisma-airs-cli.
+The canonical repository is https://git.cdot.io/cdot.io/prisma-airs-cli.
 Open new issues and pull requests there. GitHub is a public source mirror;
 historical GitHub pull requests remain available, and their open heads were
 preserved as `archive/github-pr-N` branches in Forgejo.
@@ -31,7 +31,7 @@ supported trusted-publishing runner. See https://docs.npmjs.com/about-access-tok
 Clone the canonical source:
 
 ```sh
-git clone git@git-ssh.cdot.io:cdot/prisma-airs-cli.git
+git clone ssh://git@git-ssh.cdot.io/cdot.io/prisma-airs-cli.git
 ```
 
 Do not force-update a mirror until all destination-only commits and refs are
