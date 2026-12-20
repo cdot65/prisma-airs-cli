@@ -22,11 +22,10 @@ Package destinations: crates.io (`airs-cli`), npmjs.org (`@cdot65/prisma-airs-cl
 8.0 a launcher for prebuilt binaries), the Homebrew tap `cdot65/homebrew-prisma-airs-cli`
 on GitHub, and npm.cdot.io for Harness. The npm dist-tags `latest` and `next` move to
 each Rust release; `forgejo-preview` is left alone (docs/RELEASING.md §7).
-The npm publishing credential is held at Conjur
-`data/airs-release-bot/npmjs/token`; never put its value in source or logs.
-Direct granular-token publishing is a temporary bridge: npm removes it in
-January 2027. Before expiry, adopt staged releases with maintainer approval or a
-supported trusted-publishing runner. See https://docs.npmjs.com/about-access-tokens/.
+Do not configure a long-lived `NPM_TOKEN` secret in Forgejo: npm publishing tokens are
+deprecated, and automated npm publishing uses GitHub Actions OIDC trusted publishing on
+the `cdot65/prisma-airs-cli` mirror (or manual authenticated maintainer publishing per
+`docs/RELEASING.md`). See https://docs.npmjs.com/trusted-publishers.
 
 Clone the canonical source:
 
@@ -57,6 +56,7 @@ after both architecture checks; prereleases never move stable aliases.
 
 npm may process an accepted upload asynchronously. A verification timeout does
 not authorize replacing a version: inspect registry state and install the exact
-version before retrying. Keep the Conjur npm token and Forgejo `NPM_TOKEN` secret
-copies synchronized on rotation. The scoped Harbor publisher expires after 90
-days; rotate its escrowed credential and `HARBOR_PASSWORD` before expiry.
+version before retrying. Do not store an `NPM_TOKEN` secret in Forgejo; use
+GitHub Actions OIDC trusted publishing on the `cdot65/prisma-airs-cli` mirror.
+The scoped Harbor publisher expires after 90 days; rotate its escrowed
+credential and `HARBOR_PASSWORD` before expiry.
