@@ -250,22 +250,7 @@ fn integration_shared(
     let secret_mappings = json_flag("--secret-mappings", args.secret_mappings.as_ref())?;
     let (auth_type, host) = match &args.base_url {
         Some(url) => {
-            let parsed = url::Url::parse(url).map_err(|_| {
-                CliError::usage(
-                    "Invalid --base-url: AISEC_USER_REQUEST_PAYLOAD_ERROR:custom host must be an absolute http(s) URL including its API prefix",
-                )
-            })?;
-            if !matches!(parsed.scheme(), "http" | "https") {
-                return Err(CliError::usage(
-                    "Invalid --base-url: AISEC_USER_REQUEST_PAYLOAD_ERROR:custom host must use http or https",
-                ));
-            }
-            let options = scm::airs::gateway::CustomHostConfigurationOptions::new(url.clone());
-            scm::airs::gateway::custom_host_configuration(&options).map_err(|_| {
-                CliError::usage(
-                    "Invalid --base-url: AISEC_USER_REQUEST_PAYLOAD_ERROR:custom host must be an absolute http(s) URL including its API prefix",
-                )
-            })?;
+            check_base_url(url)?;
             (Some(json!("apiKey")), Some(json!(url)))
         }
         None => (None, None),
@@ -292,6 +277,22 @@ fn integration_shared(
         ("configurations.custom_host", host),
         ("configurations.custom_headers", headers),
     ])
+}
+
+/// An integration's `--base-url` (§19.12): an absolute `http(s)` URL the SDK accepts as a
+/// custom host (`configurations.custom_host`); the parsed URL on success.
+pub(crate) fn check_base_url(url: &str) -> Result<url::Url, CliError> {
+    const ABSOLUTE: &str = "Invalid --base-url: AISEC_USER_REQUEST_PAYLOAD_ERROR:custom host must be an absolute http(s) URL including its API prefix";
+    let parsed = url::Url::parse(url).map_err(|_| CliError::usage(ABSOLUTE))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(CliError::usage(
+            "Invalid --base-url: AISEC_USER_REQUEST_PAYLOAD_ERROR:custom host must use http or https",
+        ));
+    }
+    let options = scm::airs::gateway::CustomHostConfigurationOptions::new(url.to_owned());
+    scm::airs::gateway::custom_host_configuration(&options)
+        .map_err(|_| CliError::usage(ABSOLUTE))?;
+    Ok(parsed)
 }
 
 /// Plan a write command (`None` for the reads and the workspace and scope commands).

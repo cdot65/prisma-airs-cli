@@ -5,6 +5,7 @@
 //! receipts, safe rollback when nothing downstream depends on an earlier step, and
 //! actionable resume commands when a multi-step run stops mid-flight.
 
+pub mod gateway_provider_onboard;
 pub mod strata_deploy;
 pub mod workspace_bootstrap;
 
@@ -27,6 +28,7 @@ pub const BANNER_SUBTITLE: &str = "Guided multi-step operations";
 pub enum WorkflowPlan {
     WorkspaceBootstrap(Box<workspace_bootstrap::WorkspaceBootstrapPlan>),
     StrataDeploy(Box<strata_deploy::StrataDeployPlan>),
+    GatewayProviderOnboard(Box<gateway_provider_onboard::GatewayProviderOnboardPlan>),
 }
 
 impl WorkflowPlan {
@@ -34,6 +36,7 @@ impl WorkflowPlan {
         match self {
             Self::WorkspaceBootstrap(plan) => plan.interrupt_context(),
             Self::StrataDeploy(plan) => plan.interrupt_context(),
+            Self::GatewayProviderOnboard(plan) => plan.interrupt_context(),
         }
     }
 
@@ -41,6 +44,7 @@ impl WorkflowPlan {
         match self {
             Self::WorkspaceBootstrap(plan) => plan.debug_policy(),
             Self::StrataDeploy(plan) => plan.debug_policy(),
+            Self::GatewayProviderOnboard(plan) => plan.debug_policy(),
         }
     }
 }
@@ -64,6 +68,12 @@ pub fn plan(group: &WorkflowsGroup, explicit: Option<&str>) -> Result<Plan, CliE
                 Box::new(planned),
             ))))
         }
+        WorkflowsCommand::GatewayProviderOnboard(args) => {
+            let planned = gateway_provider_onboard::plan(args, format)?;
+            Ok(Plan::Workflow(Box::new(
+                WorkflowPlan::GatewayProviderOnboard(Box::new(planned)),
+            )))
+        }
     }
 }
 
@@ -74,6 +84,9 @@ pub async fn dispatch(invocation: &mut Invocation, plan: WorkflowPlan) -> Result
             workspace_bootstrap::run(invocation, *planned).await
         }
         WorkflowPlan::StrataDeploy(planned) => strata_deploy::run(invocation, *planned).await,
+        WorkflowPlan::GatewayProviderOnboard(planned) => {
+            gateway_provider_onboard::run(invocation, *planned).await
+        }
     }
 }
 
@@ -89,6 +102,9 @@ pub enum StepStatus {
     Bound,
     Assigned,
     AlreadyPresent,
+    Resolved,
+    Enabled,
+    Verified,
     Skipped,
     Failed,
     Unknown,
@@ -106,6 +122,9 @@ impl StepStatus {
             Self::Bound => "bound",
             Self::Assigned => "assigned",
             Self::AlreadyPresent => "already_present",
+            Self::Resolved => "resolved",
+            Self::Enabled => "enabled",
+            Self::Verified => "verified",
             Self::Skipped => "skipped",
             Self::Failed => "failed",
             Self::Unknown => "unknown",
@@ -121,7 +140,10 @@ impl StepStatus {
             | Self::Reused
             | Self::Bound
             | Self::Assigned
-            | Self::AlreadyPresent => pretty::Bullet::Pass,
+            | Self::AlreadyPresent
+            | Self::Resolved
+            | Self::Enabled
+            | Self::Verified => pretty::Bullet::Pass,
             Self::Planned => pretty::Bullet::Neutral,
             Self::Skipped => pretty::Bullet::Skip,
             Self::Unknown => pretty::Bullet::Warn,

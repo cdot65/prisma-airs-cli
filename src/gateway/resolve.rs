@@ -173,6 +173,44 @@ pub fn match_answers(answers: &[OValue], reference: &str) -> Resolved {
         .unwrap_or(Resolved::NotFound)
 }
 
+/// The row one list answer names by `reference` ([`find_row`]).
+#[derive(Debug, PartialEq)]
+pub enum Row<'a> {
+    /// The row whose `id` or `slug` equals the reference, else the one row so named.
+    Found(&'a OValue),
+    /// Several rows carry the name: their slugs (`(no slug)` for a row without one).
+    Ambiguous(Vec<String>),
+    /// The list is incomplete and carries no exact `id` or `slug` (D254).
+    Incomplete,
+    NotFound,
+}
+
+/// §19.4's rule over one list answer, returning the row itself (a caller that needs the
+/// workspace UUID rather than its slug): an exact `id` or `slug` first; on a complete
+/// list, else the one row whose `name` equals the reference.
+pub fn find_row<'a>(answer: &'a OValue, reference: &str) -> Row<'a> {
+    let rows = rows_of(answer);
+    if let Some(row) = exact_row(rows, reference) {
+        return Row::Found(row);
+    }
+    if incomplete(answer) {
+        return Row::Incomplete;
+    }
+    let named: Vec<&OValue> = rows
+        .iter()
+        .filter(|row| row.get("name").and_then(OValue::as_str) == Some(reference))
+        .collect();
+    match named.as_slice() {
+        [] => Row::NotFound,
+        [one] => Row::Found(one),
+        many => Row::Ambiguous(
+            many.iter()
+                .map(|row| slug_of(row).unwrap_or_else(|| "(no slug)".to_owned()))
+                .collect(),
+        ),
+    }
+}
+
 /// Resolve `reference` over `reads`, in order (§19.4). The lists are read one after the
 /// other until one carries the reference as an exact `id` or `slug`; a display name is
 /// matched only once every list has been read, so a later list's exact slug wins over an
@@ -274,6 +312,37 @@ pub fn ambiguous_message(reference: &str, slugs: &[String]) -> String {
 mod tests {
     use super::*;
     use crate::json::parse;
+
+    #[test]
+    fn find_row_returns_the_row_by_ref_then_unique_name() {
+        let answer = parse(
+            r#"{"data":[{"id":"u-dev","slug":"ws-develo-71f8d8","name":"Development"},{"id":"u-p2","slug":"ws-produc-111111","name":"Twin"},{"id":"u-p3","name":"Twin"}],"total":3}"#,
+        )
+        .unwrap();
+        let id = |row: Row<'_>| match row {
+            Row::Found(row) => row.get("id").and_then(OValue::as_str).map(str::to_owned),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(id(find_row(&answer, "u-dev")).as_deref(), Some("u-dev"));
+        assert_eq!(
+            id(find_row(&answer, "ws-produc-111111")).as_deref(),
+            Some("u-p2")
+        );
+        assert_eq!(
+            id(find_row(&answer, "Development")).as_deref(),
+            Some("u-dev")
+        );
+        assert_eq!(
+            find_row(&answer, "Twin"),
+            Row::Ambiguous(vec!["ws-produc-111111".into(), "(no slug)".into()])
+        );
+        assert_eq!(find_row(&answer, "nope"), Row::NotFound);
+        let incomplete =
+            parse(r#"{"data":[{"id":"u-dev","slug":"s","name":"Development"}],"has_more":true}"#)
+                .unwrap();
+        assert_eq!(find_row(&incomplete, "Development"), Row::Incomplete);
+        assert_eq!(id(find_row(&incomplete, "s")).as_deref(), Some("u-dev"));
+    }
 
     #[test]
     fn rows_match_by_ref_then_unique_name() {

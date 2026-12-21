@@ -129,7 +129,7 @@ airs gateway api-keys service rotate <id> --secret-output ./rotated.json
 airs gateway integrations create --ai-provider openai --name openai-prod --slug openai-prod --tag env=prod --key-stdin < provider.key
 airs gateway integrations update <id> --clear-tags
 airs gateway integrations workspaces set <id> --workspace-binding ws-main-a-349e0e=true --preserve-existing
-airs gateway egress-allowlist create --host api.openai.com --description "OpenAI API"
+airs gateway egress-allowlist create --domain api.openai.com --description "OpenAI API"
 airs gateway egress-allowlist update <id> --clear-description
 airs gateway egress-allowlist delete <id> --force
 airs gateway deployments update <id> --rotate-auth true --secret-output ./edge-credentials.json
@@ -150,6 +150,165 @@ request and never overwritten; `--show-secret` is refused. Deletes, archives (a
 updates that replace a resource's authentication (a deployment's `--auth-settings`, an MCP
 integration's `--auth-type` or credentials) ask for confirmation (`--force` skips it; without a terminal they are refused); deletes print nothing on stdout and every write acknowledges on stderr. Provider credentials come from `--key-file`, piped `--key-stdin` or a hidden prompt;
 inline `--key`, `--scim-token`, `--credential` and `--header` values are accepted with a warning. An interrupted write says what may have changed.
+
+## Onboarding a provider integration and model
+
+To onboard a new provider integration (such as a self-hosted OpenAI-compatible endpoint) and
+expose one or more models inside one or more workspaces, use the guided workflow
+`airs workflows gateway-provider-onboard` (visible alias `gateway-model-onboard`). It runs
+every step below in order, asks one confirmation that lists every change, and prints a
+structured receipt:
+
+```sh
+# Plan only: the reads run, nothing is changed
+airs workflows gateway-provider-onboard \
+  --workspace Billing \
+  --ai-provider openai \
+  --name "Self-hosted Qwen" --slug qwen-prod \
+  --base-url https://llm.example.com/v1 \
+  --key-file ./provider.key \
+  --model qwen3-32b \
+  --dry-run --output json
+
+# Apply (one confirmation prompt; --force skips it, and is required without a terminal)
+airs workflows gateway-provider-onboard \
+  --workspace Billing --workspace Analytics \
+  --ai-provider openai \
+  --name "Self-hosted Qwen" --slug qwen-prod \
+  --base-url https://llm.example.com/v1 \
+  --key-stdin --model qwen3-32b --force --output json < provider.key
+
+# Resume against an integration that already exists (also adds models to it)
+airs workflows gateway-provider-onboard \
+  --existing-integration qwen-prod --skip-egress-allowlist \
+  --workspace Billing --model qwen3-32b
+```
+
+What the workflow does:
+
+| Step | Receipt step | Behaviour |
+|------|--------------|-----------|
+| 1 | `resolve_workspace`, `resolve_provider` | `--workspace` (repeatable) takes a UUID, slug or unique display name. `--ai-provider` matches the catalog slug or name case-insensitively (`openai` also finds a tenant's `open-ai`); `--ai-provider-id` takes the catalog UUID. Ambiguous or unknown references stop with the candidates, before any write. |
+| 2 | `egress_allowlist` | With `--base-url`, the bare hostname (no scheme, port or path) is added to the egress allowlist only if it is absent. IP literals and invalid hostnames are refused before any request. `--skip-egress-allowlist` skips the step. |
+| 3 | `create_integration` | Creates the integration. The credential comes from `--key-file`, `--key-stdin` or a hidden prompt, never from argv, and is never printed. `--existing-integration <id-or-slug>` reuses one instead. An integration that already has `--slug` stops the run before any write, with a hint to rerun with `--existing-integration <slug>`. |
+| 4 | `set_models` | Enables each raw upstream `--model` id (repeatable). By default it also sets `allow_all_models: false` and disables every other enabled model, so only your models are exposed. `--keep-catalog-models` only enables the targets. `@<slug>/<model>` ids are refused: they are inference references, not model bindings. |
+| 5 | `bind_workspaces` | Binds every workspace with the other bindings preserved and a default workspace provider named after the integration slug. Global access is sent as `false` unless `--global-access true`. |
+| 6 | `verify_provider` | Checks that each workspace lists the provider. Warns on stderr when the tenant's `gatewayInferenceEndpoint` lacks `/v1`. Prints the test command `airs gateway inference chat --model @<slug>/<raw-model-id> -- "Say hello"` (the workflow makes no inference call itself). |
+
+`--dry-run` performs only the reads and prints the full plan. Writes are never retried. If
+a step fails after an earlier one changed something, the receipt lists which steps finished
+and its `resumeCommands` rerun from there (for example with
+`--existing-integration <id> --skip-egress-allowlist`); the exit code is `1`.
+
+### Under the hood: the manual steps
+
+The workflow composes the commands below; run them yourself when you need a step on its own.
+
+#### 1. Look up the workspace UUID, provider catalog UUID, and egress allowlist
+
+```sh
+# Target workspace UUID
+airs workspaces list --output json
+
+# Provider catalog slug and UUID accepted by --ai-provider / --ai-provider-id
+# (for example, some tenants expose OpenAI as slug "open-ai" rather than "openai")
+airs gateway integrations providers --output json \
+  | jq '.[] | select((.slug // .name // "") | test("openai|custom"; "i")) | {id, slug, name}'
+
+# Check existing organisation integrations and egress allowlist domains
+airs gateway integrations list --output json
+airs gateway egress-allowlist list --output json
+```
+
+If your integration uses a custom `--base-url` whose bare hostname is not yet on the
+organisation egress allowlist, add the bare hostname first (no scheme, port or path;
+omitting this step causes `integrations create` with `--base-url` to fail with `AB01`):
+
+```sh
+airs gateway egress-allowlist create \
+  --domain llm.example.com \
+  --description "Self-hosted LLM endpoint" \
+  --output json
+```
+
+#### 2. Create the organisation provider integration
+
+Pass the upstream provider credential via `--key-file` or `--key-stdin` (never inline in
+shell history), and include `/v1` in `--base-url` for OpenAI-compatible endpoints:
+
+```sh
+airs gateway integrations create \
+  --ai-provider-id <provider-catalog-uuid> \
+  --name "My Custom Model" \
+  --slug my-provider \
+  --base-url "https://llm.example.com/v1" \
+  --key-file /path/to/provider-api-key \
+  --output json
+```
+
+Record the returned integration `<integration-id>` UUID.
+
+#### 3. Enable model bindings on the integration (and disable default catalog models)
+
+`integrations models set` updates only the model slugs you list — it does **not** disable
+unlisted models, and an OpenAI-catalog integration starts with `allow_all_models: true` and
+all default OpenAI models enabled. Always pass `--allow-all-models false`, pass the **raw
+model ID** advertised by the upstream `/v1/models` endpoint (for example `qwen4-35b-a3b`)
+without any `@<integration-slug>/` prefix, and disable the default OpenAI catalog models so
+only your model(s) are exposed:
+
+```sh
+# Inspect existing bindings first if you are adding to an existing integration
+airs gateway integrations models list <integration-id> --output json
+
+# Disable default catalog models and enable only your target model(s)
+airs gateway integrations models list <integration-id> --output json \
+  | jq '{allow_all_models: false, models: [.[] | {slug, enabled: (.slug == "<raw-model-id>")}]}' \
+  > /tmp/integration-models.json
+
+airs gateway integrations models set <integration-id> \
+  --file /tmp/integration-models.json \
+  --output json
+```
+
+*(If your upstream model ID is not yet in the integration's list, add `{"slug": "<raw-model-id>", "enabled": true}` to the `models` array or pass `--model <raw-model-id>=true` alongside `--file`.)*
+
+#### 4. Bind the integration to the workspace
+
+Always pass `--global-access false` (unless you intentionally want org-wide access) and
+`--preserve-existing` so existing workspace bindings are kept, plus
+`--create-default-provider true --default-provider-slug <slug>` to create the workspace
+provider binding automatically:
+
+```sh
+airs gateway integrations workspaces set <integration-id> \
+  --global-access false \
+  --workspace-binding <workspace-uuid>=true \
+  --preserve-existing \
+  --create-default-provider true \
+  --default-provider-slug my-provider \
+  --output json
+```
+
+#### 5. Verify workspace visibility and run a test inference call
+
+Confirm the provider binding appears on the workspace's data plane, verify your tenant's
+`gatewayInferenceEndpoint` includes `/v1` (otherwise inference calls POST to
+`/chat/completions` and fail with HTTP `404`), and test with `@<provider-slug>/<raw-model-id>`:
+
+```sh
+airs gateway providers list --workspace <workspace-uuid> --output json
+
+# Ensure gatewayInferenceEndpoint includes /v1 (one-time per tenant)
+airs tenant set <tenant-name> gatewayInferenceEndpoint https://gateway.example.com/v1
+
+airs gateway inference chat \
+  --model @my-provider/<raw-model-id> \
+  --output json -- "Say hello"
+```
+
+`airs workflows gateway-provider-onboard` runs steps 1–5 as one command and prints this
+test command in its receipt.
 
 ## Previewing deployment updates and service-key creation
 

@@ -18465,3 +18465,105 @@ record may become a body-free lifecycle or generic redactionFallback marker.
 All variants pass the whole-line secret check; none fabricates HTTP traffic.
 Displayable preview literals are a privacy policy rather than a service vocabulary.
 Dry-run success certifies local preparation; execution_requirements remain mandatory.
+
+## 23. Guided workflows: AI Gateway provider onboarding (9.8.0, issue #8)
+
+`airs workflows gateway-provider-onboard` (visible alias `gateway-model-onboard`; `scm` is
+the same program) composes the manual sequence of the gateway guide ("Onboarding a provider
+integration and model") into one command. It lives in
+`src/commands/workflows/gateway_provider_onboard.rs` beside `workspace_bootstrap` and
+`strata_deploy`, and has no TypeScript counterpart.
+
+### 23.1 Planning (exit 2, nothing sent)
+
+Everything that needs no tenant is checked before the tenant is read, in this order:
+
+- `--workspace` (repeatable, at least one, none empty; duplicates dropped in order);
+- `--model` (repeatable, at least one): raw upstream ids only. An id that starts with `@`
+  (`@<slug>/<model>`, the inference reference) or carries whitespace is refused with a hint;
+- the integration target: `--existing-integration <uuid|slug>` refuses every creation-only
+  flag (`--ai-provider`, `--ai-provider-id`, `--name`, `--slug`, `--description`,
+  `--key-file`, `--key-stdin`); otherwise exactly one of `--ai-provider` (slug, name or
+  UUID) and `--ai-provider-id` (UUID), plus `--name` and `--slug`, are required;
+- the credential source: `--key-file` or `--key-stdin` (not both), else the hidden prompt,
+  which needs an interactive session (stdin and stderr terminals). There is no inline
+  credential flag;
+- `--global-access` (`true`/`false`, default `false`);
+- `--base-url` as `integrations create` checks it (absolute `http(s)`, accepted by the SDK's
+  custom-host helper). Unless `--skip-egress-allowlist`, its host must be a DNS hostname
+  (RFC 1123 labels, at least two, 253 characters): an IP literal or an invalid hostname is
+  refused. The egress domain is the lowercased bare host (no scheme, port or path);
+- the request bodies against their SDK schemas, with placeholders for the organisation,
+  provider, integration and workspace ids;
+- last, without `--dry-run` and `--force`, the non-interactive refusal
+  (`refusing to onboard an AI Gateway provider integration without --force in non-interactive mode`).
+
+### 23.2 Run
+
+1. The credential is read before the tenant (`--key-file` with the `integrations create`
+   rules; `--key-stdin` from piped stdin only; the prompt is skipped under `--dry-run`) and
+   registered in the secret set, so no output path, receipt or `--debug` record prints it.
+2. The tenant, its management credentials and one token (a failure: nothing changed).
+3. The reads, in order: the admin-plane active workspace list (each reference resolved by
+   exact `id` or `slug`, else a unique display name, with the §19.4 refusals); the provider
+   catalog for a slug or name reference; the integrations (`page_size=100`; a new `--slug`
+   that already exists stops with exit 1 and a hint to rerun with
+   `--existing-integration <slug>`), or the integration detail for a UUID; the egress
+   allowlist searched for the host (`page_size=100`; an incomplete answer without the host
+   stops, fail-closed); a reused integration's models.
+   The catalog match runs three passes, each stopping at its first match: the slug ASCII
+   case-insensitively, the name, then the slug or name folded to `[a-z0-9]` (so `openai`
+   finds `open-ai`). Several rows in one pass are ambiguous (exit 1, candidates listed as
+   `slug (name, id)`); none is the `integrations create` unknown-provider error with its
+   suggestions.
+4. `--dry-run` prints the receipt with status `planned` and stops (reads only).
+5. Without `--force`, one confirmation lists every change
+   (`? Onboard AI Gateway provider integration '<slug>'? This will …`); a decline prints
+   `Aborted` and exits 0 with nothing sent.
+6. The writes, each sent once (the shared single 401 replay only, never retried):
+   `POST /egress-allowlist` (only when the domain is absent), `POST /integrations`,
+   `GET /integrations/{id}/models` (a new integration, unless `--keep-catalog-models`),
+   `PUT /integrations/{id}/models`, `PUT /integrations/{id}/workspaces`.
+   The models body enables each target. Because the endpoint changes only the slugs it lists
+   and a new OpenAI-catalog integration starts with `allow_all_models: true` and its default
+   models enabled, it also sends `enabled: false` for every other enabled model and
+   `allow_all_models: false`. `--keep-catalog-models` sends only the targets and leaves
+   `allow_all_models` alone.
+   The bindings body is `workspaces: [{id, enabled: true}…]`,
+   `global_workspace_access: {enabled: <--global-access>}`,
+   `override_existing_workspace_access: false`, `create_default_provider: true`,
+   `default_provider_slug: <integration slug>`.
+7. Verification: `GET <data>/providers?workspace_id=<uuid>` per workspace must list the
+   integration slug. Then a stderr warning when the tenant's `gatewayInferenceEndpoint` is
+   unset or its path does not end in `/v1` (the URL itself is never printed). No inference
+   call is made: the receipt's `testCommands` carry
+   `airs gateway inference chat --model @<slug>/<raw-model-id> -- "Say hello"`.
+
+### 23.3 Receipt and failures
+
+The receipt (`pretty`, `table`, `json`) carries `workflow`, `status`
+(`planned|succeeded|failed`), `dryRun`, `tsgId`, `workspaces[{id,slug,name}]`, `providerId`
+and `providerSlug` (new integration), `integrationId` (once known), `integrationSlug`,
+`egressDomain`, `models`, `disabledModels` (omitted while unknown), `keepCatalogModels`,
+`globalAccess`, `steps`, `testCommands` (omitted on failure) and `resumeCommands`.
+Steps are `resolve_workspace` (per workspace), `resolve_provider`, `egress_allowlist`,
+`create_integration`, `set_models`, `bind_workspaces` and `verify_provider` (per
+workspace), with the statuses `resolved`, `planned`, `created`, `reused`,
+`already_present`, `enabled`, `bound`, `verified`, `skipped`, `failed` and `unknown`
+(a 5xx, transport failure or unreadable answer).
+
+A failure before the first write exits 1 (or 2) without a receipt. A write or later read
+that does not complete renders the receipt with status `failed` and the remaining steps
+`skipped`, commits it to stdout, and exits 1. `resumeCommands` then holds:
+
+| Stop | Resume |
+|------|--------|
+| egress create | the same workflow again (nothing else was sent) |
+| integration create rejected | the creation flags with `--ai-provider-id <uuid>` and `--skip-egress-allowlist` when the egress step is done |
+| integration create outcome unknown | `airs gateway integrations list`, then `--existing-integration <slug>` |
+| models read/write, bindings | `--existing-integration <id> --skip-egress-allowlist` (when `--base-url` was given) with the same workspaces (UUIDs) and models |
+| provider not listed / list failed | `airs gateway providers list --workspace <uuid>` per workspace |
+
+Resume commands quote shell-unsafe arguments, repeat `--tenant` when it was given, never
+carry the credential (a key file is repeated by path), and print `<url>` for a base URL
+with credentials, a query or a fragment. Interruptions name the changes already made.

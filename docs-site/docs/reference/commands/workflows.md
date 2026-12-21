@@ -14,9 +14,10 @@ Run guided multi-step operational workflows across Prisma AIRS resources
 Usage: airs workflows [OPTIONS] [COMMAND]
 
 Commands:
-  workspace-bootstrap  Bootstrap a workspace end-to-end: IAM scope → workspace → bind → assign principals
-  strata-deploy        Declarative Strata deploy: validate/load YAML/JSON resources in dependency order → optional commit & wait
-  help                 Print this message or the help of the given subcommand(s)
+  workspace-bootstrap       Bootstrap a workspace end-to-end: IAM scope → workspace → bind → assign principals
+  strata-deploy             Declarative Strata deploy: validate/load YAML/JSON resources in dependency order → optional commit & wait
+  gateway-provider-onboard  Onboard an AI Gateway provider integration: egress allowlist → integration → models → workspace binding → verify [aliases: gateway-model-onboard]
+  help                      Print this message or the help of the given subcommand(s)
 
 Options:
       --output <format>  Output format: pretty, table, json
@@ -111,4 +112,61 @@ Examples:
   $ airs workflows strata-deploy --dir ./strata-config --folder Texas --on-conflict update --commit --wait
   $ airs workflows strata-deploy --file addresses=addrs.yaml --file security-rules=rules.yaml --folder Texas --commit --description 'Deploy web tier'
   $ airs workflows strata-deploy --file shared-infra=shared-infra.yaml --file locations=locations.yaml --commit --dry-run --output json
+```
+
+## airs workflows gateway-provider-onboard
+
+```text
+Onboard an AI Gateway provider integration: egress allowlist → integration → models → workspace binding → verify
+
+Usage: airs workflows gateway-provider-onboard [OPTIONS]
+
+Options:
+      --output <format>
+          Output format: pretty, table, json
+      --workspace <uuid|slug|name>
+          Workspace to expose the model(s) in, by UUID, slug or unique display name (repeatable)
+      --ai-provider <slug-or-name>
+          Provider catalog slug or name for a new integration (see 'gateway integrations providers'; `openai` also matches `open-ai`)
+      --quiet
+          Suppress status and decorative output (data and errors still print)
+      --ai-provider-id <uuid>
+          Provider catalog UUID for a new integration
+      --debug
+          Write redacted API diagnostics to a private JSONL file
+      --name <name>
+          Display name of the new integration
+      --tenant <name>
+          Use this registered tenant for one invocation without changing the selection
+      --slug <slug>
+          Slug of the new integration; also the workspace provider slug of `@<slug>/<model>`
+      --description <text>
+          Description of the new integration
+      --base-url <url>
+          Self-hosted or OpenAI-compatible endpoint with its API prefix (e.g. https://llm.example.com/v1); its hostname is added to the egress allowlist
+      --key-file <path>
+          Read the provider credential of a new integration from a file
+      --key-stdin
+          Read the provider credential of a new integration from piped stdin
+      --existing-integration <id-or-slug>
+          Reuse an existing integration by UUID or slug instead of creating one (resume)
+      --skip-egress-allowlist
+          Neither check nor add the --base-url hostname on the egress allowlist
+      --model <raw-model-id>
+          Raw upstream model id to enable, never @<slug>/<model> (repeatable)
+      --keep-catalog-models
+          Only enable the --model ids: leave the other enabled models and allow_all_models as they are
+      --global-access <boolean>
+          Give every workspace access to the integration: true or false (default false)
+      --force
+          Skip the confirmation prompt
+      --dry-run
+          Run the reads and print the plan without changing anything
+  -h, --help
+          Print help
+
+Examples:
+  $ airs workflows gateway-provider-onboard --workspace Billing --ai-provider openai --name 'Self-hosted Qwen' --slug qwen-prod --base-url https://llm.example.com/v1 --key-file ./provider.key --model qwen3-32b --dry-run
+  $ airs workflows gateway-provider-onboard --workspace Billing --ai-provider openai --name 'Self-hosted Qwen' --slug qwen-prod --base-url https://llm.example.com/v1 --key-stdin --model qwen3-32b --force < provider.key
+  $ airs workflows gateway-provider-onboard --existing-integration qwen-prod --skip-egress-allowlist --workspace Billing --workspace Analytics --model qwen3-32b --keep-catalog-models
 ```

@@ -111,9 +111,11 @@ Or inspect workspace state across planes:
 ## 4. Multi-step operational workflows (`airs workflows`, alias `workflow`)
 
 The CLI includes a top-level **`airs workflows`** command (alias `workflow`) that automates
-common multi-step operational tasks — including bootstrapping a workspace (`workspace-bootstrap`)
-and deploying dependency-ordered Strata Cloud Manager configuration bundles (`strata-deploy`) —
-with offline `--dry-run` previews and structured resume receipts.
+common multi-step operational tasks — including bootstrapping a workspace (`workspace-bootstrap`),
+deploying dependency-ordered Strata Cloud Manager configuration bundles (`strata-deploy`) and
+onboarding an AI Gateway provider integration and its models into workspaces
+(`gateway-provider-onboard`, alias `gateway-model-onboard`; see [gateway.md](gateway.md)) —
+with `--dry-run` previews and structured resume receipts.
 
 Always inspect the live CLI help first so the agent/harness learns the exact available subcommands,
 flags, and safety toggles before proposing or running a workflow:
@@ -122,6 +124,7 @@ flags, and safety toggles before proposing or running a workflow:
 airs workflows --help
 airs workflows workspace-bootstrap --help
 airs workflows strata-deploy --help
+airs workflows gateway-provider-onboard --help
 ```
 
 ## 5. Tenancy (`airs tenancy`) & Subscription (`airs subscription`)

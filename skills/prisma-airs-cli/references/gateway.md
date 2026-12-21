@@ -87,6 +87,73 @@ airs gateway plugins list --output json
 Request bodies merge in precedence order: `--file <json>` < named flags < `--set <path=value>`
 (typed JSON) / `--set-string <path=value>` (literal string). YAML files are refused.
 
+### Onboarding a provider integration & model into a workspace
+
+Prefer the guided workflow: it runs the whole sequence below, asks one confirmation (needs
+`--force` without a terminal), and prints a receipt with `testCommands` and, after a partial
+failure, `resumeCommands` (exit 1):
+
+```bash
+# Plan first: reads only, nothing changed
+airs workflows gateway-provider-onboard --workspace <ws-uuid|slug|name> \
+  --ai-provider openai --name "<Display Name>" --slug <provider-slug> \
+  --base-url "https://<host>/v1" --key-file /path/to/api-key \
+  --model <raw-model-id> --dry-run --output json
+# Apply (repeat --workspace / --model as needed)
+airs workflows gateway-provider-onboard --workspace <ws> --ai-provider openai \
+  --name "<Display Name>" --slug <provider-slug> --base-url "https://<host>/v1" \
+  --key-stdin --model <raw-model-id> --force --output json < /path/to/api-key
+# Reuse an existing integration (resume, or add models/workspaces)
+airs workflows gateway-provider-onboard --existing-integration <id-or-slug> \
+  --skip-egress-allowlist --workspace <ws> --model <raw-model-id> --force --output json
+```
+
+- `--ai-provider` matches the catalog slug or name case-insensitively (`openai` finds `open-ai`); `--ai-provider-id <uuid>` skips the lookup.
+- `--model` takes raw upstream ids only; `@<slug>/<model>` is refused (exit 2). Every other enabled model is disabled and `allow_all_models` set false unless `--keep-catalog-models`.
+- Global access is sent as false unless `--global-access true`; other workspace bindings are preserved.
+- An existing `--slug` stops before any write: rerun with `--existing-integration <slug>`.
+- It warns when `gatewayInferenceEndpoint` lacks `/v1` and makes no inference call; run the printed `testCommands` yourself.
+
+Manual sequence (what the workflow runs; use it for a single step):
+
+1. **Discover IDs & allowlist first:**
+   - `airs workspaces list --output json` (get target `<workspace-uuid>`)
+   - `airs gateway integrations providers --output json` (get exact catalog UUID for `--ai-provider-id`; note some tenants use slug `open-ai` rather than `openai`)
+   - `airs gateway egress-allowlist list --output json` — for custom `--base-url` hosts, ensure the **bare hostname** (no scheme/port) is allowlisted via `airs gateway egress-allowlist create --domain <host> --output json` **before** creating the integration, or creation fails with `AB01`.
+2. **Create (or reuse) the org integration** using `--key-file` / `--key-stdin` (include `/v1` in `--base-url` for OpenAI-compatible hosts):
+   ```bash
+   airs gateway integrations create \
+     --ai-provider-id <catalog-uuid> \
+     --name "<Display Name>" \
+     --slug <provider-slug> \
+     --base-url "https://<host>/v1" \
+     --key-file /path/to/api-key \
+     --output json
+   ```
+3. **Enable model(s) & disable default catalog models** — OpenAI-catalog integrations default to `allow_all_models: true` with all built-in OpenAI models enabled, and `integrations models set` only updates slugs explicitly listed. Always use raw model IDs (from upstream `/v1/models`, **never** `@<provider-slug>/<model-id>`), set `--allow-all-models false`, and disable unwanted default catalog entries:
+   ```bash
+   airs gateway integrations models list <integration-id> --output json \
+     | jq '{allow_all_models: false, models: ([.[] | {slug, enabled: (.slug == "<raw-model-id>")}] + [{slug: "<raw-model-id>", enabled: true}] | unique_by(.slug))}' \
+     > /tmp/integration-models.json
+   airs gateway integrations models set <integration-id> --file /tmp/integration-models.json --output json
+   ```
+4. **Bind the integration to the workspace** — pass `--global-access false` (keeps `global_workspace_access` explicit so `workspaces list` validates cleanly), `--preserve-existing`, and `--create-default-provider true --default-provider-slug <provider-slug>`:
+   ```bash
+   airs gateway integrations workspaces set <integration-id> \
+     --global-access false \
+     --workspace-binding <workspace-uuid>=true \
+     --preserve-existing \
+     --create-default-provider true \
+     --default-provider-slug <provider-slug> \
+     --output json
+   ```
+5. **Verify & test inference** — ensure `gatewayInferenceEndpoint` includes `/v1` (missing `/v1` causes HTTP `404` on `/chat/completions`), and pass `@<provider-slug>/<raw-model-id>`:
+   ```bash
+   airs gateway providers list --workspace <workspace-uuid> --output json
+   airs tenant set <tenant-name> gatewayInferenceEndpoint https://<gateway-host>/v1
+   airs gateway inference chat --model @<provider-slug>/<raw-model-id> --output json -- "Say hello"
+   ```
+
 ## 3. Telemetry, audit logs & environment report
 
 Every `gateway telemetry` subcommand requires `--workspace <ref>` (slug, UUID, or unique display
