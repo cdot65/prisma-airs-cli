@@ -3,7 +3,7 @@
 Release notes for each version are in [docs/RELEASE-NOTES/](docs/RELEASE-NOTES/). This
 file records the changes to the repository itself.
 
-## 9.8.0 (unreleased)
+## 9.8.0 (2026-12-21)
 
 - **Adopt `scm-sdk = "=0.10.0"`: Prisma Access shared infrastructure settings, Mobile Users locations and enablement, and name-addressed GlobalProtect authentication settings.**
   Release notes: [9.8.0](docs/RELEASE-NOTES/9.8.0.md). Forgejo issue #5.
