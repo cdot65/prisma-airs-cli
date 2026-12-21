@@ -76,6 +76,7 @@ airs gateway configs list --workspace <uuid> --output json
 airs gateway guardrails list --workspace <uuid> --output json
 airs gateway egress-allowlist list --output json
 airs gateway inference messages --model <model> --output json -- "hello"
+airs workflows gateway-provider-onboard --workspace <ws> --ai-provider openai --name "My LLM" --slug my-llm --base-url https://llm.example.com/v1 --key-file ./provider.key --model <raw-model-id> --dry-run --output json
 
 # AI Red Team (workspace-scoped via --workspace)
 airs redteam --workspace <id> targets list --output json

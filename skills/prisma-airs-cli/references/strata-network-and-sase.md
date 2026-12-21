@@ -130,7 +130,7 @@ airs strata network ospf-auth-profiles list --folder Texas --output json
 | `bgp-routing` | Tenant-wide SASE BGP routing singleton (`get`, `update`, `reset`) |
 | `internal-dns-servers` | Split internal DNS resolution for Prisma Access users & branches |
 | `locations` | Read-only Prisma Access compute regions & continents |
-| `shared-infrastructure-settings` | Tenant singleton (`get`, `update`; aliases `shared-infra`, `shared-infrastructure`). `update` sends only the six writable fields (subnets, `--infra-bgp-as`, egress URL, connector/application CIDR blocks, at most 100 each); `api_key` is always `[REDACTED]`; `--dry-run` shows `changed` and the `request` body |
+| `shared-infrastructure-settings` | Tenant singleton (`get`, `update`, `backup`, `load`; aliases `shared-infra`, `shared-infrastructure`). `update` sends only the six writable fields (subnets, `--infra-bgp-as`, egress URL, connector/application CIDR blocks, at most 100 each); `api_key` is always `[REDACTED]` and never in a backup; `--dry-run` shows `changed` and the `request` body. `load --file` sends one `PUT` only when the file differs from the live settings |
 
 ```bash
 airs strata deployment locations list --continent "North America" --output json
@@ -146,6 +146,8 @@ airs strata deployment bgp-routing update --routing-preference hot-potato-routin
 airs strata deployment internal-dns-servers create --name corp-dns --primary 10.0.0.53 --domain-name corp.local --output json
 airs strata deployment shared-infrastructure-settings get --output json
 airs strata deployment shared-infra update --add-application-block 10.211.0.0/24 --dry-run --output json
+airs strata deployment shared-infra backup --file shared-infra.yaml
+airs strata deployment shared-infra load --file shared-infra.yaml --dry-run --output json
 ```
 
 ## 5. GlobalProtect / Mobile Agent (`airs strata mobile-agent`, aliases `mobile`, `gp`, 13 services)
@@ -153,7 +155,7 @@ airs strata deployment shared-infra update --add-application-block 10.211.0.0/24
 Folder-scoped services automatically target `folder="Mobile Users"`:
 - **Profiles & Settings:** `agent-profiles` (name-addressed; 4-mode `--passcode-*`/`--uninstall-password-*`), `agent-versions` (read-only), `global-settings` (singleton), `infrastructure-settings` (name-addressed; `list --name <name>`), `tunnel-profiles` (name-addressed)
 - **Authentication:** `auth-settings` (name-addressed only: no `id` routes, a UUID is looked up as a name, `update <name>` cannot rename; ordered with `move <name> --destination top|bottom|before|after [--destination-rule <name>]`)
-- **Mobile Users (SASE host):** `locations` (`get`, `update` with `--region`/`--add-region`/`--remove-region`/`--add-location <region>:<location>`/`--remove-location`, `--dry-run`) and `enablement` (`get`; `enable` cannot be undone, sends nothing when already enabled, and needs confirmation or `--force`; preview with `--dry-run`)
+- **Mobile Users (SASE host):** `locations` (`get`, `update` with `--region`/`--add-region`/`--remove-region`/`--add-location <region>:<location>`/`--remove-location`/`--clear-regions`, `--dry-run`; leaving no location selected needs confirmation or `--force`; `backup` and `load --file [--dry-run] [--force]`, which replaces the regions in one `PUT` only when they differ and gets the same no-location gate) and `enablement` (`get`; `enable` cannot be undone, sends nothing when already enabled, and needs confirmation or `--force`; preview with `--dry-run`)
 - **Forwarding (5):** `forwarding-profiles`, `forwarding-destinations`, `forwarding-proxies`, `forwarding-source-apps`, `forwarding-user-locations`
 
 ```bash
@@ -163,6 +165,7 @@ airs strata mobile-agent auth-settings move corp-sso --destination before --dest
 airs strata mobile-agent global-settings update --agent-version 6.3.0 --output json
 airs strata mobile-agent locations get --output json
 airs strata mobile-agent locations update --add-location americas:us-central-1 --dry-run --output json
+airs strata mobile-agent locations backup --file locations.yaml
 airs strata mobile-agent enablement get --output json
 airs strata mobile-agent infrastructure-settings list --name default-infra --output json
 airs strata mobile-agent tunnel-profiles create --name corp-tunnel --os Windows,Mac --access-route 10.0.0.0/8 --output json

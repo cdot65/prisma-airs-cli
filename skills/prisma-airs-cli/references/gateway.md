@@ -89,7 +89,32 @@ Request bodies merge in precedence order: `--file <json>` < named flags < `--set
 
 ### Onboarding a provider integration & model into a workspace
 
-Follow this exact sequence (especially for custom/self-hosted OpenAI-compatible endpoints):
+Prefer the guided workflow: it runs the whole sequence below, asks one confirmation (needs
+`--force` without a terminal), and prints a receipt with `testCommands` and, after a partial
+failure, `resumeCommands` (exit 1):
+
+```bash
+# Plan first: reads only, nothing changed
+airs workflows gateway-provider-onboard --workspace <ws-uuid|slug|name> \
+  --ai-provider openai --name "<Display Name>" --slug <provider-slug> \
+  --base-url "https://<host>/v1" --key-file /path/to/api-key \
+  --model <raw-model-id> --dry-run --output json
+# Apply (repeat --workspace / --model as needed)
+airs workflows gateway-provider-onboard --workspace <ws> --ai-provider openai \
+  --name "<Display Name>" --slug <provider-slug> --base-url "https://<host>/v1" \
+  --key-stdin --model <raw-model-id> --force --output json < /path/to/api-key
+# Reuse an existing integration (resume, or add models/workspaces)
+airs workflows gateway-provider-onboard --existing-integration <id-or-slug> \
+  --skip-egress-allowlist --workspace <ws> --model <raw-model-id> --force --output json
+```
+
+- `--ai-provider` matches the catalog slug or name case-insensitively (`openai` finds `open-ai`); `--ai-provider-id <uuid>` skips the lookup.
+- `--model` takes raw upstream ids only; `@<slug>/<model>` is refused (exit 2). Every other enabled model is disabled and `allow_all_models` set false unless `--keep-catalog-models`.
+- Global access is sent as false unless `--global-access true`; other workspace bindings are preserved.
+- An existing `--slug` stops before any write: rerun with `--existing-integration <slug>`.
+- It warns when `gatewayInferenceEndpoint` lacks `/v1` and makes no inference call; run the printed `testCommands` yourself.
+
+Manual sequence (what the workflow runs; use it for a single step):
 
 1. **Discover IDs & allowlist first:**
    - `airs workspaces list --output json` (get target `<workspace-uuid>`)

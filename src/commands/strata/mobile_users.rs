@@ -32,11 +32,14 @@ use scm::prisma_access::mobile_agent::models::mobile_users_locations::MobileUser
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 
-const LOCATIONS_RESOURCE: &str = "mobile-users-locations";
-const LOCATIONS_TITLE: &str = "Strata Mobile Agent — Mobile Users Locations";
+pub(super) const LOCATIONS_RESOURCE: &str = "mobile-users-locations";
+pub(super) const LOCATIONS_TITLE: &str = "Strata Mobile Agent — Mobile Users Locations";
 const ENABLEMENT_TITLE: &str = "Strata Mobile Agent — Mobile Users Enablement";
 const ENABLE_PROMPT: &str =
     "Enable GlobalProtect Mobile Users on this tenant? This cannot be undone.";
+pub(super) const CLEAR_PROMPT: &str =
+    "Deselect every GlobalProtect Mobile Users location on this tenant?";
+pub(super) const CLEAR_ACTION: &str = "deselect every GlobalProtect Mobile Users location";
 
 const REGION_COLUMNS: &[Column] = &[
     Column::new("REGION", "name"),
@@ -64,6 +67,8 @@ pub enum MobileUsersPlan {
         dry_run: bool,
         format: Format,
     },
+    /// `locations backup` / `locations load` ([`super::mobile_users_bulk`]).
+    LocationsBulk(super::mobile_users_bulk::LocationsBulkPlan),
 }
 
 fn wrap(plan: MobileUsersPlan) -> StrataPlan {
@@ -90,6 +95,9 @@ pub fn plan_locations(
         }
         Some(MobileUsersLocationsCommand::Update(args)) => {
             validate_locations_update(args)?;
+            if args.clear_regions {
+                write_common::gate_on_terminals(args.force || args.dry_run, CLEAR_ACTION)?;
+            }
             let (file_region, ignored) = match args.overrides.file.as_deref() {
                 Some(path) => split_locations_file(read_object_file(path)?)?,
                 None => (None, Vec::new()),
@@ -100,6 +108,12 @@ pub fn plan_locations(
                 ignored,
                 format: explicit_output.unwrap_or(Format::Pretty),
             }))
+        }
+        Some(MobileUsersLocationsCommand::Backup(args)) => {
+            super::mobile_users_bulk::plan_backup(args)
+        }
+        Some(MobileUsersLocationsCommand::Load(args)) => {
+            super::mobile_users_bulk::plan_load(args, explicit_output)
         }
     }
 }
@@ -196,6 +210,30 @@ fn parse_location_ref(raw: &str, flag: &str) -> Result<(String, String), CliErro
 }
 
 fn validate_locations_update(args: &MobileUsersLocationsUpdateArgs) -> Result<(), CliError> {
+    if args.clear_regions {
+        let others = [
+            ("--region", !args.region.is_empty()),
+            ("--add-region", !args.add_region.is_empty()),
+            ("--remove-region", !args.remove_region.is_empty()),
+            ("--add-location", !args.add_location.is_empty()),
+            ("--remove-location", !args.remove_location.is_empty()),
+            ("--file", args.overrides.file.is_some()),
+            ("--set", !args.overrides.sets.is_empty()),
+            ("--set-string", !args.overrides.set_strings.is_empty()),
+            ("--clear", !args.overrides.clears.is_empty()),
+        ];
+        let given: Vec<&str> = others
+            .iter()
+            .filter(|(_, present)| *present)
+            .map(|(flag, _)| *flag)
+            .collect();
+        if !given.is_empty() {
+            return Err(CliError::usage(format!(
+                "--clear-regions cannot be combined with {}",
+                given.join(", ")
+            )));
+        }
+    }
     validate_overrides(&args.overrides)?;
     for raw in args
         .overrides
@@ -245,7 +283,8 @@ fn validate_locations_update(args: &MobileUsersLocationsUpdateArgs) -> Result<()
             "--region (replace) cannot be combined with --add-location or --remove-location",
         ));
     }
-    let requested = !args.region.is_empty()
+    let requested = args.clear_regions
+        || !args.region.is_empty()
         || !args.add_region.is_empty()
         || !args.remove_region.is_empty()
         || !args.add_location.is_empty()
@@ -256,14 +295,14 @@ fn validate_locations_update(args: &MobileUsersLocationsUpdateArgs) -> Result<()
         || !args.overrides.clears.is_empty();
     if !requested {
         return Err(CliError::usage(
-            "Nothing to update: pass --region, --add-region, --remove-region, --add-location, --remove-location, --file, --set, --set-string or --clear",
+            "Nothing to update: pass --region, --add-region, --remove-region, --add-location, --remove-location, --clear-regions, --file, --set, --set-string or --clear",
         ));
     }
     Ok(())
 }
 
 /// Keep the `region` of a `--file` document (checked like `--region`); name the other keys.
-fn split_locations_file(
+pub(super) fn split_locations_file(
     document: Map<String, Value>,
 ) -> Result<(Option<Value>, Vec<String>), CliError> {
     let mut region = None;
@@ -303,6 +342,27 @@ fn region_items(body: &mut Map<String, Value>) -> &mut Vec<Value> {
     match slot {
         Value::Array(items) => items,
         _ => unreachable!("set to an array above"),
+    }
+}
+
+/// `--clear region` (no `region` key) and `--set region=null` mean "no regions": send `[]`.
+pub(super) fn normalize_region(body: &mut Map<String, Value>) {
+    if matches!(body.get("region"), None | Some(Value::Null)) {
+        body.insert("region".to_owned(), Value::Array(Vec::new()));
+    }
+}
+
+/// True when the planned body selects no location at all (every region gone, or every
+/// remaining region without locations): the write that needs the confirmation.
+pub(super) fn leaves_no_location(body: &Map<String, Value>) -> bool {
+    match body.get("region") {
+        Some(Value::Array(regions)) => regions.iter().all(|region| {
+            region
+                .get("locations")
+                .and_then(Value::as_array)
+                .is_none_or(Vec::is_empty)
+        }),
+        _ => false,
     }
 }
 
@@ -363,7 +423,7 @@ fn apply_location_edits(
 }
 
 /// The entries of a locations read as JSON objects, scrubbed against the `SecretSet`.
-fn entries_value(
+pub(super) fn entries_value(
     entries: &[MobileUsersLocationsModel],
     invocation: &Invocation,
 ) -> Result<Vec<Value>, CliError> {
@@ -415,6 +475,9 @@ fn render_locations(
 
 /// Execute a validated Mobile Users plan.
 pub async fn run(invocation: &mut Invocation, plan: MobileUsersPlan) -> Result<(), CliError> {
+    if let MobileUsersPlan::LocationsBulk(plan) = plan {
+        return super::mobile_users_bulk::run(invocation, plan).await;
+    }
     if let MobileUsersPlan::LocationsUpdate { ignored, .. } = &plan
         && !ignored.is_empty()
     {
@@ -504,6 +567,10 @@ pub async fn run(invocation: &mut Invocation, plan: MobileUsersPlan) -> Result<(
                 &args.overrides.set_strings,
                 &args.overrides.clears,
             )?;
+            if args.clear_regions {
+                body.insert("region".to_owned(), Value::Array(Vec::new()));
+            }
+            normalize_region(&mut body);
             let changed: Vec<&str> = if before.as_ref() == body.get("region") {
                 Vec::new()
             } else {
@@ -522,6 +589,18 @@ pub async fn run(invocation: &mut Invocation, plan: MobileUsersPlan) -> Result<(
                         "request": Value::Object(body),
                     }),
                 );
+            }
+            if changed.is_empty() {
+                invocation
+                    .output
+                    .info("Mobile Users locations already match; nothing was sent");
+                return render_locations(&mut invocation.output, format, LOCATIONS_TITLE, &current);
+            }
+            if leaves_no_location(&body) && !args.force {
+                write_common::gate_on_terminals(false, CLEAR_ACTION)?;
+                if !write_common::confirm(invocation, CLEAR_PROMPT)? {
+                    return Ok(());
+                }
             }
             let fallback = Value::Object(body.clone());
             let model: MobileUsersLocationsModel = serde_json::from_value(Value::Object(body))
@@ -641,6 +720,7 @@ pub async fn run(invocation: &mut Invocation, plan: MobileUsersPlan) -> Result<(
                 &json!({"enabled": enabled, "changed": true}),
             )
         }
+        MobileUsersPlan::LocationsBulk(_) => unreachable!("handled before connecting"),
     }
 }
 
@@ -707,5 +787,29 @@ mod tests {
         );
         assert_eq!(ignored, ["folder"]);
         assert!(split_locations_file(body(json!({"region": [{"locations": []}]}))).is_err());
+    }
+
+    #[test]
+    fn a_missing_or_null_region_means_no_regions() {
+        for start in [json!({}), json!({"region": null})] {
+            let mut map = body(start);
+            normalize_region(&mut map);
+            assert_eq!(Value::Object(map), json!({"region": []}));
+        }
+        let mut kept = body(json!({"region": [{"name": "apac", "locations": ["ap-south-1"]}]}));
+        normalize_region(&mut kept);
+        assert_eq!(kept["region"][0]["name"], "apac");
+    }
+
+    #[test]
+    fn only_a_body_without_any_location_needs_the_confirmation() {
+        assert!(leaves_no_location(&body(json!({"region": []}))));
+        assert!(leaves_no_location(&body(
+            json!({"region": [{"name": "apac", "locations": []}, {"name": "europe"}]})
+        )));
+        assert!(!leaves_no_location(&body(
+            json!({"region": [{"name": "apac", "locations": ["ap-south-1"]}]})
+        )));
+        assert!(!leaves_no_location(&body(json!({"region": "apac"}))));
     }
 }

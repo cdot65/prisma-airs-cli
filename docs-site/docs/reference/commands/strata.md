@@ -11024,7 +11024,7 @@ Commands:
   bgp-routing                     Manage singleton Prisma Access BGP Routing settings (`get`, `update`, `reset`) [aliases: bgp]
   internal-dns-servers            Manage Prisma Access Internal DNS Servers (unscoped) [aliases: internal-dns-server]
   locations                       Inspect Prisma Access Network Locations (read-only) [aliases: network-locations, location, network-location]
-  shared-infrastructure-settings  Manage singleton Prisma Access Shared Infrastructure Settings (`get`, `update`; the egress API key is always redacted) [aliases: shared-infrastructure, shared-infra, shared-infrastructure-setting]
+  shared-infrastructure-settings  Manage singleton Prisma Access Shared Infrastructure Settings (`get`, `update`, `backup`, `load`; the egress API key is always redacted) [aliases: shared-infrastructure, shared-infra, shared-infrastructure-setting]
   help                            Print this message or the help of the given subcommand(s)
 
 Options:
@@ -12185,13 +12185,15 @@ Options:
 ### airs strata deployment shared-infrastructure-settings
 
 ```text
-Manage singleton Prisma Access Shared Infrastructure Settings (`get`, `update`; the egress API key is always redacted)
+Manage singleton Prisma Access Shared Infrastructure Settings (`get`, `update`, `backup`, `load`; the egress API key is always redacted)
 
 Usage: airs strata deployment shared-infrastructure-settings [OPTIONS] [COMMAND]
 
 Commands:
   get     Get the tenant's singleton shared infrastructure settings (`api_key` redacted)
   update  Update the six writable shared infrastructure settings (read-modify-write, non-replayable `PUT`)
+  backup  Export the six writable settings as one YAML or JSON object (`api_key` and read-only fields are never written)
+  load    Apply the writable settings of a backup file: one `PUT` when they differ from the live settings, none otherwise
   help    Print this message or the help of the given subcommand(s)
 
 Options:
@@ -12206,6 +12208,8 @@ Examples:
   $ airs strata deployment shared-infra update --infra-bgp-as 65534 --output json
   $ airs strata deployment shared-infra update --add-connector-block 10.202.0.0/24 --dry-run --output json
   $ airs strata deployment shared-infra update --file shared-infra.json --dry-run --output json
+  $ airs strata deployment shared-infra backup --file shared-infra.yaml
+  $ airs strata deployment shared-infra load --file shared-infra.yaml --dry-run --output json
 ```
 
 #### airs strata deployment shared-infrastructure-settings get
@@ -12279,6 +12283,41 @@ Options:
           Remove a field via dotted path (repeatable)
   -h, --help
           Print help
+```
+
+#### airs strata deployment shared-infrastructure-settings backup
+
+```text
+Export the six writable settings as one YAML or JSON object (`api_key` and read-only fields are never written)
+
+Usage: airs strata deployment shared-infrastructure-settings backup [OPTIONS]
+
+Options:
+      --file <path>         Write backup to a file path instead of stdout
+      --output <format>     Output format: pretty, table, json
+      --format <yaml|json>  Serialization format: yaml (default) or json
+      --quiet               Suppress status and decorative output (data and errors still print)
+      --debug               Write redacted API diagnostics to a private JSONL file
+      --force               Overwrite an existing `--file` destination
+      --tenant <name>       Use this registered tenant for one invocation without changing the selection
+  -h, --help                Print help
+```
+
+#### airs strata deployment shared-infrastructure-settings load
+
+```text
+Apply the writable settings of a backup file: one `PUT` when they differ from the live settings, none otherwise
+
+Usage: airs strata deployment shared-infrastructure-settings load [OPTIONS] --file <path>
+
+Options:
+      --file <path>      YAML or JSON file holding one settings object, bare or under its wrapper key (`-` for stdin)
+      --output <format>  Output format: pretty, table, json
+      --dry-run          Read the live settings and report the drift (`changed`, `request`) without writing
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
 ```
 
 ## airs strata mobile-agent
@@ -14264,6 +14303,8 @@ Usage: airs strata mobile-agent locations [OPTIONS] [COMMAND]
 Commands:
   get     Get the selected Mobile Users locations by region [aliases: list]
   update  Update the selected Mobile Users locations (read-modify-write, non-replayable `PUT`)
+  backup  Export the selected locations as one YAML or JSON `{"region": [...]}` object
+  load    Replace the selected locations with a backup file's `region` list: one `PUT` when it differs, none otherwise
   help    Print this message or the help of the given subcommand(s)
 
 Options:
@@ -14277,6 +14318,9 @@ Examples:
   $ airs strata mobile-agent locations get --output table
   $ airs strata mobile-agent locations update --add-location americas:us-east-1 --remove-location europe:eu-west-2
   $ airs strata mobile-agent locations update --region 'name=americas,locations=["us-east-1","us-west-2"]' --dry-run --output json
+  $ airs strata mobile-agent locations update --clear-regions --dry-run --output json
+  $ airs strata mobile-agent locations backup --file locations.yaml
+  $ airs strata mobile-agent locations load --file locations.yaml --dry-run --output json
 ```
 
 #### airs strata mobile-agent locations get
@@ -14320,6 +14364,10 @@ Options:
           Use this registered tenant for one invocation without changing the selection
       --remove-location <region:location>
           Remove a location from a region; a region left without locations is dropped (`<region>:<location>`, repeatable)
+      --clear-regions
+          Deselect every region and location (sends `{"region": []}`; asks for confirmation unless `--force`)
+      --force
+          Skip the confirmation when the update leaves no location selected (required when not on a terminal)
       --dry-run
           Read the current locations and print the planned `PUT` body without writing
       --file <path>
@@ -14332,6 +14380,42 @@ Options:
           Remove a field via dotted path (repeatable)
   -h, --help
           Print help
+```
+
+#### airs strata mobile-agent locations backup
+
+```text
+Export the selected locations as one YAML or JSON `{"region": [...]}` object
+
+Usage: airs strata mobile-agent locations backup [OPTIONS]
+
+Options:
+      --file <path>         Write backup to a file path instead of stdout
+      --output <format>     Output format: pretty, table, json
+      --format <yaml|json>  Serialization format: yaml (default) or json
+      --quiet               Suppress status and decorative output (data and errors still print)
+      --debug               Write redacted API diagnostics to a private JSONL file
+      --force               Overwrite an existing `--file` destination
+      --tenant <name>       Use this registered tenant for one invocation without changing the selection
+  -h, --help                Print help
+```
+
+#### airs strata mobile-agent locations load
+
+```text
+Replace the selected locations with a backup file's `region` list: one `PUT` when it differs, none otherwise
+
+Usage: airs strata mobile-agent locations load [OPTIONS] --file <path>
+
+Options:
+      --file <path>      YAML or JSON file holding one settings object, bare or under its wrapper key (`-` for stdin)
+      --output <format>  Output format: pretty, table, json
+      --dry-run          Read the live settings and report the drift (`changed`, `request`) without writing
+      --quiet            Suppress status and decorative output (data and errors still print)
+      --debug            Write redacted API diagnostics to a private JSONL file
+      --force            Skip the confirmation when the file leaves no location selected (required when not on a terminal)
+      --tenant <name>    Use this registered tenant for one invocation without changing the selection
+  -h, --help             Print help
 ```
 
 ### airs strata mobile-agent tunnel-profiles

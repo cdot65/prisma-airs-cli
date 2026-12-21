@@ -675,6 +675,7 @@ pub const LEAF_OUTPUT: &[(&[&str], FormatPolicy)] = &[
     // Top-level workflows.
     (&["workflows", "workspace-bootstrap"], TENANT_DEFAULT),
     (&["workflows", "strata-deploy"], TENANT_DEFAULT),
+    (&["workflows", "gateway-provider-onboard"], TENANT_DEFAULT),
     // Strata Cloud Manager (`strata` / `scm strata`).
     (&["strata", "commit"], RENDERS),
     (&["strata", "jobs", "list"], TENANT_DEFAULT),

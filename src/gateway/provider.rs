@@ -55,6 +55,90 @@ pub fn resolve(catalog: &OValue, slug: &str) -> Result<String, CliError> {
     )))
 }
 
+/// One provider catalog row ([`find`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CatalogEntry {
+    pub id: String,
+    pub slug: String,
+    pub name: String,
+}
+
+/// `[a-z0-9]` of the lowercased text (`open-ai`, `Open AI` and `openai` all fold to
+/// `openai`).
+fn fold(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        .collect()
+}
+
+/// The catalog row a slug **or** display name names (`workflows gateway-provider-onboard`,
+/// issue #8), in three passes that each stop at their first match: the slug ASCII
+/// case-insensitively, then the name, then the folded slug or name (so `openai` finds a
+/// tenant's `open-ai`). Several rows in one pass are ambiguous (the candidates listed);
+/// none is [`resolve`]'s unknown-provider error with its suggestions.
+pub fn find(catalog: &OValue, reference: &str) -> Result<CatalogEntry, CliError> {
+    let rows = catalog
+        .get("data")
+        .and_then(OValue::as_array)
+        .unwrap_or_default();
+    let text = |row: &OValue, key: &str| {
+        row.get(key)
+            .and_then(OValue::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let folded = fold(reference);
+    let passes: [&dyn Fn(&OValue) -> bool; 3] = [
+        &|row| text(row, "slug").eq_ignore_ascii_case(reference),
+        &|row| text(row, "name").eq_ignore_ascii_case(reference),
+        &|row| {
+            !folded.is_empty()
+                && (fold(&text(row, "slug")) == folded || fold(&text(row, "name")) == folded)
+        },
+    ];
+    for matches in passes {
+        let found: Vec<&OValue> = rows.iter().filter(|row| matches(row)).collect();
+        match found.as_slice() {
+            [] => continue,
+            [row] => {
+                let id = row
+                    .get("id")
+                    .and_then(OValue::as_str)
+                    .ok_or_else(|| CliError::operational(UNREADABLE))?;
+                return Ok(CatalogEntry {
+                    id: id.to_owned(),
+                    slug: text(row, "slug"),
+                    name: text(row, "name"),
+                });
+            }
+            many => {
+                let candidates: Vec<String> = many
+                    .iter()
+                    .map(|row| {
+                        format!(
+                            "{} ({}, {})",
+                            terminal_safe(&text(row, "slug")),
+                            terminal_safe(&text(row, "name")),
+                            terminal_safe(&text(row, "id"))
+                        )
+                    })
+                    .collect();
+                return Err(CliError::operational(format!(
+                    "Provider '{}' is ambiguous in the provider catalog: {}; pass the exact slug or --ai-provider-id <uuid>",
+                    super::shown(reference),
+                    candidates.join(", ")
+                )));
+            }
+        }
+    }
+    resolve(catalog, reference).map(|id| CatalogEntry {
+        id,
+        slug: String::new(),
+        name: String::new(),
+    })
+}
+
 /// TS's suggestion rule (`resolveProviderId`): either folded text contains the other.
 ///
 /// The two sides fold differently, as in TS: the typed reference is **lowercased first**
@@ -108,5 +192,44 @@ mod tests {
             "a slug's upper-case letters drop out"
         );
         assert!(suggests("x", "OPENAI-x"));
+    }
+
+    #[test]
+    fn find_matches_slug_then_name_then_folded_text() {
+        let catalog = parse(
+            r#"{"data":[{"id":"p-1","slug":"open-ai","name":"OpenAI"},{"id":"p-2","slug":"azure-openai","name":"Azure OpenAI"},{"id":"p-3","slug":"anthropic","name":"Anthropic"}]}"#,
+        )
+        .unwrap();
+        let id = |reference: &str| find(&catalog, reference).unwrap().id;
+        assert_eq!(id("OPEN-AI"), "p-1");
+        assert_eq!(id("openai"), "p-1", "the name matches before folding");
+        assert_eq!(id("Open AI"), "p-1", "the folded name");
+        assert_eq!(id("azure openai"), "p-2");
+        assert_eq!(
+            find(&catalog, "anthropic").unwrap(),
+            CatalogEntry {
+                id: "p-3".into(),
+                slug: "anthropic".into(),
+                name: "Anthropic".into()
+            }
+        );
+        assert!(
+            message(find(&catalog, "cohere").unwrap_err()).starts_with("Unknown provider 'cohere'")
+        );
+
+        let twins = parse(
+            r#"{"data":[{"id":"p-1","slug":"open-ai","name":"Open AI"},{"id":"p-9","slug":"open_ai","name":"Legacy"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            message(find(&twins, "openai").unwrap_err()),
+            "Provider 'openai' is ambiguous in the provider catalog: open-ai (Open AI, p-1), open_ai (Legacy, p-9); pass the exact slug or --ai-provider-id <uuid>"
+        );
+        assert_eq!(
+            find(&twins, "open_ai").unwrap().id,
+            "p-9",
+            "an exact slug wins"
+        );
+        assert!(find(&twins, "--").is_err(), "an empty fold matches nothing");
     }
 }

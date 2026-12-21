@@ -127,6 +127,18 @@ pub struct StrataLoadArgs {
     pub on_conflict: Option<String>,
 }
 
+/// `load` arguments for a tenant singleton (one settings object per file, no
+/// `--on-conflict`).
+#[derive(Args, Clone, Debug)]
+pub struct StrataSingletonLoadArgs {
+    /// YAML or JSON file holding one settings object, bare or under its wrapper key (`-` for stdin)
+    #[arg(long, value_name = "path")]
+    pub file: String,
+    /// Read the live settings and report the drift (`changed`, `request`) without writing
+    #[arg(long)]
+    pub dry_run: bool,
+}
+
 /// Shared `delete` confirmation flag.
 #[derive(Args, Clone, Debug)]
 pub struct DeleteRefArgs {

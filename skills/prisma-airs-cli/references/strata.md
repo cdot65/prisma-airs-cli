@@ -203,7 +203,29 @@ airs strata objects addresses load --folder Texas --file addresses.yaml --dry-ru
 airs strata security rules backup --folder Texas --position pre --file security-rules.yaml
 ```
 
-For multi-resource, dependency-ordered bundle deployments across 60 Strata resource types
-(Objects → Identity → Network → Security) with optional commit and job wait, use the
+The `shared-infrastructure-settings` and `mobile-agent locations` singletons take `backup` (one
+object, never a list) and `load --file [--dry-run]` with no `--on-conflict`: `load` sends one `PUT`
+only when the file differs from the live settings, and `--dry-run` prints the drift (`changed`,
+`request`).
+
+For multi-resource, dependency-ordered bundle deployments across 63 Strata resource types
+(Objects → Identity → Prisma Access → Network → Security) with optional commit and job wait, use the
 `airs workflows` command — run `airs workflows --help` and `airs workflows strata-deploy --help`
 to inspect its exact options and offline `--dry-run` validation flow before executing.
+
+The Prisma Access keys (`shared-infrastructure-settings`, `auth-settings`, `mobile-users-locations`)
+load after `auth-profiles` and need no `--folder` when the bundle holds only them:
+
+- A `mobile-users-locations` file that leaves no location selected exits `2`; that change needs
+  `airs strata mobile-agent locations load` and the user's confirmation.
+- A live run with `auth-settings` or `mobile-users-locations` exits `1` before any write when
+  Mobile Users is not enabled. Enabling cannot be undone: confirm with the user before running
+  `airs strata mobile-agent enablement enable`.
+- `--commit` adds `Mobile Users` and the folder the shared infrastructure settings report. When
+  no folder can be derived, the run exits `2`; pass `--commit-folder <name>`.
+
+```bash
+airs strata deployment shared-infra backup --file shared-infra.yaml
+airs strata mobile-agent locations load --file locations.yaml --dry-run --output json
+airs workflows strata-deploy --dir ./prisma-access --commit --dry-run --output json
+```

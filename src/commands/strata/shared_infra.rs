@@ -11,23 +11,35 @@
 //! `captive_portal_redirect_ip_address`, `loopback_ips`), `api_key` and unknown wire
 //! fields are never sent back, so the non-replayable `PUT` is correct whether the
 //! service treats it as a full replacement or a partial update.
+//!
+//! `backup` writes the six writable fields as one object (never `api_key` or a read-only
+//! field), and `load` applies a file's writable fields with the same read-modify-write
+//! (see [`super::singleton`]); `workflows strata-deploy` reuses [`read_load_file`] and
+//! [`load_settings`].
 
-use crate::cli::{SharedInfraCommand, SharedInfraGroup, SharedInfraUpdateArgs};
+use super::singleton::{SingletonLoad, changed_fields, render_load, write_singleton_backup};
+use crate::cli::{SharedInfraCommand, SharedInfraGroup, SharedInfraUpdateArgs, StrataBackupArgs};
 use crate::clients::SINGLE_REQUEST_BUDGET;
 use crate::commands::Invocation;
 use crate::commands::strata::helpers::{validate_list_edit_flags, validate_overrides};
 use crate::commands::strata::{StrataPlan, deployment::DeploymentPlan};
 use crate::error::{CliError, Operation};
 use crate::output::{self, Format};
-use crate::strata::input::{apply_json_list_edits, apply_overrides, parse_list, read_object_file};
+use crate::strata::bulk::BulkFormat;
+use crate::strata::input::{
+    apply_json_list_edits, apply_overrides, parse_list, read_object_file, read_singleton_file,
+};
 use crate::strata::render::{redact_secret_fields, render_json_item, scrub_strings};
 use crate::strata::{connect, map_error, read_options};
+use scm::prisma_access::deployment::SharedInfrastructureSettingsClient;
 use scm::prisma_access::deployment::models::shared_infrastructure_settings::SharedInfrastructureSettingsUpdateModel;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 
 /// The resource name printed in `--dry-run` plans.
-const RESOURCE: &str = "shared-infrastructure-settings";
+pub const RESOURCE: &str = "shared-infrastructure-settings";
+/// The key a `load` file may nest its one settings object under.
+pub const WRAPPER: &str = "shared_infrastructure_settings";
 const TITLE: &str = "Strata Deployment — Shared Infrastructure Settings";
 
 /// The six fields `PUT` accepts (`SharedInfrastructureSettingsUpdateModel`).
@@ -56,6 +68,18 @@ pub enum SharedInfraPlan {
         file_fields: Map<String, Value>,
         /// The `--file` keys that are not writable and are left out (sorted).
         ignored: Vec<String>,
+        format: Format,
+    },
+    Backup {
+        args: StrataBackupArgs,
+        format: BulkFormat,
+    },
+    Load {
+        /// The writable fields of the file, read and checked before the tenant.
+        file_fields: Map<String, Value>,
+        /// The file keys that are not writable and are left out (sorted).
+        ignored: Vec<String>,
+        dry_run: bool,
         format: Format,
     },
 }
@@ -87,10 +111,56 @@ pub fn plan(
                 format: explicit_output.unwrap_or(Format::Pretty),
             }
         }
+        Some(SharedInfraCommand::Backup(args)) => SharedInfraPlan::Backup {
+            args: args.clone(),
+            format: BulkFormat::resolve(args.format.as_deref(), args.file.as_deref())?,
+        },
+        Some(SharedInfraCommand::Load(args)) => {
+            let (file_fields, ignored) = read_load_file(&args.file)?;
+            SharedInfraPlan::Load {
+                file_fields,
+                ignored,
+                dry_run: args.dry_run,
+                format: explicit_output.unwrap_or(Format::Pretty),
+            }
+        }
     };
     Ok(StrataPlan::Deployment(Box::new(
         DeploymentPlan::SharedInfra(planned),
     )))
+}
+
+/// Read a `load` (or `workflows strata-deploy`) file: one object, bare or under
+/// [`WRAPPER`]. Keep its writable fields, name the others (sorted), and check the kept
+/// fields against the SDK update model and the block limit, all with exit `2`.
+pub fn read_load_file(path: &str) -> Result<(Map<String, Value>, Vec<String>), CliError> {
+    let (kept, ignored) = split_file_fields(read_singleton_file(path, WRAPPER)?);
+    for field in [CONNECTOR_BLOCKS, APPLICATION_BLOCKS] {
+        let count = kept
+            .get(field)
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len);
+        if count > MAX_BLOCKS {
+            return Err(CliError::usage(format!(
+                "{path}: at most {MAX_BLOCKS} {field} are allowed ({count} given)"
+            )));
+        }
+    }
+    serde_json::from_value::<SharedInfrastructureSettingsUpdateModel>(Value::Object(kept.clone()))
+        .map_err(|err| CliError::usage(format!("{path}: invalid {RESOURCE}: {err}")))?;
+    Ok((kept, ignored))
+}
+
+/// The stderr warning for the keys of `source` (`--file`, or a `strata-deploy` path) that
+/// are not writable.
+pub fn ignored_warning(source: &str, ignored: &[String]) -> Option<String> {
+    (!ignored.is_empty()).then(|| {
+        output::terminal_safe(&format!(
+            "Ignoring read-only fields from {source}: {}",
+            ignored.join(", ")
+        ))
+        .into_owned()
+    })
 }
 
 fn validate_update(args: &SharedInfraUpdateArgs) -> Result<(), CliError> {
@@ -334,15 +404,6 @@ fn check_block_counts(body: &Map<String, Value>) -> Result<(), CliError> {
     Ok(())
 }
 
-/// The writable fields whose value the update changes, sorted.
-fn changed_fields(before: &Map<String, Value>, after: &Map<String, Value>) -> Vec<String> {
-    let keys: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
-    keys.into_iter()
-        .filter(|key| before.get(*key) != after.get(*key))
-        .cloned()
-        .collect()
-}
-
 /// Serialize, redact and scrub a settings answer for printing.
 fn printable<T: serde::Serialize>(item: &T, invocation: &Invocation) -> Result<Value, CliError> {
     let mut value = serde_json::to_value(item).map_err(|_| {
@@ -353,29 +414,105 @@ fn printable<T: serde::Serialize>(item: &T, invocation: &Invocation) -> Result<V
     Ok(value)
 }
 
-/// Execute a validated shared infrastructure settings plan.
-pub async fn run(invocation: &mut Invocation, plan: SharedInfraPlan) -> Result<(), CliError> {
-    if let SharedInfraPlan::Update { ignored, .. } = &plan
-        && !ignored.is_empty()
-    {
-        invocation.output.warning(&format!(
-            "Ignoring read-only fields from --file: {}",
-            ignored.join(", ")
-        ));
-    }
-    let conn = connect(invocation, None).await?;
-    let default_output = conn.config.default_output().map(str::to_owned);
-    let client = conn.clients.prisma_access.shared_infrastructure_settings();
+/// One `GET`: the settings as read (for the writable subset) and their printable form.
+/// Rendering the printable form registers the `api_key` in the `SecretSet`.
+async fn read_settings(
+    client: &SharedInfrastructureSettingsClient,
+    invocation: &Invocation,
+) -> Result<(Value, Value), CliError> {
     let ropts = read_options()?;
     let current = client
         .get(Some(&ropts))
         .await
         .map_err(|e| map_error(invocation, &e, Operation::Read, SINGLE_REQUEST_BUDGET))?;
     let shown = printable(&current, invocation)?;
+    let raw = serde_json::to_value(&current).map_err(|_| {
+        CliError::operational("AISEC_SDK_ERROR:Could not serialize shared infrastructure settings")
+    })?;
+    Ok((raw, shown))
+}
+
+/// The `folder` the live settings report (read-only), when it is a usable name. The
+/// `strata-deploy` commit derives a folder from it and never guesses one.
+pub async fn reported_folder(
+    client: &SharedInfrastructureSettingsClient,
+    invocation: &Invocation,
+) -> Result<Option<String>, CliError> {
+    let (_, shown) = read_settings(client, invocation).await?;
+    Ok(shown
+        .get("folder")
+        .and_then(Value::as_str)
+        .filter(|folder| !folder.trim().is_empty() && !folder.chars().any(char::is_control))
+        .map(str::to_owned))
+}
+
+/// Read the live settings, apply `fields` over their writable subset and, unless
+/// `dry_run` or nothing differs, send one non-replayable `PUT` (never retried). The body
+/// carries the six writable fields, so only the differing ones change whether the service
+/// treats the `PUT` as a full replacement or a partial update.
+pub async fn load_settings(
+    client: &SharedInfrastructureSettingsClient,
+    invocation: &Invocation,
+    fields: Map<String, Value>,
+    dry_run: bool,
+) -> Result<SingletonLoad, CliError> {
+    let (raw, _) = read_settings(client, invocation).await?;
+    let before = writable_subset(&raw);
+    let mut body = before.clone();
+    body.extend(fields);
+    check_block_counts(&body)?;
+    let changed = changed_fields(&before, &body);
+    if dry_run || changed.is_empty() {
+        return Ok(SingletonLoad {
+            changed,
+            request: body,
+            answer: None,
+        });
+    }
+    let model: SharedInfrastructureSettingsUpdateModel =
+        serde_json::from_value(Value::Object(body.clone()))
+            .map_err(|err| CliError::usage(format!("Invalid {RESOURCE} load payload: {err}")))?;
+    let wopts = read_options()?;
+    let updated = client
+        .update(&model, Some(&wopts))
+        .await
+        .map_err(|e| map_error(invocation, &e, Operation::Write, SINGLE_REQUEST_BUDGET))?;
+    Ok(SingletonLoad {
+        changed,
+        request: body,
+        answer: Some(printable(&updated, invocation)?),
+    })
+}
+
+/// Execute a validated shared infrastructure settings plan.
+pub async fn run(invocation: &mut Invocation, plan: SharedInfraPlan) -> Result<(), CliError> {
+    if let SharedInfraPlan::Update { ignored, .. } | SharedInfraPlan::Load { ignored, .. } = &plan
+        && let Some(warning) = ignored_warning("--file", ignored)
+    {
+        invocation.output.warning(&warning);
+    }
+    let conn = connect(invocation, None).await?;
+    let default_output = conn.config.default_output().map(str::to_owned);
+    let client = conn.clients.prisma_access.shared_infrastructure_settings();
     match plan {
         SharedInfraPlan::Get { explicit_output } => {
             let format = output::resolve_tenant_default(explicit_output, default_output.as_deref());
+            let (_, shown) = read_settings(&client, invocation).await?;
             render_json_item(&mut invocation.output, format, TITLE, "singleton", &shown)
+        }
+        SharedInfraPlan::Backup { args, format } => {
+            let (raw, _) = read_settings(&client, invocation).await?;
+            let document = Value::Object(writable_subset(&raw));
+            write_singleton_backup(invocation, document, RESOURCE, &args, format)
+        }
+        SharedInfraPlan::Load {
+            file_fields,
+            dry_run,
+            format,
+            ..
+        } => {
+            let outcome = load_settings(&client, invocation, file_fields, dry_run).await?;
+            render_load(invocation, format, TITLE, RESOURCE, dry_run, outcome)
         }
         SharedInfraPlan::Update {
             args,
@@ -383,11 +520,7 @@ pub async fn run(invocation: &mut Invocation, plan: SharedInfraPlan) -> Result<(
             format,
             ..
         } => {
-            let raw = serde_json::to_value(&current).map_err(|_| {
-                CliError::operational(
-                    "AISEC_SDK_ERROR:Could not serialize shared infrastructure settings",
-                )
-            })?;
+            let (raw, _) = read_settings(&client, invocation).await?;
             let before = writable_subset(&raw);
             let mut body = before.clone();
             body.extend(file_fields);

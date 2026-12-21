@@ -149,7 +149,7 @@ Manage all 7 Prisma Access Deployment services:
 - **`bgp-routing`** (`bgp`): singleton (`get`, `update`, `reset`)
 - **`internal-dns-servers`** (`internal-dns-server`): unscoped CRUD + YAML/JSON `backup`/`load`
 - **`locations`** (`network-locations`): read-only (`list` with `--continent`/`--region`/`--aggregate-region`, case-insensitive `get <value>`)
-- **`shared-infrastructure-settings`** (`shared-infrastructure`, `shared-infra`): tenant singleton (`get`, `update`). `update` is a read-modify-write over the six writable fields only (`infrastructure_subnet`, `infrastructure_subnet_ipv6`, `infra_bgp_as`, `egress_ip_notification_url`, `connector-connector-blocks`, `connector-application-blocks`); read-only fields and the `api_key` are never sent back. The `api_key` is redacted as `[REDACTED]` in every format. `--clear-infrastructure-subnet-ipv6` and `--clear-egress-ip-notification-url` send `null`; `--clear-connector-blocks` and `--clear-application-blocks` send `[]`; each block list holds at most 100 CIDRs. `--dry-run` prints `{dryRun, resource, changed, request}` without writing. The `PUT` is not retried.
+- **`shared-infrastructure-settings`** (`shared-infrastructure`, `shared-infra`): tenant singleton (`get`, `update`, `backup`, `load`). `update` is a read-modify-write over the six writable fields only (`infrastructure_subnet`, `infrastructure_subnet_ipv6`, `infra_bgp_as`, `egress_ip_notification_url`, `connector-connector-blocks`, `connector-application-blocks`); read-only fields and the `api_key` are never sent back. The `api_key` is redacted as `[REDACTED]` in every format. `--clear-infrastructure-subnet-ipv6` and `--clear-egress-ip-notification-url` send `null`; `--clear-connector-blocks` and `--clear-application-blocks` send `[]`; each block list holds at most 100 CIDRs. `--dry-run` prints `{dryRun, resource, changed, request}` without writing. The `PUT` is not retried. `backup` writes the six writable fields as one YAML (default) or JSON object (`--file`, refusing an existing file without `--force`); it never writes `api_key` or a read-only field, and keeps `egress_ip_notification_url` as read because a restore needs it. `load --file` applies a backup's writable fields with the same read-modify-write: one `PUT` when they differ from the live settings, none when they match. Read-only keys in the file are named on stderr and dropped. `load --dry-run` reads the live settings and prints the drift as `{dryRun, resource, changed, request}`.
 
 ```sh
 airs strata deployment locations list --continent "North America" --output table
@@ -160,6 +160,8 @@ airs strata deployment bgp-routing update --routing-preference hot-potato-routin
 airs strata deployment internal-dns-servers create --name corp-dns --primary 10.0.0.53 --secondary 10.0.0.54 --domain-name corp.local
 airs strata deployment shared-infrastructure-settings get --output json
 airs strata deployment shared-infra update --add-connector-block 10.202.0.0/24 --infra-bgp-as 65535 --dry-run --output json
+airs strata deployment shared-infra backup --file shared-infra.yaml
+airs strata deployment shared-infra load --file shared-infra.yaml --dry-run --output json
 ```
 
 ### Mobile Agent / GlobalProtect (`airs strata mobile-agent`, aliases `mobile`, `gp`)
@@ -171,7 +173,7 @@ Manage all 13 Prisma Access Mobile Agent services (folder-scoped resources autom
 - **`agent-versions`** (`agent-version`): read-only (`list`, case-insensitive `get <version>`)
 - **`auth-settings`** (`authentication-settings`): name-addressed CRUD + `move` (`--destination top|bottom|before|after` and `--destination-rule <name>`) + `backup`/`load`. From 9.8.0 (`scm-sdk` 0.10.0) the service has no `id` routes: `get`, `update`, `delete` and `move` take the name, a UUID is looked up as a name, and `update` cannot rename.
 - **`enablement`** (`mobile-users-enable`): `get` (alias `status`) shows whether GlobalProtect Mobile Users is enabled; `enable` turns it on. There is no disable, so `enable` reads the status first, sends nothing when already enabled, prompts unless `--force` (exit 2 without `--force` when not on a terminal), and supports `--dry-run`. SASE host.
-- **`locations`** (`mobile-users-locations`, `location`): `get` (alias `list`) shows the selected Mobile Users locations by region; `update` replaces regions (`--region`), adds or replaces them (`--add-region`), removes them (`--remove-region`), or edits single locations (`--add-location <region>:<location>`, `--remove-location <region>:<location>`), with `--dry-run`. SASE host.
+- **`locations`** (`mobile-users-locations`, `location`): `get` (alias `list`) shows the selected Mobile Users locations by region; `update` replaces regions (`--region`), adds or replaces them (`--add-region`), removes them (`--remove-region`), or edits single locations (`--add-location <region>:<location>`, `--remove-location <region>:<location>`), with `--dry-run`. `--clear-regions` deselects every region; any update that leaves no location selected asks for confirmation unless `--force` (without a terminal it exits 2). An update that changes nothing sends no `PUT`. `backup` writes the one `{"region": [...]}` object; `load --file` replaces the regions with the file's `region` list in one `PUT` when they differ (none when they match), and `load --dry-run` prints `{dryRun, resource, changed, request}`. A `load` file that leaves no location selected gets the same gate as `--clear-regions` (`load --force`, or a confirmation). When the service answers several locations entries, `backup` and `load` exit `1`. SASE host.
 - **Forwarding profiles & objects**: `forwarding-profiles`, `forwarding-destinations`, `forwarding-proxies`, `forwarding-source-apps`, `forwarding-user-locations` (ID+name CRUD + RMW list edits + `backup`/`load`)
 - **`global-settings`**: singleton (`get`, `update`)
 - **`infrastructure-settings`**: name-addressed CRUD (`list --name <name>`, `backup --name <name>`)
@@ -183,6 +185,9 @@ airs strata mobile-agent auth-settings create --name corp-sso --authentication-p
 airs strata mobile-agent auth-settings move corp-sso --destination before --destination-rule fallback-auth
 airs strata mobile-agent global-settings update --agent-version 6.3.0
 airs strata mobile-agent locations update --add-location americas:us-central-1 --dry-run --output json
+airs strata mobile-agent locations update --clear-regions --dry-run --output json
+airs strata mobile-agent locations backup --file locations.yaml
+airs strata mobile-agent locations load --file locations.yaml --dry-run --output json
 airs strata mobile-agent enablement enable --dry-run --output json
 airs strata mobile-agent tunnel-profiles create --name corp-tunnel --os Windows,Mac --access-route 10.0.0.0/8 --include-domain name=*.corp.local
 ```
@@ -208,15 +213,47 @@ airs strata network nat-rules create --folder Texas --position pre --name outbou
 
 ### Multi-step deployment workflow (`airs workflows strata-deploy`)
 
-Load a directory (`--dir`) and/or explicit resource files (`--file <resource>=<path>`) across 60
-Strata Cloud Manager resource types in deterministic 8-tier dependency order (Objects → Identity →
-Network → Security), with optional candidate push (`--commit`) and job wait (`--wait`).
+Load a directory (`--dir`) and/or explicit resource files (`--file <resource>=<path>`) across 63
+Strata Cloud Manager resource types in deterministic dependency order (Objects → Identity → Prisma
+Access → Network → Security), with optional candidate push (`--commit`) and job wait (`--wait`).
 `--dry-run` validates every YAML/JSON payload locally against the exact `scm-sdk` schema with zero
 HTTP requests, and partial failures emit structured receipts with actionable `resumeCommands`:
 
 ```sh
 airs workflows strata-deploy --dir ./strata-bundle --folder Texas --commit --wait --dry-run --output json
 scm workflows strata-deploy --dir ./strata-bundle --folder Texas --on-conflict update --commit --description "Deploy branch bundle" --wait
+```
+
+The Prisma Access tier loads right after `auth-profiles`, in this order:
+
+| File key (aliases) | File shape | Load |
+| --- | --- | --- |
+| `shared-infrastructure-settings` (`shared-infrastructure`, `shared-infra`) | One object, bare or under `shared_infrastructure_settings` | Read-modify-write of the six writable fields, as `load`. No `PUT` when nothing differs. |
+| `auth-settings` (`authentication-settings`) | A list under `auth_settings` | Name-addressed in `folder="Mobile Users"`. `--on-conflict` applies. |
+| `mobile-users-locations` (`locations`) | One `{"region": [...]}` object, bare or under `mobile_users_locations` | Replaces the regions, as `load`. No `PUT` when they match. |
+
+These keys ignore `--folder`/`--snippet`/`--device`, so a bundle holding only them needs no
+container. A bundle that mixes them with folder-scoped keys keeps the container rules for those
+keys. `--on-conflict` applies to `auth-settings` only. A `mobile-users-locations` file that
+leaves no location selected exits `2`, because a bundle cannot ask for confirmation: use
+`airs strata mobile-agent locations load` for that.
+
+Before any write, a live run that deploys `auth-settings` or `mobile-users-locations` reads the
+Mobile Users enablement status. If Mobile Users is not enabled, it exits `1` without writing
+anything and names `airs strata mobile-agent enablement enable`. It never enables Mobile Users
+itself, because enabling cannot be undone. An offline `--dry-run` notes this check in the receipt
+(`mobile_users_enablement`) and makes no request.
+
+With `--commit`, the tier adds folders to the commit: `Mobile Users` for `auth-settings` and
+`mobile-users-locations`, and the folder the live shared infrastructure settings report (a
+read-only field). These join the `--folder` folder without duplicates. An explicit
+`--commit-folder` still replaces the derived list. If no folder can be derived, the run exits `2`
+before any write and asks for `--commit-folder`. A failed run's `resumeCommands` start at the
+failed key and pass the derived folders as `--commit-folder`:
+
+```sh
+airs workflows strata-deploy --dir ./prisma-access --commit --wait --output json
+airs workflows strata-deploy --file shared-infra=shared-infra.yaml --file locations=locations.yaml --dry-run --output json
 ```
 
 ### Prisma Access ZTNA Connector (`airs strata ztna`)

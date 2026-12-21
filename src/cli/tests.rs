@@ -560,6 +560,15 @@ fn output_help_names_exactly_the_formats_each_command_accepts() {
                 }
                 ["workflows", "workspace-bootstrap"] => &["--name", "n"][..],
                 ["workflows", "strata-deploy"] => &["--dir", "d"][..],
+                ["workflows", "gateway-provider-onboard"] => &[
+                    "--existing-integration",
+                    "i",
+                    "--workspace",
+                    "w",
+                    "--model",
+                    "m",
+                    "--force",
+                ][..],
                 ["gateway", "report"] => &["--workspace", "w"][..],
                 ["gateway", "inference", "decisions"] => &["--file", "d.json"][..],
                 ["gateway", "inference", _] => &["hello"][..],

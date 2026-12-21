@@ -446,24 +446,34 @@ pub async fn run(invocation: &mut Invocation, plan: AuthSettingsPlan) -> Result<
                 .list_all(&ListOptions::new(), Some(&opts))
                 .await
                 .map_err(|e| map_error(invocation, &e, Operation::Read, WALK_BUDGET))?;
-            write_backup_items(invocation, &items, PLURAL, "auth_settings", &args, format)
+            write_backup_items(invocation, &items, PLURAL, WRAPPER, &args, format)
         }
         AuthSettingsPlan::Load {
             args,
             on_conflict,
             format,
-        } => run_load(&client, invocation, &args, on_conflict, format).await,
+        } => {
+            let report =
+                execute_load(&client, invocation, &args.file, args.dry_run, on_conflict).await?;
+            report.render(&mut invocation.output, format)
+        }
     }
 }
 
-async fn run_load(
+/// The `load` wrapper key (`{"auth_settings": [...]}`), shared with `workflows strata-deploy`.
+pub const WRAPPER: &str = "auth_settings";
+
+/// Load authentication settings from `file`, matched by name within `folder="Mobile
+/// Users"` (`--on-conflict` decides what an existing name does). Also the
+/// `workflows strata-deploy` `auth-settings` step.
+pub async fn execute_load(
     client: &AuthSettingsClient,
-    invocation: &mut Invocation,
-    args: &StrataLoadArgs,
+    invocation: &Invocation,
+    file: &str,
+    dry_run: bool,
     on_conflict: OnConflict,
-    format: Format,
-) -> Result<(), CliError> {
-    let desired = parse_load_items(&args.file, "auth_settings")?;
+) -> Result<LoadReport, CliError> {
+    let desired = parse_load_items(file, WRAPPER)?;
     let opts = walk_options()?;
     let existing = client
         .list_all(&ListOptions::new(), Some(&opts))
@@ -477,7 +487,7 @@ async fn run_load(
         }
     }
     check_conflicts(SINGULAR, &desired, &existing_map, on_conflict)?;
-    let mut report = LoadReport::new(PLURAL, args.dry_run);
+    let mut report = LoadReport::new(PLURAL, dry_run);
     for mut item in desired {
         let name = require_name(SINGULAR, &item)?;
         strip_id(&mut item);
@@ -488,7 +498,7 @@ async fn run_load(
                         "Invalid {SINGULAR} load create payload for '{name}': {err}"
                     ))
                 })?;
-            if args.dry_run {
+            if dry_run {
                 report.record(name, LoadAction::WouldCreate, None);
             } else {
                 let wopts = read_options()?;
@@ -503,7 +513,7 @@ async fn run_load(
             OnConflict::Error => unreachable!("check_conflicts refuses existing names"),
             OnConflict::Skip => report.record(
                 name,
-                if args.dry_run {
+                if dry_run {
                     LoadAction::WouldSkip
                 } else {
                     LoadAction::Skipped
@@ -521,7 +531,7 @@ async fn run_load(
                             "Invalid {SINGULAR} load update payload for '{name}': {err}"
                         ))
                     })?;
-                if args.dry_run {
+                if dry_run {
                     report.record(name, LoadAction::WouldUpdate, None);
                 } else {
                     let wopts = read_options()?;
@@ -533,7 +543,7 @@ async fn run_load(
             }
         }
     }
-    report.render(&mut invocation.output, format)
+    Ok(report)
 }
 
 #[cfg(test)]

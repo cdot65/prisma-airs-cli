@@ -4,6 +4,7 @@
 - **Tracking:** Issues `#15` (PR `#16`, pure `scm` alias), `#17` (this ADR), `#18` (`src/cli.rs` modular split), `#19`–`#22` (Waves 1–4)
 - **SDK target:** `cdot.io/scm-sdk-rs` (`scm_sdk::prisma_access` + `scm_sdk::strata`, 93 services + Commit/Jobs, 1:1 `pan-scm-sdk 0.15.1` parity, plus `#35` stretch goals)
 - **Amended (9.8.0, `scm-sdk` 0.10.0, Forgejo `cdot.io/prisma-airs-cli#5`):** 96 services. Adds `deployment shared-infrastructure-settings`, `mobile-agent locations` and `mobile-agent enablement`, and makes `mobile-agent auth-settings` name-addressed (no `/{id}` routes).
+- **Amended (9.8.0, Forgejo `cdot.io/prisma-airs-cli#11`):** `backup`/`load` for the `shared-infrastructure-settings` and `mobile-agent locations` singletons (§4.5), and a Prisma Access tier in `workflows strata-deploy` (§4.6).
 
 ---
 
@@ -102,7 +103,7 @@ Every standard config resource exposes unified `airs` verbs:
 | `load` | Declarative bulk import from YAML or JSON (`--file <path>`, `--dry-run`, `--on-conflict <error\|skip\|update>` defaulting to `error`). |
 
 Exceptions strictly mirror the SCM wire contract:
-- **Singletons** (`deployment bgp-routing`, `deployment shared-infrastructure-settings`, `mobile-agent global-settings`, `mobile-agent locations`): `get`, `update` (and `reset` on `bgp-routing` where supported). From 9.8.0, `shared-infrastructure-settings update` and `mobile-agent locations update` also take `--dry-run`, which reads the current value and prints `{"dryRun": true, "resource", "changed", "request"}` without writing.
+- **Singletons** (`deployment bgp-routing`, `deployment shared-infrastructure-settings`, `mobile-agent global-settings`, `mobile-agent locations`): `get`, `update` (and `reset` on `bgp-routing` where supported). From 9.8.0, `shared-infrastructure-settings update` and `mobile-agent locations update` also take `--dry-run`, which reads the current value and prints `{"dryRun": true, "resource", "changed", "request"}` without writing, and these two singletons also have `backup` and `load` (§4.5).
 - **One-way actions** (`mobile-agent enablement`): `get` (alias `status`) and `enable`. The SDK has no disable route, so `enable` reads the status first and sends no `POST` when Mobile Users is already enabled (`{"enabled": true, "changed": false}`). Otherwise it asks for confirmation unless `--force`, and when stdin or stdout is not a terminal and `--force` is absent it exits `2` before reading the tenant. `--dry-run` prints `{"dryRun": true, "enabled", "wouldEnable"}`. An empty answer to the `POST` is followed by one status read.
 - **Read-only resources** (`deployment locations`, `mobile-agent agent-versions`): `list`, `get`.
 - **Device inventory** (`setup devices`): `list`, `get`, `update` (no `create`/`delete`).
@@ -149,6 +150,44 @@ In all four modes, secret values are **always redacted** in `--debug` JSONL logs
 - Accepts **both YAML and JSON** (auto-detected; compatible with `pan-scm-cli` YAML structures such as `addresses: [...]` as well as flat arrays).
 - Supports `--dry-run` (validates and prints planned creates/updates/skips without mutating SCM).
 - `--on-conflict <error|skip|update>` **defaults to `error`** (fail-closed, matching `airs runtime profiles restore`), with explicit `skip` and `update` opt-in.
+- **Singletons** (`deployment shared-infrastructure-settings`, `mobile-agent locations`; from 9.8.0, Forgejo `#11`):
+  - `backup [--file <path>] [--format yaml|json] [--force]` writes **one object**, with no wrapper and no list, so the same file works for `update --file`, `load --file` and `workflows strata-deploy`. A `--file` that exists is refused without `--force`. The file has the same permissions as other Strata backups.
+  - The shared infrastructure backup holds only the six writable fields. It never holds `api_key` or a read-only field. `egress_ip_notification_url` is written as read, because a restore needs it. A backup printed to stdout is scrubbed against the invocation's `SecretSet`.
+  - The locations backup is `{"region": [...]}`.
+  - `load --file <path> [--dry-run]` takes one object, either bare or under its wrapper key (`shared_infrastructure_settings`, `mobile_users_locations`). It has no `--on-conflict`.
+  - `load` reads and checks the file before the tenant: it must be one object, it is checked against the SDK update model, and each block list holds at most 100 CIDRs. A failed check exits `2`.
+  - Shared infrastructure: file keys outside the six writable fields are named in one stderr warning and dropped, as `update --file` does. The `PUT` carries all six writable fields (the live values with the file's applied), so only the fields that differ change, whether the service treats `PUT` as a full replacement or a partial update.
+  - Locations: the file must hold a `region` list, and other keys are named on stderr and dropped.
+  - `load` reads the live settings and sends **at most one** non-replayable `PUT`, never retried. When nothing differs, it sends no `PUT`.
+  - `load` prints `{"dryRun": false, "resource", "changed", "updated"}`, plus the `settings` the service answered when a `PUT` was sent. `--dry-run` reads but never writes and prints the drift as `{"dryRun": true, "resource", "changed", "request"}`. `api_key` is always `[REDACTED]`.
+  - When the locations service answers several entries, one object is ambiguous: `backup` and `load` (including `--dry-run`) exit `1` before any write.
+  - A locations file that leaves no location selected (`region: []`, or only regions without locations) gets the `update --clear-regions` gate (Forgejo `#10`). Without a terminal and without `--force`, `load` exits `2` before the tenant is read. On a terminal, it asks for confirmation before the `PUT`, and declining sends nothing (exit `0`). `--dry-run` is never gated. A missing or `null` live `region` reads as no regions.
+  - `mobile-agent enablement` has no `backup`/`load`: it is a one-way action.
+
+### 4.6 Prisma Access tier in `workflows strata-deploy` (9.8.0, Forgejo `#11`)
+- **Keys and order.** The tier loads right after Tier 3's `auth-profiles`, in this order:
+  1. `shared-infrastructure-settings` (`shared-infrastructure`, `shared-infra`)
+  2. `auth-settings` (`authentication-settings`, `auth-setting`, `authentication-setting`)
+  3. `mobile-users-locations` (`locations`, `location`)
+
+  `strata-deploy` now covers 63 resource types.
+- **File shapes.** Each singleton file holds one object, bare or under its wrapper key, as in `load` (§4.5). `auth-settings` takes a list under `auth_settings`. An `auth-settings` item whose `folder` is not `Mobile Users` exits `2`.
+- **Offline validation.** `--dry-run` checks each file with the same rules as `load` and against the `scm-sdk` models, and makes zero requests.
+- **No location left.** A bundle has no `--force` and no prompt, so a `mobile-users-locations` file that leaves no location selected exits `2` in `--dry-run` and live runs, before any write. The error names `locations load --file <path>`, which asks for confirmation.
+- **Loading.**
+  - The singletons use the `load` read-modify-write, with no `PUT` when nothing differs. Their receipt detail names the changed fields, or says `unchanged`.
+  - `--on-conflict` applies to `auth-settings` only, which reuses the name-matched `auth-settings load`.
+- **Containers.** The tier ignores `--folder`/`--snippet`/`--device`, so a bundle that holds only these keys needs no container and does not read `strataDefaultFolder`. A bundle that mixes them with folder-scoped keys keeps the §5.1 rules for those keys.
+- **Mobile Users precondition.** When the bundle holds `auth-settings` or `mobile-users-locations`, a live run reads `mobile-agent enablement get` after validation and **before any write** in the run.
+  - If Mobile Users is not enabled, the run exits `1` with nothing written and names `airs strata mobile-agent enablement enable`. It never enables Mobile Users itself.
+  - An offline `--dry-run` sends nothing and adds a planned `mobile_users_enablement` step to the receipt.
+- **Commit folders.** An explicit `--commit-folder` still wins. Otherwise `--commit` pushes:
+  - the container folder, which is still required when the bundle has folder-scoped keys;
+  - `Mobile Users` for `auth-settings` and `mobile-users-locations`;
+  - the `folder` that a live read of the shared infrastructure settings reports (a read-only field), read before any write.
+
+  The list keeps that order and drops duplicates. If no folder can be derived, the run exits `2` before any write and asks for `--commit-folder`. Folder names are never guessed.
+- **Resume.** A failed run's `resumeCommands` start at the failed key. When the bundle has Prisma Access keys, they pass the derived commit folders as `--commit-folder`. Every word is POSIX-quoted when it needs to be (for example `'Mobile Users'`).
 
 ---
 
@@ -258,7 +297,7 @@ Add a 10th check to `airs doctor` / `scm doctor`:
 | `bgp-routing` | `bgp` | Singleton (`get`, `update`, `reset`) |
 | `internal-dns-servers` | `internal-dns-server` | Unscoped CRUD |
 | `locations` | `network-locations`, `location`, `network-location` | Read-only (`list`, `get`) |
-| `shared-infrastructure-settings` | `shared-infrastructure`, `shared-infra`, `shared-infrastructure-setting` | Singleton (`get`, `update [--dry-run]`). Unscoped, so `--folder`/`--snippet`/`--device` exit `2`. `update` is a read-modify-write over the six writable fields only (`infrastructure_subnet`, `infrastructure_subnet_ipv6`, `infra_bgp_as`, `egress_ip_notification_url`, `connector-connector-blocks`, `connector-application-blocks`). Read-only fields, `api_key` and unknown wire fields are never sent back, and `--file` keys outside the six are named in one stderr warning and dropped. `--set`/`--clear` paths outside the six exit `2`. Clearing the IPv6 subnet or egress URL sends `null`; clearing a block list sends `[]`. More than 100 blocks, a blank or control-character value, or conflicting replace/add/remove/clear flags exit `2`. The response's `api_key` is registered as a secret and printed as `[REDACTED]` in every format. The `PUT` is non-replayable. |
+| `shared-infrastructure-settings` | `shared-infrastructure`, `shared-infra`, `shared-infrastructure-setting` | Singleton (`get`, `update [--dry-run]`, `backup`, `load [--dry-run]`, §4.5). Unscoped, so `--folder`/`--snippet`/`--device` exit `2`. `update` is a read-modify-write over the six writable fields only (`infrastructure_subnet`, `infrastructure_subnet_ipv6`, `infra_bgp_as`, `egress_ip_notification_url`, `connector-connector-blocks`, `connector-application-blocks`). Read-only fields, `api_key` and unknown wire fields are never sent back, and `--file` keys outside the six are named in one stderr warning and dropped. `--set`/`--clear` paths outside the six exit `2`. Clearing the IPv6 subnet or egress URL sends `null`; clearing a block list sends `[]`. More than 100 blocks, a blank or control-character value, or conflicting replace/add/remove/clear flags exit `2`. The response's `api_key` is registered as a secret and printed as `[REDACTED]` in every format. The `PUT` is non-replayable. |
 
 ### `strata mobile-agent` (13 — Wave 3, +2 in 9.8.0)
 | Canonical Command | Aliases | Special Semantics |
@@ -274,7 +313,7 @@ Add a 10th check to `airs doctor` / `scm doctor`:
 | `forwarding-user-locations` | `forwarding-profile-user-locations`, `forwarding-user-location` | `folder` |
 | `global-settings` | `global-setting` | Singleton (`get`, `update`) |
 | `infrastructure-settings` | `infrastructure-setting` | `folder`, name-addressed |
-| `locations` | `mobile-users-locations`, `location` | SASE host `/sse/config/v1/mobile-agent/locations?folder=Mobile Users`. Singleton (`get`/`list`, `update [--dry-run]`); `--folder` exits `2`. `get` prints the one `{"region": [{"name", "locations"}]}` object, or an array when the service answers several entries; `table`/`pretty` show one row per region. `update` replaces regions (`--region`), adds or replaces them by name (`--add-region`), removes them (`--remove-region`), and adds or removes single locations (`--add-location`/`--remove-location <region>:<location>`). A region a removal empties is dropped. `--region` cannot be combined with location edits, and `--set`/`--clear` may only target `region`. Incremental edits on a multi-entry read exit `1` (replace with `--region` or `--file`). An empty `200` prints the body that was sent. |
+| `locations` | `mobile-users-locations`, `location` | SASE host `/sse/config/v1/mobile-agent/locations?folder=Mobile Users`. Singleton (`get`/`list`, `update [--dry-run]`, `backup`, `load [--dry-run]`, §4.5); `--folder` exits `2`. `get` prints the one `{"region": [{"name", "locations"}]}` object, or an array when the service answers several entries; `table`/`pretty` show one row per region. `update` replaces regions (`--region`), adds or replaces them by name (`--add-region`), removes them (`--remove-region`), and adds or removes single locations (`--add-location`/`--remove-location <region>:<location>`). A region a removal empties is dropped. `--region` cannot be combined with location edits, and `--set`/`--clear` may only target `region`. Incremental edits on a multi-entry read exit `1` (replace with `--region` or `--file`). `--clear-regions` sends `{"region": []}` and cannot be combined with any other edit, `--file`, `--set` or `--clear`; `--clear region` and `region=null` also send `[]`. An update that leaves no location selected prompts unless `--force` (no terminal and no `--force`: exit `2`, nothing sent; `--clear-regions` exits before the tenant is read). An update that changes nothing sends no `PUT`. An empty `200` prints the body that was sent. |
 | `tunnel-profiles` | `tunnel-profile` | `folder`, name-addressed |
 
 ### `strata network` (30 — Wave 4)
@@ -299,4 +338,5 @@ Add a 10th check to `airs doctor` / `scm doctor`:
 | **Wave 2** | `security` (12), `identity` (6), `incidents` (1), `insights` (1) | `#20` |
 | **Wave 3** | `deployment` (6), `mobile-agent` (11) | `#21` |
 | **Wave 4** | `network` (30) + multi-step `workflows` (e.g., `strata-deploy`: load + commit + wait) | `#22` |
-| **9.8.0** | `scm-sdk` 0.10.0: `deployment shared-infrastructure-settings`, `mobile-agent locations`, `mobile-agent enablement`, name-addressed `auth-settings`. Not added to `backup`/`load` or `workflows strata-deploy`, which stay folder-scoped config resources: these are tenant singletons or a one-way action. | Forgejo `cdot.io/prisma-airs-cli#5` |
+| **9.8.0** | `scm-sdk` 0.10.0: `deployment shared-infrastructure-settings`, `mobile-agent locations`, `mobile-agent enablement`, name-addressed `auth-settings`. | Forgejo `cdot.io/prisma-airs-cli#5` |
+| **9.8.0** | `backup`/`load` for the `shared-infrastructure-settings` and `mobile-agent locations` singletons (§4.5), and the Prisma Access tier of `workflows strata-deploy` (§4.6). `enablement` stays out: it is a one-way action. | Forgejo `cdot.io/prisma-airs-cli#11` |

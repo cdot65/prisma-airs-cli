@@ -1114,7 +1114,10 @@ pub struct TunnelProfileUpdateArgs {
 const MOBILE_USERS_LOCATIONS_EXAMPLES: &str = "Examples:
   $ airs strata mobile-agent locations get --output table
   $ airs strata mobile-agent locations update --add-location americas:us-east-1 --remove-location europe:eu-west-2
-  $ airs strata mobile-agent locations update --region 'name=americas,locations=[\"us-east-1\",\"us-west-2\"]' --dry-run --output json";
+  $ airs strata mobile-agent locations update --region 'name=americas,locations=[\"us-east-1\",\"us-west-2\"]' --dry-run --output json
+  $ airs strata mobile-agent locations update --clear-regions --dry-run --output json
+  $ airs strata mobile-agent locations backup --file locations.yaml
+  $ airs strata mobile-agent locations load --file locations.yaml --dry-run --output json";
 
 #[derive(Args, Clone)]
 #[command(after_help = MOBILE_USERS_LOCATIONS_EXAMPLES)]
@@ -1130,6 +1133,19 @@ pub enum MobileUsersLocationsCommand {
     Get,
     /// Update the selected Mobile Users locations (read-modify-write, non-replayable `PUT`)
     Update(Box<MobileUsersLocationsUpdateArgs>),
+    /// Export the selected locations as one YAML or JSON `{"region": [...]}` object
+    Backup(StrataBackupArgs),
+    /// Replace the selected locations with a backup file's `region` list: one `PUT` when it differs, none otherwise
+    Load(MobileUsersLocationsLoadArgs),
+}
+
+#[derive(Args, Clone, Debug)]
+pub struct MobileUsersLocationsLoadArgs {
+    #[command(flatten)]
+    pub load: crate::cli::StrataSingletonLoadArgs,
+    /// Skip the confirmation when the file leaves no location selected (required when not on a terminal)
+    #[arg(long)]
+    pub force: bool,
 }
 
 #[derive(Args, Clone, Debug)]
@@ -1149,6 +1165,12 @@ pub struct MobileUsersLocationsUpdateArgs {
     /// Remove a location from a region; a region left without locations is dropped (`<region>:<location>`, repeatable)
     #[arg(long, value_name = "region:location")]
     pub remove_location: Vec<String>,
+    /// Deselect every region and location (sends `{"region": []}`; asks for confirmation unless `--force`)
+    #[arg(long)]
+    pub clear_regions: bool,
+    /// Skip the confirmation when the update leaves no location selected (required when not on a terminal)
+    #[arg(long)]
+    pub force: bool,
     /// Read the current locations and print the planned `PUT` body without writing
     #[arg(long = "dry-run")]
     pub dry_run: bool,

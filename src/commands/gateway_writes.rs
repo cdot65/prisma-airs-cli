@@ -38,7 +38,7 @@ const KEY_STDIN: &str = "--key-stdin reads one credential from piped stdin, e.g.
 
 /// `--key-file <path>`: 64 KiB, UTF-8, one trailing newline removed; exactly one nonempty
 /// credential (TS texts, exit 2).
-fn read_key_file(path: &OsString) -> Result<String, CliError> {
+pub(crate) fn read_key_file(path: &OsString) -> Result<String, CliError> {
     let shown = terminal_safe(&crate::files::shown(path)).into_owned();
     let text = crate::files::read_text(path, crate::input::INPUT_LIMIT as u64)
         .map_err(|_| CliError::usage(format!("Cannot read --key-file {shown}")))?;

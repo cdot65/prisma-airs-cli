@@ -154,9 +154,57 @@ inline `--key`, `--scim-token`, `--credential` and `--header` values are accepte
 ## Onboarding a provider integration and model
 
 To onboard a new provider integration (such as a self-hosted OpenAI-compatible endpoint) and
-expose a model inside a workspace, run these steps in order:
+expose one or more models inside one or more workspaces, use the guided workflow
+`airs workflows gateway-provider-onboard` (visible alias `gateway-model-onboard`). It runs
+every step below in order, asks one confirmation that lists every change, and prints a
+structured receipt:
 
-### 1. Look up the workspace UUID, provider catalog UUID, and egress allowlist
+```sh
+# Plan only: the reads run, nothing is changed
+airs workflows gateway-provider-onboard \
+  --workspace Billing \
+  --ai-provider openai \
+  --name "Self-hosted Qwen" --slug qwen-prod \
+  --base-url https://llm.example.com/v1 \
+  --key-file ./provider.key \
+  --model qwen3-32b \
+  --dry-run --output json
+
+# Apply (one confirmation prompt; --force skips it, and is required without a terminal)
+airs workflows gateway-provider-onboard \
+  --workspace Billing --workspace Analytics \
+  --ai-provider openai \
+  --name "Self-hosted Qwen" --slug qwen-prod \
+  --base-url https://llm.example.com/v1 \
+  --key-stdin --model qwen3-32b --force --output json < provider.key
+
+# Resume against an integration that already exists (also adds models to it)
+airs workflows gateway-provider-onboard \
+  --existing-integration qwen-prod --skip-egress-allowlist \
+  --workspace Billing --model qwen3-32b
+```
+
+What the workflow does:
+
+| Step | Receipt step | Behaviour |
+|------|--------------|-----------|
+| 1 | `resolve_workspace`, `resolve_provider` | `--workspace` (repeatable) takes a UUID, slug or unique display name. `--ai-provider` matches the catalog slug or name case-insensitively (`openai` also finds a tenant's `open-ai`); `--ai-provider-id` takes the catalog UUID. Ambiguous or unknown references stop with the candidates, before any write. |
+| 2 | `egress_allowlist` | With `--base-url`, the bare hostname (no scheme, port or path) is added to the egress allowlist only if it is absent. IP literals and invalid hostnames are refused before any request. `--skip-egress-allowlist` skips the step. |
+| 3 | `create_integration` | Creates the integration. The credential comes from `--key-file`, `--key-stdin` or a hidden prompt, never from argv, and is never printed. `--existing-integration <id-or-slug>` reuses one instead. An integration that already has `--slug` stops the run before any write, with a hint to rerun with `--existing-integration <slug>`. |
+| 4 | `set_models` | Enables each raw upstream `--model` id (repeatable). By default it also sets `allow_all_models: false` and disables every other enabled model, so only your models are exposed. `--keep-catalog-models` only enables the targets. `@<slug>/<model>` ids are refused: they are inference references, not model bindings. |
+| 5 | `bind_workspaces` | Binds every workspace with the other bindings preserved and a default workspace provider named after the integration slug. Global access is sent as `false` unless `--global-access true`. |
+| 6 | `verify_provider` | Checks that each workspace lists the provider. Warns on stderr when the tenant's `gatewayInferenceEndpoint` lacks `/v1`. Prints the test command `airs gateway inference chat --model @<slug>/<raw-model-id> -- "Say hello"` (the workflow makes no inference call itself). |
+
+`--dry-run` performs only the reads and prints the full plan. Writes are never retried. If
+a step fails after an earlier one changed something, the receipt lists which steps finished
+and its `resumeCommands` rerun from there (for example with
+`--existing-integration <id> --skip-egress-allowlist`); the exit code is `1`.
+
+### Under the hood: the manual steps
+
+The workflow composes the commands below; run them yourself when you need a step on its own.
+
+#### 1. Look up the workspace UUID, provider catalog UUID, and egress allowlist
 
 ```sh
 # Target workspace UUID
@@ -183,7 +231,7 @@ airs gateway egress-allowlist create \
   --output json
 ```
 
-### 2. Create the organisation provider integration
+#### 2. Create the organisation provider integration
 
 Pass the upstream provider credential via `--key-file` or `--key-stdin` (never inline in
 shell history), and include `/v1` in `--base-url` for OpenAI-compatible endpoints:
@@ -200,7 +248,7 @@ airs gateway integrations create \
 
 Record the returned integration `<integration-id>` UUID.
 
-### 3. Enable model bindings on the integration (and disable default catalog models)
+#### 3. Enable model bindings on the integration (and disable default catalog models)
 
 `integrations models set` updates only the model slugs you list — it does **not** disable
 unlisted models, and an OpenAI-catalog integration starts with `allow_all_models: true` and
@@ -225,7 +273,7 @@ airs gateway integrations models set <integration-id> \
 
 *(If your upstream model ID is not yet in the integration's list, add `{"slug": "<raw-model-id>", "enabled": true}` to the `models` array or pass `--model <raw-model-id>=true` alongside `--file`.)*
 
-### 4. Bind the integration to the workspace
+#### 4. Bind the integration to the workspace
 
 Always pass `--global-access false` (unless you intentionally want org-wide access) and
 `--preserve-existing` so existing workspace bindings are kept, plus
@@ -242,7 +290,7 @@ airs gateway integrations workspaces set <integration-id> \
   --output json
 ```
 
-### 5. Verify workspace visibility and run a test inference call
+#### 5. Verify workspace visibility and run a test inference call
 
 Confirm the provider binding appears on the workspace's data plane, verify your tenant's
 `gatewayInferenceEndpoint` includes `/v1` (otherwise inference calls POST to
@@ -259,8 +307,8 @@ airs gateway inference chat \
   --output json -- "Say hello"
 ```
 
-> A guided single-command `airs workflows` automation for this sequence is tracked in
-> [cdot.io/prisma-airs-cli#8](https://git.cdot.io/cdot.io/prisma-airs-cli/issues/8).
+`airs workflows gateway-provider-onboard` runs steps 1–5 as one command and prints this
+test command in its receipt.
 
 ## Previewing deployment updates and service-key creation
 
