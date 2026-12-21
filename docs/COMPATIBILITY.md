@@ -1798,11 +1798,15 @@ covered by loopback tests only.
 | `locations update` edits regions and locations, drops an emptied region, renders the sent body after an empty `200`, and supports `--dry-run` | `tests/strata_mobile_agent.rs::mobile_users_locations_update_edits_regions_and_locations` |
 | Incremental location edits on a multi-entry read exit 1 without a `PUT` | `tests/strata_mobile_agent.rs::mobile_users_locations_refuses_incremental_edits_on_an_ambiguous_read` |
 | Locations usage errors exit 2 before any request | `tests/strata_mobile_agent.rs::mobile_users_locations_usage_errors_exit_2_before_any_request` |
+| `locations update --clear-regions` sends `{"region": []}` once; `--dry-run` sends nothing; an already-empty list sends no second `PUT` | `tests/strata_mobile_agent.rs::mobile_users_locations_clear_regions_sends_an_empty_region_list` |
+| Every way of leaving no location selected (`--clear-regions`, `--set region=[]`, `--clear region`, `--file`, removing the last region) exits 2 off a terminal without `--force`; `--force` sends `[]` | `tests/strata_mobile_agent.rs::mobile_users_locations_emptying_every_region_needs_force_off_a_terminal` |
+| `--clear-regions` with any other edit flag, `--file`, `--set` or `--clear` exits 2 before any request | `tests/strata_mobile_agent.rs::mobile_users_locations_clear_regions_conflicts_exit_2_before_any_request` |
+| On a terminal, `--clear-regions` prompts, and declining sends nothing | `tests/strata_mobile_agent.rs::mobile_users_locations_clear_regions_prompts_on_a_terminal` |
 | `mobile-agent enablement`: `enable` without `--force` exits 2 off a terminal; `--dry-run`; no `POST` when already enabled; a status read after an empty answer | `tests/strata_mobile_agent.rs::mobile_users_enablement_reads_status_and_enables_once` |
 | `enable` uses a JSON answer as is, and a failed `POST` is sent once and exits 1 | `tests/strata_mobile_agent.rs::mobile_users_enable_json_answer_and_failure_is_sent_once` |
 | On a terminal, `enable` prompts, and declining sends nothing | `tests/strata_mobile_agent.rs::mobile_users_enable_prompts_on_a_terminal` |
 
-Unit coverage: `src/strata/render.rs::tests::secret_fields_are_registered_and_redacted_at_any_depth`, `src/commands/strata/shared_infra.rs::tests::writable_subset_drops_read_only_secret_and_unknown_fields`, `src/commands/strata/mobile_users.rs::tests::location_edits_create_regions_dedupe_and_drop_emptied_regions`, `src/commands/strata/mobile_auth_settings.rs::tests::a_miss_names_the_addressing_rule`.
+Unit coverage: `src/strata/render.rs::tests::secret_fields_are_registered_and_redacted_at_any_depth`, `src/commands/strata/shared_infra.rs::tests::writable_subset_drops_read_only_secret_and_unknown_fields`, `src/commands/strata/mobile_users.rs::tests::location_edits_create_regions_dedupe_and_drop_emptied_regions`, `src/commands/strata/mobile_users.rs::tests::a_missing_or_null_region_means_no_regions`, `src/commands/strata/mobile_users.rs::tests::only_a_body_without_any_location_needs_the_confirmation`, `src/commands/strata/mobile_auth_settings.rs::tests::a_miss_names_the_addressing_rule`.
 
 ## Gateway reliability source additions
 

@@ -153,7 +153,7 @@ airs strata deployment shared-infra update --add-application-block 10.211.0.0/24
 Folder-scoped services automatically target `folder="Mobile Users"`:
 - **Profiles & Settings:** `agent-profiles` (name-addressed; 4-mode `--passcode-*`/`--uninstall-password-*`), `agent-versions` (read-only), `global-settings` (singleton), `infrastructure-settings` (name-addressed; `list --name <name>`), `tunnel-profiles` (name-addressed)
 - **Authentication:** `auth-settings` (name-addressed only: no `id` routes, a UUID is looked up as a name, `update <name>` cannot rename; ordered with `move <name> --destination top|bottom|before|after [--destination-rule <name>]`)
-- **Mobile Users (SASE host):** `locations` (`get`, `update` with `--region`/`--add-region`/`--remove-region`/`--add-location <region>:<location>`/`--remove-location`, `--dry-run`) and `enablement` (`get`; `enable` cannot be undone, sends nothing when already enabled, and needs confirmation or `--force`; preview with `--dry-run`)
+- **Mobile Users (SASE host):** `locations` (`get`, `update` with `--region`/`--add-region`/`--remove-region`/`--add-location <region>:<location>`/`--remove-location`/`--clear-regions`, `--dry-run`; leaving no location selected needs confirmation or `--force`) and `enablement` (`get`; `enable` cannot be undone, sends nothing when already enabled, and needs confirmation or `--force`; preview with `--dry-run`)
 - **Forwarding (5):** `forwarding-profiles`, `forwarding-destinations`, `forwarding-proxies`, `forwarding-source-apps`, `forwarding-user-locations`
 
 ```bash

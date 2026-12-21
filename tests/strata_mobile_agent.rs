@@ -1152,6 +1152,196 @@ fn mobile_users_locations_refuses_incremental_edits_on_an_ambiguous_read() {
 }
 
 #[test]
+fn mobile_users_locations_clear_regions_sends_an_empty_region_list() {
+    let fx = MobileAgentFx::start();
+
+    // --dry-run reads, never prompts and sends nothing.
+    let dry = fx.run(&[
+        "strata",
+        "mobile-agent",
+        "locations",
+        "update",
+        "--clear-regions",
+        "--dry-run",
+        "--output",
+        "json",
+    ]);
+    dry.assert_success();
+    assert_eq!(
+        dry.json(),
+        json!({
+            "dryRun": true,
+            "resource": "mobile-users-locations",
+            "changed": ["region"],
+            "request": {"region": []}
+        })
+    );
+    assert!(fx.state.lock().unwrap().mu_locations_puts.is_empty());
+
+    let cleared = fx.run(&[
+        "strata",
+        "mobile-agent",
+        "locations",
+        "update",
+        "--clear-regions",
+        "--force",
+        "--output",
+        "json",
+    ]);
+    cleared.assert_success();
+    assert_eq!(cleared.json(), json!({"region": []}));
+    {
+        let store = fx.state.lock().unwrap();
+        assert_eq!(store.mu_locations_puts, vec![json!({"region": []})]);
+        assert_eq!(
+            store.mu_locations_folders.last().unwrap().as_deref(),
+            Some("Mobile Users")
+        );
+    }
+
+    // Already empty: nothing to change, so no second PUT.
+    let again = fx.run(&[
+        "strata",
+        "mobile-agent",
+        "locations",
+        "update",
+        "--clear-regions",
+        "--force",
+        "--output",
+        "json",
+    ]);
+    again.assert_success();
+    assert_eq!(again.json(), json!({"region": []}));
+    assert_eq!(fx.state.lock().unwrap().mu_locations_puts.len(), 1);
+}
+
+#[test]
+fn mobile_users_locations_emptying_every_region_needs_force_off_a_terminal() {
+    let fx = MobileAgentFx::start();
+    let file = fx.sandbox.root().join("no-regions.json");
+    std::fs::write(&file, r#"{"region": []}"#).unwrap();
+    let file = file.to_string_lossy().into_owned();
+
+    // --clear-regions is refused before the tenant is read.
+    let refused = fx.run(&[
+        "strata",
+        "mobile-agent",
+        "locations",
+        "update",
+        "--clear-regions",
+    ]);
+    refused.assert_code(2);
+    assert!(refused.stderr.contains("--force"), "{}", refused.stderr);
+    assert!(fx.state.lock().unwrap().mu_locations_folders.is_empty());
+
+    // Every other way of emptying the list is refused once the read shows it would.
+    let cases: [&[&str]; 5] = [
+        &["--set", "region=[]"],
+        &["--clear", "region"],
+        &["--file", &file],
+        &["--remove-region", "americas,europe"],
+        &[
+            "--remove-location",
+            "americas:us-east-1",
+            "--remove-location",
+            "americas:us-west-2",
+            "--remove-region",
+            "europe",
+        ],
+    ];
+    for case in cases {
+        let mut args = vec!["strata", "mobile-agent", "locations", "update"];
+        args.extend(case.iter().copied());
+        let ran = fx.run(&args);
+        assert_eq!(ran.code, 2, "{args:?}: {}", ran.stderr);
+        assert!(ran.stderr.contains("--force"), "{args:?}: {}", ran.stderr);
+    }
+    assert!(fx.state.lock().unwrap().mu_locations_puts.is_empty());
+
+    // --force sends the empty list; `--clear region` means the same as `--set region=[]`.
+    let forced = fx.run(&[
+        "strata",
+        "mobile-agent",
+        "locations",
+        "update",
+        "--clear",
+        "region",
+        "--force",
+        "--output",
+        "json",
+    ]);
+    forced.assert_success();
+    assert_eq!(
+        fx.state.lock().unwrap().mu_locations_puts,
+        vec![json!({"region": []})]
+    );
+}
+
+#[test]
+fn mobile_users_locations_clear_regions_conflicts_exit_2_before_any_request() {
+    let fx = MobileAgentFx::start();
+    let cases: [&[&str]; 8] = [
+        &["--region", r#"name=apac,locations=["ap-south-1"]"#],
+        &["--add-region", r#"name=apac,locations=["ap-south-1"]"#],
+        &["--remove-region", "americas"],
+        &["--add-location", "apac:ap-south-1"],
+        &["--remove-location", "americas:us-east-1"],
+        &["--set", "region=[]"],
+        &["--clear", "region"],
+        &["--file", "regions.json"],
+    ];
+    for case in cases {
+        let mut args = vec![
+            "strata",
+            "mobile-agent",
+            "locations",
+            "update",
+            "--clear-regions",
+            "--force",
+        ];
+        args.extend(case.iter().copied());
+        let ran = fx.run(&args);
+        assert_eq!(ran.code, 2, "{args:?}: {}", ran.stderr);
+        assert!(
+            ran.stderr.contains("--clear-regions"),
+            "{args:?}: {}",
+            ran.stderr
+        );
+    }
+    assert!(fx.state.lock().unwrap().mu_locations_folders.is_empty());
+}
+
+#[test]
+fn mobile_users_locations_clear_regions_prompts_on_a_terminal() {
+    for (answer, puts) in [(&b"n\n"[..], 0), (&b"y\n"[..], 1)] {
+        let fx = MobileAgentFx::start();
+        let mut session = spawn_pty(
+            &airs(),
+            &fx.sandbox,
+            &[
+                "strata",
+                "mobile-agent",
+                "locations",
+                "update",
+                "--clear-regions",
+            ],
+            &RunOptions::new(),
+        );
+        session
+            .expect("? Deselect every GlobalProtect Mobile Users location on this tenant? (y/N) ");
+        assert!(fx.state.lock().unwrap().mu_locations_puts.is_empty());
+        session.send(answer);
+        let out = session.wait();
+        out.run.assert_success();
+        assert_eq!(
+            fx.state.lock().unwrap().mu_locations_puts.len(),
+            puts,
+            "{answer:?}"
+        );
+    }
+}
+
+#[test]
 fn mobile_users_locations_usage_errors_exit_2_before_any_request() {
     let fx = MobileAgentFx::start();
     let cases: [&[&str]; 9] = [

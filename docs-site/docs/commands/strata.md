@@ -171,7 +171,7 @@ Manage all 13 Prisma Access Mobile Agent services (folder-scoped resources autom
 - **`agent-versions`** (`agent-version`): read-only (`list`, case-insensitive `get <version>`)
 - **`auth-settings`** (`authentication-settings`): name-addressed CRUD + `move` (`--destination top|bottom|before|after` and `--destination-rule <name>`) + `backup`/`load`. From 9.8.0 (`scm-sdk` 0.10.0) the service has no `id` routes: `get`, `update`, `delete` and `move` take the name, a UUID is looked up as a name, and `update` cannot rename.
 - **`enablement`** (`mobile-users-enable`): `get` (alias `status`) shows whether GlobalProtect Mobile Users is enabled; `enable` turns it on. There is no disable, so `enable` reads the status first, sends nothing when already enabled, prompts unless `--force` (exit 2 without `--force` when not on a terminal), and supports `--dry-run`. SASE host.
-- **`locations`** (`mobile-users-locations`, `location`): `get` (alias `list`) shows the selected Mobile Users locations by region; `update` replaces regions (`--region`), adds or replaces them (`--add-region`), removes them (`--remove-region`), or edits single locations (`--add-location <region>:<location>`, `--remove-location <region>:<location>`), with `--dry-run`. SASE host.
+- **`locations`** (`mobile-users-locations`, `location`): `get` (alias `list`) shows the selected Mobile Users locations by region; `update` replaces regions (`--region`), adds or replaces them (`--add-region`), removes them (`--remove-region`), or edits single locations (`--add-location <region>:<location>`, `--remove-location <region>:<location>`), with `--dry-run`. `--clear-regions` deselects every region; any update that leaves no location selected asks for confirmation unless `--force` (without a terminal it exits 2). An update that changes nothing sends no `PUT`. SASE host.
 - **Forwarding profiles & objects**: `forwarding-profiles`, `forwarding-destinations`, `forwarding-proxies`, `forwarding-source-apps`, `forwarding-user-locations` (ID+name CRUD + RMW list edits + `backup`/`load`)
 - **`global-settings`**: singleton (`get`, `update`)
 - **`infrastructure-settings`**: name-addressed CRUD (`list --name <name>`, `backup --name <name>`)
@@ -183,6 +183,7 @@ airs strata mobile-agent auth-settings create --name corp-sso --authentication-p
 airs strata mobile-agent auth-settings move corp-sso --destination before --destination-rule fallback-auth
 airs strata mobile-agent global-settings update --agent-version 6.3.0
 airs strata mobile-agent locations update --add-location americas:us-central-1 --dry-run --output json
+airs strata mobile-agent locations update --clear-regions --dry-run --output json
 airs strata mobile-agent enablement enable --dry-run --output json
 airs strata mobile-agent tunnel-profiles create --name corp-tunnel --os Windows,Mac --access-route 10.0.0.0/8 --include-domain name=*.corp.local
 ```

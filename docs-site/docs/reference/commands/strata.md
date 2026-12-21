@@ -14277,6 +14277,7 @@ Examples:
   $ airs strata mobile-agent locations get --output table
   $ airs strata mobile-agent locations update --add-location americas:us-east-1 --remove-location europe:eu-west-2
   $ airs strata mobile-agent locations update --region 'name=americas,locations=["us-east-1","us-west-2"]' --dry-run --output json
+  $ airs strata mobile-agent locations update --clear-regions --dry-run --output json
 ```
 
 #### airs strata mobile-agent locations get
@@ -14320,6 +14321,10 @@ Options:
           Use this registered tenant for one invocation without changing the selection
       --remove-location <region:location>
           Remove a location from a region; a region left without locations is dropped (`<region>:<location>`, repeatable)
+      --clear-regions
+          Deselect every region and location (sends `{"region": []}`; asks for confirmation unless `--force`)
+      --force
+          Skip the confirmation when the update leaves no location selected (required when not on a terminal)
       --dry-run
           Read the current locations and print the planned `PUT` body without writing
       --file <path>
