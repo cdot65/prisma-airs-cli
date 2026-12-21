@@ -263,7 +263,7 @@ pub async fn run(
     resolution_steps(&mut receipt, &plan, &found);
 
     if plan.dry_run {
-        planned_steps(&mut receipt, &plan, &found);
+        planned_steps(&mut receipt, &plan, &found, &program(invocation));
         endpoint.hint(invocation);
         invocation.output.status("Dry run: nothing was changed.");
         return render(invocation, &receipt, format);
@@ -528,7 +528,8 @@ async fn read_everything(
                     )
                 } else {
                     format!(
-                        "Integration '{shown}' was not found; nothing was sent (list them with '{PROGRAM} gateway integrations list')"
+                        "Integration '{shown}' was not found; nothing was sent (list them with '{} gateway integrations list')",
+                        program(invocation)
                     )
                 }));
             };
@@ -585,7 +586,8 @@ async fn read_everything(
                 },
                 None if resolve::incomplete(&answer) => {
                     return Err(CliError::operational(format!(
-                        "The egress allowlist answer is incomplete, so '{host}' could not be checked; nothing was sent (check '{PROGRAM} gateway egress-allowlist list --search {host}', then rerun with --skip-egress-allowlist)"
+                        "The egress allowlist answer is incomplete, so '{host}' could not be checked; nothing was sent (check '{} gateway egress-allowlist list --search {host}', then rerun with --skip-egress-allowlist)",
+                        program(invocation)
                     )));
                 }
                 None => Egress::Missing { host: host.clone() },
@@ -712,7 +714,8 @@ fn resolution_steps(receipt: &mut Receipt, plan: &GatewayProviderOnboardPlan, fo
 }
 
 /// The egress step when it sends nothing (`None` when it creates the entry).
-fn egress_without_write(egress: &Egress) -> Option<(StepStatus, String, String)> {
+/// `program` starts the hint commands (`airs`, with the run's explicit `--tenant`).
+fn egress_without_write(egress: &Egress, program: &str) -> Option<(StepStatus, String, String)> {
     match egress {
         Egress::NoBaseUrl => Some((
             StepStatus::Skipped,
@@ -723,7 +726,7 @@ fn egress_without_write(egress: &Egress) -> Option<(StepStatus, String, String)>
             StepStatus::Skipped,
             String::new(),
             format!(
-                "Skipped (--skip-egress-allowlist); allowlist a custom host yourself with '{PROGRAM} gateway egress-allowlist create --domain <host>'"
+                "Skipped (--skip-egress-allowlist); allowlist a custom host yourself with '{program} gateway egress-allowlist create --domain <host>'"
             ),
         )),
         Egress::Present { host, id } => Some((
@@ -776,8 +779,13 @@ fn bind_detail(receipt: &Receipt, slug: &str, done: bool) -> String {
 }
 
 /// The dry run's write steps, all `planned` except what needs no write.
-fn planned_steps(receipt: &mut Receipt, plan: &GatewayProviderOnboardPlan, found: &Found) {
-    match egress_without_write(&found.egress) {
+fn planned_steps(
+    receipt: &mut Receipt,
+    plan: &GatewayProviderOnboardPlan,
+    found: &Found,
+    program: &str,
+) {
+    match egress_without_write(&found.egress, program) {
         Some((status, target, detail)) => receipt.push("egress_allowlist", status, &target, detail),
         None => {
             let host = receipt.egress_domain.clone().unwrap_or_default();
@@ -911,7 +919,10 @@ async fn execute(
     let workspaces = found.workspaces.clone();
 
     // Step 2: the egress allowlist entry.
-    let egress_done = match (egress_without_write(&found.egress), &bodies.egress) {
+    let egress_done = match (
+        egress_without_write(&found.egress, &program(invocation)),
+        &bodies.egress,
+    ) {
         (Some((status, target, detail)), _) => {
             receipt.push("egress_allowlist", status, &target, detail);
             true
@@ -980,8 +991,9 @@ async fn execute(
                         .map(str::to_owned);
                     let Some(id) = id else {
                         let error = CliError::operational(format!(
-                            "Integration '{}' was created, but the answer carried no id; find it with '{PROGRAM} gateway integrations list'",
-                            gateway::shown(&new.slug)
+                            "Integration '{}' was created, but the answer carried no id; find it with '{} gateway integrations list'",
+                            gateway::shown(&new.slug),
+                            program(invocation)
                         ));
                         return failure.render(
                             invocation,
@@ -1150,6 +1162,15 @@ async fn execute(
                             "could not be confirmed on workspace {safe} ({id}): the service returned {rows} of {total} providers and the API offers no continuation"
                         ),
                     ),
+                    Listing::Unowned => (
+                        StepStatus::Unknown,
+                        format!(
+                            "could not be confirmed on workspace {shown}: its row names no integration_id, so it cannot be matched to integration {integration_id}"
+                        ),
+                        format!(
+                            "could not be confirmed on workspace {safe} ({id}): its row names no integration_id, so it cannot be matched to integration {integration_id}"
+                        ),
+                    ),
                     Listing::Archived => (
                         StepStatus::Failed,
                         format!("on workspace {shown} is archived"),
@@ -1179,8 +1200,9 @@ async fn execute(
                 );
                 failure.get_or_insert_with(|| {
                     CliError::operational(format!(
-                        "Provider '{}' {problem}; the integration and its bindings were saved. Check it with '{PROGRAM} gateway providers list --workspace {id}'",
+                        "Provider '{}' {problem}; the integration and its bindings were saved. Check it with '{} gateway providers list --workspace {id}'",
                         gateway::shown(&slug),
+                        program(invocation),
                     ))
                 });
             }
@@ -1219,24 +1241,27 @@ async fn execute(
 /// What a workspace's provider list says about the provider the binding created (step 6).
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Listing {
-    /// A row with the slug, of this integration (or naming none), not archived.
+    /// A row with the slug whose `integration_id` is this integration, not archived.
     Listed,
     /// No row matches and the answer is incomplete: `rows` returned of `total` (a number
     /// or `more than <rows>`), so the provider may sit beyond it.
     Truncated { rows: usize, total: String },
     /// This integration's row with the slug is archived.
     Archived,
+    /// A live row with the slug names no `integration_id` (missing, `null` or not a
+    /// string), so it cannot be matched to this integration: not verified.
+    Unowned,
     /// The slug belongs to another integration (its `integration_id`).
     OtherIntegration(String),
     /// A complete answer without the slug.
     Missing,
 }
 
-/// Find the provider on one workspace's list: a row matches when its `slug` is `slug`,
-/// its `integration_id` is `integration` (a row without a string `integration_id`
-/// matches on the slug alone) and its `status` is not `archived`. Without a match, an
-/// incomplete answer (`total` above the rows, or `has_more`; the API offers no
-/// continuation) is never reported as missing.
+/// Find the provider on one workspace's list: a row matches only when its `slug` is
+/// `slug`, its `integration_id` is the string `integration` (compared without case) and
+/// its `status` is not `archived`. A row that names no integration proves nothing
+/// ([`Listing::Unowned`]). Without a match, an incomplete answer (`total` above the rows,
+/// or `has_more`; the API offers no continuation) is never reported as missing.
 pub(super) fn listing(answer: &OValue, slug: &str, integration: &str) -> Listing {
     /// The row's `integration_id`, when it is a string.
     fn owner(row: &OValue) -> Option<&str> {
@@ -1250,7 +1275,7 @@ pub(super) fn listing(answer: &OValue, slug: &str, integration: &str) -> Listing
         .iter()
         .filter(|row| row.get("slug").and_then(OValue::as_str) == Some(slug))
         .collect();
-    let ours = |row: &OValue| owner(row).is_none_or(|id| id.eq_ignore_ascii_case(integration));
+    let ours = |row: &OValue| owner(row).is_some_and(|id| id.eq_ignore_ascii_case(integration));
     let archived = |row: &OValue| {
         row.get("status")
             .and_then(OValue::as_str)
@@ -1273,8 +1298,17 @@ pub(super) fn listing(answer: &OValue, slug: &str, integration: &str) -> Listing
     if same_slug.iter().copied().any(ours) {
         return Listing::Archived;
     }
+    // A live row without an owner may be this integration's: never "another's".
+    if same_slug
+        .iter()
+        .any(|row| owner(row).is_none() && !archived(row))
+    {
+        return Listing::Unowned;
+    }
     match same_slug.iter().copied().find_map(owner) {
         Some(other) => Listing::OtherIntegration(other.to_owned()),
+        // Only archived rows that name no integration: not live either way.
+        None if !same_slug.is_empty() => Listing::Archived,
         None => Listing::Missing,
     }
 }

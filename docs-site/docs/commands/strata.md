@@ -249,16 +249,17 @@ With `--commit`, the tier adds folders to the commit: `Mobile Users` for `auth-s
 read-only field). These join the `--folder` folder without duplicates. An explicit
 `--commit-folder` still replaces the derived list. If no folder can be derived, the run exits `2`
 before any write and asks for `--commit-folder`. A failed run's `resumeCommands` start at the
-failed key and pass the derived folders as `--commit-folder`. When only the push fails, every
-resource is already written, so the resume command is `airs strata commit` with the same
-folders and description, the `--admin` values you passed, and with `--wait` any non-default
+failed key and pass the derived folders as `--commit-folder`. Every recovery command names the run's
+tenant (`airs --tenant <name> …`), so it reaches that tenant even after `airs tenant switch`.
+When only the push fails, every resource is already written, so the resume command is
+`airs --tenant <name> strata commit` with the same folders and description, the `--admin` values you passed, and with `--wait` any non-default
 `--timeout`/`--poll-interval`, each word quoted for a POSIX shell:
 
 ```sh
 airs workflows strata-deploy --dir ./prisma-access --commit --wait --output json
 airs workflows strata-deploy --file shared-infra=shared-infra.yaml --file locations=locations.yaml --dry-run --output json
-# resume printed when only the push failed:
-airs strata commit --folder Shared --folder 'Mobile Users' --description 'Deploy Prisma Access' --wait
+# resume printed when only the push failed (tenant prod):
+airs --tenant prod strata commit --folder Shared --folder 'Mobile Users' --description 'Deploy Prisma Access' --wait
 ```
 
 ### Prisma Access ZTNA Connector (`airs strata ztna`)

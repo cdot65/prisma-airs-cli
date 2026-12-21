@@ -506,6 +506,7 @@ fn resolve_sources(plan: &StrataDeployPlan) -> Result<Vec<DeploySource>, CliErro
 fn validate_source_offline(
     source: &DeploySource,
     container: Option<&Container>,
+    tenant: Option<&str>,
 ) -> Result<(usize, Option<String>), CliError> {
     match source.resource {
         DeployResource::SharedInfrastructureSettings => {
@@ -516,10 +517,15 @@ fn validate_source_offline(
             let (region, ignored) = mobile_users_bulk::read_load_file(&source.path)?;
             // A bundle has no `--force` or prompt, so it never deselects every location.
             if mobile_users_bulk::leaves_no_location_selected(&region) {
+                let mut load = program_words(tenant);
+                load.extend(
+                    ["strata", "mobile-agent", "locations", "load", "--file"].map(str::to_owned),
+                );
+                load.push(source.path.clone());
                 return Err(CliError::usage(format!(
-                    "{}: this file leaves no Mobile Users location selected, which strata-deploy does not do; run `{PROGRAM} strata mobile-agent locations load --file {}` (it asks for confirmation) instead",
+                    "{}: this file leaves no Mobile Users location selected, which strata-deploy does not do; run `{}` (it asks for confirmation) instead",
                     source.path,
-                    shell_word(&source.path)
+                    command_line(&load)
                 )));
             }
             return Ok((
@@ -1583,15 +1589,19 @@ async fn load_source(
     }
 }
 
-/// The command that turns Mobile Users on, named in the precondition hints.
-fn enable_command() -> String {
-    format!("{PROGRAM} strata mobile-agent enablement enable")
+/// The command that turns Mobile Users on, named in the precondition hints (on the run's
+/// tenant: enabling cannot be undone).
+fn enable_command(tenant: Option<&str>) -> String {
+    let mut words = program_words(tenant);
+    words.extend(["strata", "mobile-agent", "enablement", "enable"].map(str::to_owned));
+    command_line(&words)
 }
 
 /// Read the Mobile Users enablement status; stop (exit 1) when it is off. Never enables it.
 async fn require_mobile_users(
     pa: &PrismaAccessClient,
     invocation: &Invocation,
+    tenant: Option<&str>,
 ) -> Result<(), CliError> {
     let client = pa
         .mobile_users_enable()
@@ -1606,7 +1616,7 @@ async fn require_mobile_users(
     }
     Err(CliError::operational(format!(
         "GlobalProtect Mobile Users is not enabled on this tenant, so auth-settings and mobile-users-locations cannot be deployed; nothing was written. Enable it with `{}` (this cannot be undone), then re-run",
-        enable_command()
+        enable_command(tenant)
     )))
 }
 
@@ -1825,12 +1835,10 @@ fn build_resume_command(
     plan: &StrataDeployPlan,
     remaining: &[DeploySource],
     commit_folders: &[String],
+    tenant: Option<&str>,
 ) -> String {
-    let mut parts = vec![
-        PROGRAM.to_owned(),
-        "workflows".to_owned(),
-        "strata-deploy".to_owned(),
-    ];
+    let mut parts = program_words(tenant);
+    parts.extend(["workflows", "strata-deploy"].map(str::to_owned));
     for src in remaining {
         parts.push("--file".to_owned());
         parts.push(format!("{}={}", src.resource.canonical_slug(), src.path));
@@ -1864,11 +1872,7 @@ fn build_resume_command(
             parts.push("--wait".to_owned());
         }
     }
-    parts
-        .iter()
-        .map(|part| shell_word(part))
-        .collect::<Vec<_>>()
-        .join(" ")
+    command_line(&parts)
 }
 
 /// The shell command that retries a failed push. Every resource is written by then, so only
@@ -1879,8 +1883,13 @@ fn build_resume_command(
 /// `--wait`, a `--timeout` / `--poll-interval` that differs from the defaults both commands
 /// share carries over. Every word is POSIX-quoted. `strata commit` splits `--folder` and
 /// `--admin` on commas, so a name holding one does not round-trip.
-fn build_commit_resume_command(plan: &StrataDeployPlan, commit_folders: &[String]) -> String {
-    let mut words = vec![PROGRAM.to_owned(), "strata".to_owned(), "commit".to_owned()];
+fn build_commit_resume_command(
+    plan: &StrataDeployPlan,
+    commit_folders: &[String],
+    tenant: Option<&str>,
+) -> String {
+    let mut words = program_words(tenant);
+    words.extend(["strata", "commit"].map(str::to_owned));
     for folder in commit_folders {
         push_option(&mut words, "--folder", folder);
     }
@@ -1899,11 +1908,7 @@ fn build_commit_resume_command(plan: &StrataDeployPlan, commit_folders: &[String
             push_option(&mut words, "--poll-interval", &poll_interval.to_string());
         }
     }
-    words
-        .iter()
-        .map(|word| shell_word(word))
-        .collect::<Vec<_>>()
-        .join(" ")
+    command_line(&words)
 }
 
 /// `flag value` as two words, or `flag=value` as one when the value starts with `-` (clap
@@ -1915,6 +1920,27 @@ fn push_option(words: &mut Vec<String>, flag: &str, value: &str) {
         words.push(flag.to_owned());
         words.push(value.to_owned());
     }
+}
+
+/// The first words of every recovery or hint command: `airs`, then `--tenant <name>` when
+/// the run's tenant is known (the resolved tenant once it is loaded, else an explicit
+/// `--tenant`). A command pasted later must reach the tenant this run used, whatever tenant
+/// `airs tenant switch` has made active since.
+fn program_words(tenant: Option<&str>) -> Vec<String> {
+    let mut words = vec![PROGRAM.to_owned()];
+    if let Some(name) = tenant {
+        push_option(&mut words, "--tenant", name);
+    }
+    words
+}
+
+/// `words` as one POSIX shell command line (each word quoted when it needs to be).
+fn command_line(words: &[String]) -> String {
+    words
+        .iter()
+        .map(|word| shell_word(word))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Execute a validated `strata-deploy` workflow.
@@ -1933,6 +1959,8 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
 
     // Offline `--dry-run`: validate every YAML/JSON file and schema locally with zero network calls.
     if plan.dry_run {
+        // No tenant is loaded offline: hints name an explicit `--tenant` only.
+        let tenant = invocation.tenant_flag.clone();
         let fmt = plan.format.unwrap_or(Format::Pretty);
         // Offline, a folder from tenant strataDefaultFolder or from the shared
         // infrastructure settings is not known yet: the commit target names it instead.
@@ -1953,12 +1981,13 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
                 target: MOBILE_USERS_FOLDER.to_owned(),
                 detail: format!(
                     "A live run reads the Mobile Users enablement status before any write and stops when it is off (not checked offline; `{}` turns it on and cannot be undone)",
-                    enable_command()
+                    enable_command(tenant.as_deref())
                 ),
             });
         }
         for src in &sources {
-            let (count, warning) = validate_source_offline(src, plan.container.as_ref())?;
+            let (count, warning) =
+                validate_source_offline(src, plan.container.as_ref(), tenant.as_deref())?;
             if let Some(warning) = warning {
                 invocation.output.warning(&warning);
             }
@@ -2014,6 +2043,8 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
     // files before mutating anything so a malformed file later in the directory never leaves
     // earlier resources half-applied!
     let conn = connect(invocation, None).await?;
+    // Every recovery command names the tenant this run loaded.
+    let tenant = Some(conn.tenant.clone());
     let default_output = conn.config.default_output().map(str::to_owned);
     let default_folder = conn
         .config
@@ -2046,7 +2077,8 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
     // Phase 1: Validate every file offline BEFORE any writes.
     let mut validated_counts = Vec::with_capacity(sources.len());
     for src in &sources {
-        let (count, warning) = validate_source_offline(src, resolved_container.as_ref())?;
+        let (count, warning) =
+            validate_source_offline(src, resolved_container.as_ref(), tenant.as_deref())?;
         if let Some(warning) = warning {
             invocation.output.warning(&warning);
         }
@@ -2066,7 +2098,7 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
     // and a commit needs the folder the shared infrastructure settings report.
     let pa = &conn.clients.prisma_access;
     if mobile {
-        require_mobile_users(pa, invocation).await?;
+        require_mobile_users(pa, invocation, tenant.as_deref()).await?;
         steps.push(StepReceipt {
             step: "mobile_users_enablement",
             status: StepStatus::Validated,
@@ -2131,6 +2163,7 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
                         &plan,
                         &sources[idx..],
                         &resume_folders,
+                        tenant.as_deref(),
                     )],
                 };
                 render_deploy_receipt(invocation, &receipt, fmt)?;
@@ -2194,7 +2227,11 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
                         commit_folders: commit_folders.clone(),
                         commit_job_id: None,
                         steps,
-                        resume_commands: vec![build_commit_resume_command(&plan, &commit_folders)],
+                        resume_commands: vec![build_commit_resume_command(
+                            &plan,
+                            &commit_folders,
+                            tenant.as_deref(),
+                        )],
                     };
                     render_deploy_receipt(invocation, &receipt, fmt)?;
                     invocation.output.commit_data()?;
@@ -2210,7 +2247,15 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
                         step: "commit",
                         status: StepStatus::Committed,
                         target: commit_folders.join(", "),
-                        detail: format!("Enqueued commit job {jid} (run `{PROGRAM} strata jobs wait {jid}` to monitor)"),
+                        detail: {
+                            let mut wait = program_words(tenant.as_deref());
+                            wait.extend(["strata", "jobs", "wait"].map(str::to_owned));
+                            wait.push(jid.clone());
+                            format!(
+                                "Enqueued commit job {jid} (run `{}` to monitor)",
+                                command_line(&wait)
+                            )
+                        },
                     });
                 }
                 Err(e) => {
@@ -2221,7 +2266,8 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
                         target: commit_folders.join(", "),
                         detail: error_summary(&err),
                     });
-                    let resume = build_commit_resume_command(&plan, &commit_folders);
+                    let resume =
+                        build_commit_resume_command(&plan, &commit_folders, tenant.as_deref());
                     let receipt = StrataDeployReceipt {
                         status: WorkflowStatus::Failed,
                         dry_run: false,
@@ -2368,7 +2414,7 @@ mod tests {
             path: "bundle/locations.yaml".to_owned(),
         }];
         assert_eq!(
-            build_resume_command(&p, &remaining, &folders(&["Shared", "Mobile Users"])),
+            build_resume_command(&p, &remaining, &folders(&["Shared", "Mobile Users"]), None),
             format!(
                 "{PROGRAM} workflows strata-deploy --file mobile-users-locations=bundle/locations.yaml --folder 'Remote Networks' --on-conflict update --commit --commit-folder Shared --commit-folder 'Mobile Users'"
             )
@@ -2479,7 +2525,7 @@ mod tests {
         let mut p = plan(true, &[]);
         p.description = "Ops's deploy".to_owned();
         assert_eq!(
-            build_commit_resume_command(&p, &both),
+            build_commit_resume_command(&p, &both, None),
             format!(
                 "{PROGRAM} strata commit --folder 'Mobile Users' --folder 'Remote Networks' --description 'Ops'\\''s deploy'"
             )
@@ -2487,7 +2533,7 @@ mod tests {
         p.admins = folders(&["ops@example.com"]);
         p.wait = true;
         assert_eq!(
-            build_commit_resume_command(&p, &both),
+            build_commit_resume_command(&p, &both, None),
             format!(
                 "{PROGRAM} strata commit --folder 'Mobile Users' --folder 'Remote Networks' --description 'Ops'\\''s deploy' --admin ops@example.com --wait"
             )
@@ -2495,7 +2541,7 @@ mod tests {
         p.timeout = Duration::from_secs(60);
         p.poll_interval = Duration::from_secs(1);
         assert_eq!(
-            build_commit_resume_command(&p, &both),
+            build_commit_resume_command(&p, &both, None),
             format!(
                 "{PROGRAM} strata commit --folder 'Mobile Users' --folder 'Remote Networks' --description 'Ops'\\''s deploy' --admin ops@example.com --wait --timeout 60 --poll-interval 1"
             )
@@ -2536,7 +2582,7 @@ mod tests {
                         p.wait = wait;
                         p.timeout = Duration::from_secs(timeout);
                         p.poll_interval = Duration::from_secs(poll);
-                        let line = build_commit_resume_command(&p, commit_folders);
+                        let line = build_commit_resume_command(&p, commit_folders, None);
                         let (
                             got_folders,
                             got_description,
@@ -2557,5 +2603,51 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn recovery_commands_name_the_tenant_the_run_used() {
+        let mobile = folders(&["Mobile Users"]);
+        let mut p = plan(true, &[]);
+        p.description = "Deploy".to_owned();
+        let commit = build_commit_resume_command(&p, &mobile, Some("prod-east"));
+        assert_eq!(
+            commit,
+            format!(
+                "{PROGRAM} --tenant prod-east strata commit --folder 'Mobile Users' --description Deploy"
+            )
+        );
+        let remaining = [DeploySource {
+            resource: DeployResource::MobileUsersLocations,
+            path: "bundle/locations.yaml".to_owned(),
+        }];
+        assert_eq!(
+            build_resume_command(&p, &remaining, &mobile, Some("prod-east")),
+            format!(
+                "{PROGRAM} --tenant prod-east workflows strata-deploy --file mobile-users-locations=bundle/locations.yaml --on-conflict update --commit --commit-folder 'Mobile Users'"
+            )
+        );
+        assert_eq!(
+            enable_command(Some("prod-east")),
+            format!("{PROGRAM} --tenant prod-east strata mobile-agent enablement enable")
+        );
+        assert_eq!(
+            enable_command(None),
+            format!("{PROGRAM} strata mobile-agent enablement enable")
+        );
+
+        // The global flag parses back, ahead of the same `strata commit`.
+        use crate::cli::Cli;
+        use clap::FromArgMatches;
+        let mut cli = crate::cli::command();
+        let words = posix_words(&commit).unwrap_or_else(|err| panic!("{err}"));
+        let matches = cli
+            .try_get_matches_from_mut(&words)
+            .unwrap_or_else(|err| panic!("{commit}: {err}"));
+        let parsed = Cli::from_arg_matches(&matches).unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(parsed.global.tenant.as_deref(), Some("prod-east"));
+        let (got_folders, got_description, ..) = parsed_commit(&mut cli, &commit);
+        assert_eq!(got_folders, mobile);
+        assert_eq!(got_description, "Deploy");
     }
 }

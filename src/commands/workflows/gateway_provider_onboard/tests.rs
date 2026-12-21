@@ -79,8 +79,40 @@ fn a_provider_matches_on_slug_integration_and_status() {
     );
     assert_eq!(
         found(json!([row("my-llm", json!(null), "active")])),
+        Listing::Unowned,
+        "a null integration_id proves nothing"
+    );
+    assert_eq!(
+        found(json!([{"id": "p", "slug": "my-llm", "status": "active"}])),
+        Listing::Unowned,
+        "nor does a missing one"
+    );
+    assert_eq!(
+        found(json!([row("my-llm", json!(701), "active")])),
+        Listing::Unowned,
+        "nor a non-string one"
+    );
+    let both = |rows: serde_json::Value| listing(&list(rows, json!(2), false), "my-llm", ours);
+    assert_eq!(
+        both(json!([
+            row("my-llm", json!(null), "active"),
+            row("my-llm", json!(ours), "active")
+        ])),
         Listing::Listed,
-        "no integration_id: the slug alone"
+        "this integration's row next to an unowned one"
+    );
+    assert_eq!(
+        both(json!([
+            row("my-llm", json!(other), "active"),
+            row("my-llm", json!(null), "active")
+        ])),
+        Listing::Unowned,
+        "an unowned live row may be ours: not another integration's"
+    );
+    assert_eq!(
+        found(json!([row("my-llm", json!(null), "archived")])),
+        Listing::Archived,
+        "an archived row is never live"
     );
     assert_eq!(
         found(json!([row("my-llm", json!(ours), "archived")])),

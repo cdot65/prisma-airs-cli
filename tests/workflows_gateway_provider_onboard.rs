@@ -937,6 +937,28 @@ fn gateway_provider_onboard_skips_an_already_allowlisted_host_and_skip_egress_al
             .contains("--skip-egress-allowlist"),
         "{receipt}"
     );
+
+    // The hint to allowlist the host by hand names an explicit --tenant (the write must
+    // reach the tenant this run used).
+    let f = Fx::new();
+    let key = f.key_file();
+    let mut args = vec!["--tenant", "dev"];
+    let rest = create_args(
+        &key,
+        &["--skip-egress-allowlist", "--dry-run", "--output", "json"],
+    );
+    args.extend(rest);
+    let out = f.run(&args);
+    out.assert_success();
+    let receipt = out.json();
+    let egress = step(&receipt, "egress_allowlist");
+    assert!(
+        egress[0]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("with 'airs --tenant dev gateway egress-allowlist create --domain <host>'"),
+        "{receipt}"
+    );
 }
 
 #[test]
@@ -1128,13 +1150,16 @@ fn gateway_provider_onboard_verifies_only_a_live_provider_of_this_integration() 
     let other = u(702);
     let check = format!("airs gateway providers list --workspace {}", u(1));
 
-    // Verified: the slug of this integration, not archived; a row that names no
-    // integration matches on the slug alone; a clashing row next to it does not matter.
+    // Verified: the slug of this integration, not archived; a clashing row, or one that
+    // names no integration, next to it does not matter.
     for rows in [
         vec![provider_row("openai-prod", Some(&integration), "active")],
-        vec![provider_row("openai-prod", None, "active")],
         vec![
             provider_row("openai-prod", Some(&other), "active"),
+            provider_row("openai-prod", Some(&integration), "active"),
+        ],
+        vec![
+            provider_row("openai-prod", None, "active"),
             provider_row("openai-prod", Some(&integration), "active"),
         ],
     ] {
@@ -1200,6 +1225,52 @@ fn gateway_provider_onboard_verifies_only_a_live_provider_of_this_integration() 
         out.stderr
     );
     assert!(!out.stderr.contains("not listed"), "{}", out.stderr);
+
+    // A live row with the slug that names no integration (the optional `integration_id`
+    // left out) cannot prove it is this integration's provider: never verified, and not
+    // "missing" either.
+    let out = reuse_with_providers(provider_list(
+        vec![provider_row("openai-prod", None, "active")],
+        None,
+        false,
+    ));
+    out.assert_code(1);
+    let receipt = out.json();
+    assert_eq!(receipt["status"], "failed");
+    let verify = step(&receipt, "verify_provider");
+    assert_eq!(verify[0]["status"], "unknown", "{receipt}");
+    assert_eq!(
+        verify[0]["detail"],
+        format!(
+            "Provider 'openai-prod' could not be confirmed on workspace 'Main A': its row names no integration_id, so it cannot be matched to integration {integration}"
+        )
+    );
+    assert_eq!(receipt["resumeCommands"], json!([check]));
+    assert!(
+        out.stderr.contains(&format!(
+            "Provider 'openai-prod' could not be confirmed on workspace 'Main A' ({}): its row names no integration_id, so it cannot be matched to integration {integration}; the integration and its bindings were saved. Check it with '{check}'",
+            u(1)
+        )),
+        "{}",
+        out.stderr
+    );
+    assert!(!out.stderr.contains("not listed"), "{}", out.stderr);
+
+    // An explicit `null` is refused while decoding the list (scm-sdk 0.10.0): the step is
+    // `unknown` as for any unreadable answer, and never verified.
+    let mut null_owner = provider_row("openai-prod", None, "active");
+    null_owner["integration_id"] = Value::Null;
+    let out = reuse_with_providers(provider_list(vec![null_owner], None, false));
+    out.assert_code(1);
+    let receipt = out.json();
+    assert_eq!(receipt["status"], "failed");
+    let verify = step(&receipt, "verify_provider");
+    assert_eq!(verify[0]["status"], "unknown", "{receipt}");
+    assert_eq!(
+        verify[0]["detail"],
+        "Listing the providers of workspace 'Main A' failed"
+    );
+    assert_eq!(receipt["resumeCommands"], json!([check]));
 }
 
 #[test]

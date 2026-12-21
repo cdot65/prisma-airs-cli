@@ -113,7 +113,7 @@ airs workflows gateway-provider-onboard --existing-integration <id-or-slug> \
 - Global access is sent as false unless `--global-access true`; other workspace bindings are preserved.
 - An existing `--slug` stops before any write: rerun with `--existing-integration <slug>`.
 - `--dry-run` reads no credential, so it needs no `--key-file`/`--key-stdin`; the live run does (or a terminal prompt).
-- Verification accepts only a provider row of this integration that is not archived. A step `unknown` with "could not be confirmed … returned N of M providers" means the list was truncated, not that the provider is missing: check with `airs gateway providers list --workspace <id>`.
+- Verification accepts only a provider row whose `integration_id` is this integration and that is not archived (a row without one is `unknown`). A step `unknown` with "could not be confirmed … returned N of M providers" means the list was truncated, not that the provider is missing: check with `airs gateway providers list --workspace <id>`.
 - It warns when `gatewayInferenceEndpoint` lacks `/v1` and makes no inference call; run the printed `testCommands` yourself.
 
 Manual sequence (what the workflow runs; use it for a single step):

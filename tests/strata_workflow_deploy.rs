@@ -360,77 +360,88 @@ struct WorkflowFx {
     _shutdown: tokio::sync::oneshot::Sender<()>,
 }
 
+/// Serves the fixture routes for `state` on a loopback port: the base URL and the
+/// sender that shuts the server down.
+fn serve(state: Shared) -> (String, tokio::sync::oneshot::Sender<()>) {
+    let app = Router::new()
+        .route("/oauth2/access_token", post(token_handler))
+        .route(
+            "/config/operations/v1/config-versions/candidate:push",
+            post(candidate_push),
+        )
+        .route("/config/operations/v1/jobs/{job_id}", get(get_job))
+        .route(
+            "/config/deployment/v1/shared-infrastructure-settings",
+            get(get_shared_infra).put(put_shared_infra),
+        )
+        .route(
+            "/sse/config/v1/mobile-agent/locations",
+            get(get_mu_locations).put(put_mu_locations),
+        )
+        .route(
+            "/sse/config/v1/mobile-agent/enable",
+            get(get_mu_enable).post(post_mu_enable),
+        )
+        .route(
+            "/config/{plane}/v1/{resource}",
+            get(list_any).post(create_any).put(update_by_name),
+        )
+        .route(
+            "/config/{plane}/v1/{resource}/{id}",
+            axum::routing::put(update_any),
+        )
+        .with_state(state);
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async move {
+            let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+            let _ = axum::serve(listener, app)
+                .with_graceful_shutdown(async {
+                    let _ = rx.await;
+                })
+                .await;
+        });
+    });
+
+    (format!("http://{addr}"), tx)
+}
+
+/// A tenant file whose Strata and token endpoints point at `base`.
+fn tenant_file(base: &str) -> String {
+    let mut tenant = format!(
+        "mgmtClientId = \"cid-{TSG}\"\n\
+         mgmtClientSecret = \"FAKE-SECRET-{TSG}\"\n\
+         mgmtTsgId = \"{TSG}\"\n"
+    );
+    for key in airs_test_harness::store::RUST_ENDPOINT_KEYS {
+        let value = match key {
+            "strataEndpoint" => base.to_owned(),
+            "strataTokenEndpoint" | "mgmtTokenEndpoint" => {
+                format!("{base}/oauth2/access_token")
+            }
+            _ => format!("{base}/unused/{key}"),
+        };
+        tenant.push_str(&format!("{key} = \"{value}\"\n"));
+    }
+    tenant
+}
+
 impl WorkflowFx {
     fn start() -> Self {
         let state: Shared = Arc::new(Mutex::new(Store::default()));
-        let app = Router::new()
-            .route("/oauth2/access_token", post(token_handler))
-            .route(
-                "/config/operations/v1/config-versions/candidate:push",
-                post(candidate_push),
-            )
-            .route("/config/operations/v1/jobs/{job_id}", get(get_job))
-            .route(
-                "/config/deployment/v1/shared-infrastructure-settings",
-                get(get_shared_infra).put(put_shared_infra),
-            )
-            .route(
-                "/sse/config/v1/mobile-agent/locations",
-                get(get_mu_locations).put(put_mu_locations),
-            )
-            .route(
-                "/sse/config/v1/mobile-agent/enable",
-                get(get_mu_enable).post(post_mu_enable),
-            )
-            .route(
-                "/config/{plane}/v1/{resource}",
-                get(list_any).post(create_any).put(update_by_name),
-            )
-            .route(
-                "/config/{plane}/v1/{resource}/{id}",
-                axum::routing::put(update_any),
-            )
-            .with_state(state.clone());
-
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
-        std::thread::spawn(move || {
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .unwrap();
-            rt.block_on(async move {
-                let listener = tokio::net::TcpListener::from_std(listener).unwrap();
-                let _ = axum::serve(listener, app)
-                    .with_graceful_shutdown(async {
-                        let _ = rx.await;
-                    })
-                    .await;
-            });
-        });
-
-        let base = format!("http://{addr}");
+        let (base, shutdown) = serve(state.clone());
         let sandbox = Sandbox::new();
-        let mut tenant = format!(
-            "mgmtClientId = \"cid-{TSG}\"\n\
-             mgmtClientSecret = \"FAKE-SECRET-{TSG}\"\n\
-             mgmtTsgId = \"{TSG}\"\n"
-        );
-        for key in airs_test_harness::store::RUST_ENDPOINT_KEYS {
-            let value = match key {
-                "strataEndpoint" => base.clone(),
-                "strataTokenEndpoint" | "mgmtTokenEndpoint" => {
-                    format!("{base}/oauth2/access_token")
-                }
-                _ => format!("{base}/unused/{key}"),
-            };
-            tenant.push_str(&format!("{key} = \"{value}\"\n"));
-        }
         let index = airs_test_harness::store::index_toml(&[("prod", TSG)], Some("prod"));
         sandbox.write_store_raw(index.as_bytes(), 0o600);
-        sandbox.write_tenant_file_raw("prod", tenant.as_bytes(), 0o600);
+        sandbox.write_tenant_file_raw("prod", tenant_file(&base).as_bytes(), 0o600);
         sandbox.add_secret("strata client secret", &format!("FAKE-SECRET-{TSG}"));
         sandbox.add_secret("strata bearer token", TOKEN);
         sandbox.add_secret("egress IP notification API key", EGRESS_KEY);
@@ -438,8 +449,21 @@ impl WorkflowFx {
         Self {
             sandbox,
             state,
-            _shutdown: tx,
+            _shutdown: shutdown,
         }
+    }
+
+    /// Registers a second tenant, `dev`, on its own fixture server and makes it the active
+    /// tenant, so `prod` is reached only through an explicit `--tenant prod`.
+    fn add_active_dev_tenant(&self) -> (Shared, tokio::sync::oneshot::Sender<()>) {
+        let state: Shared = Arc::new(Mutex::new(Store::default()));
+        let (base, shutdown) = serve(state.clone());
+        let index =
+            airs_test_harness::store::index_toml(&[("prod", TSG), ("dev", TSG)], Some("dev"));
+        self.sandbox.write_store_raw(index.as_bytes(), 0o600);
+        self.sandbox
+            .write_tenant_file_raw("dev", tenant_file(&base).as_bytes(), 0o600);
+        (state, shutdown)
     }
 
     fn run(&self, args: &[&str]) -> Run {
@@ -1158,7 +1182,7 @@ fn strata_deploy_failed_push_resumes_with_a_runnable_strata_commit() {
     assert_eq!(
         receipt["resumeCommands"],
         json!([
-            "airs strata commit --folder Shared --folder 'Mobile Users' --description 'Ops'\\'' wave $HOME `id`'"
+            "airs --tenant prod strata commit --folder Shared --folder 'Mobile Users' --description 'Ops'\\'' wave $HOME `id`'"
         ])
     );
 
@@ -1215,7 +1239,7 @@ fn strata_deploy_failed_commit_wait_resumes_with_a_runnable_strata_commit_wait()
     assert_eq!(
         receipt["resumeCommands"],
         json!([
-            "airs strata commit --folder 'Remote Networks' --description 'Ops'\\'' wave' --admin ops@example.com --wait --timeout 60 --poll-interval 1"
+            "airs --tenant prod strata commit --folder 'Remote Networks' --description 'Ops'\\'' wave' --admin ops@example.com --wait --timeout 60 --poll-interval 1"
         ])
     );
 
@@ -1228,4 +1252,93 @@ fn strata_deploy_failed_commit_wait_resumes_with_a_runnable_strata_commit_wait()
     assert_eq!(store.commits[1], store.commits[0]);
     assert_eq!(store.commits[1]["admin"], json!(["ops@example.com"]));
     assert_eq!(store.collections["objects/tags"].len(), 1);
+}
+
+// ---------------------------------------------------------------------------
+// Recovery commands keep the tenant the run used (9.8.1 review, Forgejo #20)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn strata_deploy_recovery_commands_keep_the_explicit_tenant() {
+    let fx = WorkflowFx::start();
+    let (dev, _dev_server) = fx.add_active_dev_tenant();
+    fx.state.lock().unwrap().commit_fail = true;
+    let dir = write_files(
+        &fx,
+        "two-tenants",
+        &[
+            ("shared-infra.yaml", SHARED_INFRA_FILE),
+            ("locations.yaml", LOCATIONS_FILE),
+        ],
+    );
+
+    // `prod` is not the active tenant: only the explicit flag selects it.
+    let failed = fx.run(&[
+        "--tenant",
+        "prod",
+        "workflows",
+        "strata-deploy",
+        "--dir",
+        dir.to_str().unwrap(),
+        "--commit",
+        "--description",
+        "review",
+        "--output",
+        "json",
+    ]);
+    failed.assert_code(1);
+    let receipt = failed.json();
+    assert_eq!(
+        receipt["resumeCommands"],
+        json!([
+            "airs --tenant prod strata commit --folder Shared --folder 'Mobile Users' --description review"
+        ]),
+        "{receipt}"
+    );
+
+    // Pasted as printed (with `dev` still active), the resume pushes `prod` again and
+    // never reaches `dev`.
+    fx.state.lock().unwrap().commit_fail = false;
+    let resumed = run_resume(&fx, receipt["resumeCommands"][0].as_str().unwrap());
+    resumed.assert_success();
+    assert_eq!(fx.state.lock().unwrap().commits.len(), 2);
+    let dev = dev.lock().unwrap();
+    assert!(dev.commits.is_empty(), "the active tenant was committed");
+    assert!(dev.shared_infra_puts.is_empty() && dev.mu_locations_puts.is_empty());
+}
+
+#[test]
+fn strata_deploy_commit_job_hint_names_the_tenant() {
+    let fx = WorkflowFx::start();
+    let (dev, _dev_server) = fx.add_active_dev_tenant();
+    let dir = write_files(&fx, "job-hint", &[("shared-infra.yaml", SHARED_INFRA_FILE)]);
+    let out = fx.run(&[
+        "--tenant",
+        "prod",
+        "workflows",
+        "strata-deploy",
+        "--dir",
+        dir.to_str().unwrap(),
+        "--commit",
+        "--description",
+        "review",
+        "--output",
+        "json",
+    ]);
+    out.assert_success();
+    let receipt = out.json();
+    let commit = receipt["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|step| step["step"] == "commit")
+        .unwrap();
+    assert!(
+        commit["detail"]
+            .as_str()
+            .unwrap()
+            .contains("run `airs --tenant prod strata jobs wait 4201` to monitor"),
+        "{commit}"
+    );
+    assert!(dev.lock().unwrap().commits.is_empty());
 }

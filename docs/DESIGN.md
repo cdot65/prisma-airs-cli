@@ -18536,10 +18536,13 @@ Everything that needs no tenant is checked before the tenant is read, in this or
    `override_existing_workspace_access: false`, `create_default_provider: true`,
    `default_provider_slug: <integration slug>`.
 7. Verification: `GET <data>/providers?workspace_id=<uuid>` per workspace must list a row
-   whose `slug` is the integration slug, whose `integration_id` (when it is a string) is the
+   whose `slug` is the integration slug, whose `integration_id` is the string id of the
    created or reused integration (case-insensitive), and whose `status` is not `archived`
    (from 9.8.1; 9.8.0 compared the slug only). A slug row of another integration or an
-   archived one fails the step with that reason. When no row matches and the answer is
+   archived one fails the step with that reason. A live slug row that leaves the optional
+   `integration_id` out cannot be matched, so the step is `unknown` (`… its row names no
+   integration_id, so it cannot be matched to integration <id>`), never `verified`; an
+   explicit `null` is refused while the SDK decodes the list, which is also `unknown`. When no row matches and the answer is
    incomplete (`has_more: true`, or a `total` above its rows; the API offers no
    continuation), the step is `unknown`: `Provider '<slug>' could not be confirmed on
    workspace <ws>: the service returned <n> of <total> providers …`, never "not listed".

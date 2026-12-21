@@ -21,6 +21,9 @@ use std::time::Duration;
 pub struct StrataConnection {
     pub config: TenantConfig,
     pub clients: StrataClients,
+    /// The name of the tenant the connection was made for (the explicit `--tenant`, else
+    /// the active tenant), so recovery commands can name it.
+    pub tenant: String,
 }
 
 /// Load the selected tenant, verify Strata credentials (`strataBearerToken` or `mgmt*`),
@@ -47,6 +50,7 @@ pub async fn connect(
     Ok(StrataConnection {
         config: loaded.config,
         clients,
+        tenant: tenant_name,
     })
 }
 
