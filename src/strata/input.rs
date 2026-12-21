@@ -264,6 +264,29 @@ pub fn read_object_file(path: &str) -> Result<Map<String, Value>, CliError> {
     }
 }
 
+/// Read a tenant-singleton `load` file: one JSON/YAML object, bare or nested under
+/// `wrapper_key` (`{"<wrapper_key>": {...}}`). A list, a scalar, or a wrapper holding
+/// anything but one object exits `2`.
+pub fn read_singleton_file(path: &str, wrapper_key: &str) -> Result<Map<String, Value>, CliError> {
+    let Value::Object(mut map) = read_document(path)? else {
+        return Err(CliError::usage(format!(
+            "{path}: expected one YAML/JSON object (a singleton file holds one object, not a list)"
+        )));
+    };
+    if map.len() == 1 && map.contains_key(wrapper_key) {
+        map = match map.remove(wrapper_key) {
+            Some(Value::Object(inner)) => inner,
+            _ => {
+                return Err(CliError::usage(format!(
+                    "{path}: '{wrapper_key}' must hold one object, not a list"
+                )));
+            }
+        };
+    }
+    reject_unsafe_keys(&map, "--file")?;
+    Ok(map)
+}
+
 /// Specification of a CLI secret input supporting all 4 modes of `docs/STRATA_CLI_DESIGN.md` §4.4:
 /// `--<flag>-stdin`, `--<flag>-file <path>`, hidden TTY prompt (when `required`), or plaintext
 /// `--<flag> <value>` (emits a stderr warning). Always registers resolved secrets in `SecretSet`.
@@ -511,6 +534,41 @@ fn reject_unsafe_keys(map: &Map<String, Value>, flag: &str) -> Result<(), CliErr
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_singleton_file_is_one_object_bare_or_under_its_wrapper() {
+        let dir = crate::test_support::TempDir::new("singleton");
+        let write = |name: &str, body: &str| {
+            let path = dir.join(name);
+            std::fs::write(&path, body).unwrap();
+            path.to_str().unwrap().to_owned()
+        };
+        let bare = write("bare.yaml", "region: []\n");
+        let wrapped = write("wrapped.json", r#"{"w": {"region": []}}"#);
+        let with_sibling = write("sibling.json", r#"{"w": {"a": 1}, "b": 2}"#);
+        let list = write("list.json", r#"[{"region": []}]"#);
+        let wrapped_list = write("wrapped-list.json", r#"{"w": [{"region": []}]}"#);
+        let unsafe_key = write("unsafe.json", r#"{"w": {"__proto__": {}}}"#);
+        assert_eq!(
+            Value::Object(read_singleton_file(&bare, "w").unwrap()),
+            json!({"region": []})
+        );
+        assert_eq!(
+            Value::Object(read_singleton_file(&wrapped, "w").unwrap()),
+            json!({"region": []})
+        );
+        // A wrapper key next to other keys is a field like any other.
+        assert_eq!(
+            Value::Object(read_singleton_file(&with_sibling, "w").unwrap()),
+            json!({"w": {"a": 1}, "b": 2})
+        );
+        for path in [&list, &wrapped_list, &unsafe_key] {
+            assert!(
+                matches!(read_singleton_file(path, "w"), Err(CliError::Usage(_))),
+                "{path}"
+            );
+        }
+    }
 
     #[test]
     fn parse_list_merges_repeated_and_comma_values() {

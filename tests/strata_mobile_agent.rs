@@ -1797,3 +1797,397 @@ fn infrastructure_settings_and_tunnel_profiles_crud_backup_load_and_scm_alias() 
     let report: Value = serde_json::from_str(&loaded.stdout).unwrap();
     assert_eq!(report["created"], 1);
 }
+
+// ---------------------------------------------------------------------------
+// locations backup / load (Forgejo #11)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn mobile_users_locations_backup_then_load_dry_run_reports_no_drift() {
+    let fx = MobileAgentFx::start();
+    let expected = json!({
+        "region": [
+            {"name": "americas", "locations": ["us-east-1", "us-west-2"]},
+            {"name": "europe", "locations": ["eu-west-2"]}
+        ]
+    });
+    let path = fx.sandbox.cwd().join("locations.yaml");
+    let path_text = path.to_str().unwrap();
+
+    let backup = fx.run_write(&[
+        "strata",
+        "mobile-agent",
+        "locations",
+        "backup",
+        "--file",
+        path_text,
+    ]);
+    backup.assert_success();
+    assert!(backup.stdout.is_empty(), "{}", backup.stdout);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let saved: Value = serde_saphyr::from_str(&text).unwrap();
+    assert_eq!(saved, expected);
+
+    let refused = fx.run_write(&[
+        "strata",
+        "mobile-agent",
+        "locations",
+        "backup",
+        "--file",
+        path_text,
+    ]);
+    refused.assert_code(1);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+
+    let to_stdout = fx.run(&[
+        "strata",
+        "mobile-agent",
+        "mobile-users-locations",
+        "backup",
+        "--format",
+        "json",
+    ]);
+    to_stdout.assert_success();
+    assert_eq!(to_stdout.json(), expected);
+
+    let dry = fx.run(&[
+        "strata",
+        "mobile-agent",
+        "locations",
+        "load",
+        "--file",
+        path_text,
+        "--dry-run",
+        "--output",
+        "json",
+    ]);
+    dry.assert_success();
+    assert_eq!(
+        dry.json(),
+        json!({
+            "dryRun": true,
+            "resource": "mobile-users-locations",
+            "changed": [],
+            "request": expected
+        })
+    );
+    let via_scm = fx.run_scm(&[
+        "strata",
+        "mobile-agent",
+        "locations",
+        "load",
+        "--file",
+        path_text,
+        "--dry-run",
+        "--output",
+        "json",
+    ]);
+    via_scm.assert_success();
+    assert_eq!(via_scm.stdout, dry.stdout);
+
+    let live = fx.run(&[
+        "strata",
+        "mobile-agent",
+        "location",
+        "load",
+        "--file",
+        path_text,
+        "--output",
+        "json",
+    ]);
+    live.assert_success();
+    assert_eq!(live.json()["updated"], false);
+    assert_eq!(live.json()["changed"], json!([]));
+    let store = fx.state.lock().unwrap();
+    assert!(store.mu_locations_puts.is_empty());
+    assert!(
+        store
+            .mu_locations_folders
+            .iter()
+            .all(|f| f.as_deref() == Some("Mobile Users"))
+    );
+}
+
+#[test]
+fn mobile_users_locations_load_replaces_the_regions_in_one_put() {
+    let fx = MobileAgentFx::start();
+    let desired = json!({"region": [{"name": "apac", "locations": ["ap-south-1"]}]});
+    let path = fx.sandbox.cwd().join("desired.json");
+    std::fs::write(
+        &path,
+        serde_json::to_vec(&json!({
+            "mobile_users_locations": {
+                "folder": "Mobile Users",
+                "region": desired["region"].clone()
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let dry = fx.run(&[
+        "strata",
+        "mobile-agent",
+        "locations",
+        "load",
+        "--file",
+        path.to_str().unwrap(),
+        "--dry-run",
+        "--output",
+        "json",
+    ]);
+    dry.assert_success();
+    assert_eq!(dry.json()["changed"], json!(["region"]));
+    assert_eq!(dry.json()["request"], desired);
+    assert!(fx.state.lock().unwrap().mu_locations_puts.is_empty());
+
+    let loaded = fx.run(&[
+        "strata",
+        "mobile-agent",
+        "locations",
+        "load",
+        "--file",
+        path.to_str().unwrap(),
+        "--output",
+        "json",
+    ]);
+    loaded.assert_success();
+    assert!(loaded.stderr.contains("folder"), "{}", loaded.stderr);
+    let report = loaded.json();
+    assert_eq!(report["dryRun"], false);
+    assert_eq!(report["updated"], true);
+    assert_eq!(report["changed"], json!(["region"]));
+    assert_eq!(report["settings"], desired);
+    let store = fx.state.lock().unwrap();
+    assert_eq!(store.mu_locations_puts, vec![desired]);
+    assert_eq!(
+        store.mu_locations_folders.last().unwrap().as_deref(),
+        Some("Mobile Users")
+    );
+}
+
+#[test]
+fn mobile_users_locations_load_that_leaves_no_location_needs_force_off_a_terminal() {
+    let fx = MobileAgentFx::start();
+    let dir = fx.sandbox.root();
+    let files = [
+        ("empty.json", r#"{"region": []}"#),
+        (
+            "wrapped-empty.json",
+            r#"{"mobile_users_locations": {"region": []}}"#,
+        ),
+        (
+            "emptied.yaml",
+            "region:\n  - name: americas\n    locations: []\n  - name: europe\n",
+        ),
+    ];
+    for (name, body) in files {
+        std::fs::write(dir.join(name), body).unwrap();
+    }
+    let path = |name: &str| dir.join(name).to_string_lossy().into_owned();
+
+    // Off a terminal and without --force, refused before the tenant is read.
+    for (name, _) in files {
+        let file = path(name);
+        let ran = fx.run(&[
+            "strata",
+            "mobile-agent",
+            "locations",
+            "load",
+            "--file",
+            &file,
+        ]);
+        assert_eq!(ran.code, 2, "{name}: {}", ran.stderr);
+        assert!(ran.stderr.contains("--force"), "{name}: {}", ran.stderr);
+        assert!(ran.stdout.is_empty(), "{name}: {}", ran.stdout);
+    }
+    assert!(fx.state.lock().unwrap().mu_locations_folders.is_empty());
+
+    // --dry-run never prompts and never writes.
+    let empty = path("empty.json");
+    let dry = fx.run(&[
+        "strata",
+        "mobile-agent",
+        "locations",
+        "load",
+        "--file",
+        &empty,
+        "--dry-run",
+        "--output",
+        "json",
+    ]);
+    dry.assert_success();
+    assert_eq!(
+        dry.json(),
+        json!({
+            "dryRun": true,
+            "resource": "mobile-users-locations",
+            "changed": ["region"],
+            "request": {"region": []}
+        })
+    );
+    assert!(fx.state.lock().unwrap().mu_locations_puts.is_empty());
+
+    // --force sends the empty list once; a second load has nothing to change.
+    let forced = fx.run(&[
+        "strata",
+        "mobile-agent",
+        "locations",
+        "load",
+        "--file",
+        &empty,
+        "--force",
+        "--output",
+        "json",
+    ]);
+    forced.assert_success();
+    assert_eq!(forced.json()["updated"], true);
+    let again = fx.run(&[
+        "strata",
+        "mobile-agent",
+        "locations",
+        "load",
+        "--file",
+        &empty,
+        "--force",
+        "--output",
+        "json",
+    ]);
+    again.assert_success();
+    assert_eq!(again.json()["updated"], false);
+    assert_eq!(
+        fx.state.lock().unwrap().mu_locations_puts,
+        vec![json!({"region": []})]
+    );
+}
+
+#[test]
+fn mobile_users_locations_load_that_leaves_no_location_prompts_on_a_terminal() {
+    for (answer, puts) in [(&b"n\n"[..], 0), (&b"y\n"[..], 1)] {
+        let fx = MobileAgentFx::start();
+        let file = fx.sandbox.root().join("empty.json");
+        std::fs::write(&file, r#"{"region": []}"#).unwrap();
+        let file = file.to_string_lossy().into_owned();
+        let mut session = spawn_pty(
+            &airs(),
+            &fx.sandbox,
+            &[
+                "strata",
+                "mobile-agent",
+                "locations",
+                "load",
+                "--file",
+                &file,
+            ],
+            &RunOptions::new(),
+        );
+        session
+            .expect("? Deselect every GlobalProtect Mobile Users location on this tenant? (y/N) ");
+        assert!(fx.state.lock().unwrap().mu_locations_puts.is_empty());
+        session.send(answer);
+        let out = session.wait();
+        out.run.assert_success();
+        assert_eq!(
+            fx.state.lock().unwrap().mu_locations_puts.len(),
+            puts,
+            "{answer:?}"
+        );
+    }
+}
+
+#[test]
+fn mobile_users_locations_backup_and_load_refuse_a_multi_entry_read() {
+    let fx = MobileAgentFx::start();
+    {
+        let mut store = fx.state.lock().unwrap();
+        store.mu_locations_shape = "envelope";
+        store
+            .mu_locations
+            .push(json!({"region": [{"name": "apac", "locations": ["ap-south-1"]}]}));
+    }
+    let path = fx.sandbox.cwd().join("desired.yaml");
+    std::fs::write(
+        &path,
+        "region:\n  - name: apac\n    locations: [ap-east-1]\n",
+    )
+    .unwrap();
+
+    let backup = fx.run(&["strata", "mobile-agent", "locations", "backup"]);
+    backup.assert_code(1);
+    assert!(backup.stdout.is_empty(), "{}", backup.stdout);
+    for extra in [&[][..], &["--dry-run"][..]] {
+        let mut args = vec![
+            "strata",
+            "mobile-agent",
+            "locations",
+            "load",
+            "--file",
+            path.to_str().unwrap(),
+        ];
+        args.extend(extra.iter().copied());
+        let ran = fx.run(&args);
+        ran.assert_code(1);
+        assert!(ran.stderr.contains("entries"), "{}", ran.stderr);
+    }
+    assert!(fx.state.lock().unwrap().mu_locations_puts.is_empty());
+}
+
+#[test]
+fn mobile_users_locations_backup_and_load_usage_errors_exit_2_before_any_request() {
+    let fx = MobileAgentFx::start();
+    let dir = fx.sandbox.cwd();
+    let files = [
+        (
+            "no-region.json",
+            json!({"folder": "Mobile Users"}).to_string(),
+        ),
+        (
+            "region-object.json",
+            json!({"region": {"name": "apac"}}).to_string(),
+        ),
+        (
+            "nameless.json",
+            json!({"region": [{"locations": ["ap-south-1"]}]}).to_string(),
+        ),
+        (
+            "list.json",
+            json!([{"region": [{"name": "apac", "locations": []}]}]).to_string(),
+        ),
+        (
+            "wrapped-list.json",
+            json!({"mobile_users_locations": [{"region": []}]}).to_string(),
+        ),
+    ];
+    for (name, body) in &files {
+        std::fs::write(dir.join(name), body).unwrap();
+    }
+    let path = |name: &str| dir.join(name).to_str().unwrap().to_owned();
+    let mut cases: Vec<Vec<String>> = vec![
+        vec!["load".into()],
+        vec!["backup".into(), "--format".into(), "xml".into()],
+        vec![
+            "load".into(),
+            "--file".into(),
+            path("list.json"),
+            "--folder".into(),
+            "Mobile Users".into(),
+        ],
+        vec![
+            "load".into(),
+            "--file".into(),
+            path("list.json"),
+            "--on-conflict".into(),
+            "update".into(),
+        ],
+    ];
+    for (name, _) in &files {
+        cases.push(vec!["load".into(), "--file".into(), path(name)]);
+    }
+    for case in cases {
+        let mut args = vec!["strata", "mobile-agent", "locations"];
+        args.extend(case.iter().map(String::as_str));
+        let ran = fx.run(&args);
+        assert_eq!(ran.code, 2, "{args:?}: {}", ran.stderr);
+    }
+    assert!(fx.state.lock().unwrap().mu_locations_folders.is_empty());
+}

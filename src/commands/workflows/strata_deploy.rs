@@ -3,24 +3,37 @@
 //!
 //! Steps:
 //! 1. Discover & validate YAML/JSON resource files from `--dir` and/or `--file <resource>=<path>`
-//!    in deterministic dependency order (Objects → Identity → Network → Security).
-//! 2. Load each resource collection into Strata Cloud Manager via the typed `scm-sdk 0.8.0`
-//!    clients (honoring `--on-conflict error|skip|update`, `--position pre|post`, and container scoping).
+//!    in deterministic dependency order (Objects → Identity → Prisma Access → Network → Security).
+//! 2. Load each resource collection into Strata Cloud Manager via the typed `scm-sdk` clients
+//!    (honoring `--on-conflict error|skip|update`, `--position pre|post`, and container scoping).
 //! 3. Optionally push candidate configuration (`--commit`) and wait for the commit job (`--wait`).
+//!
+//! The Prisma Access tier (Forgejo #11) is not container-scoped: `shared-infrastructure-settings`
+//! and `mobile-users-locations` are tenant singletons (one object per file, applied with a
+//! read-modify-write that sends no `PUT` when nothing differs), and `auth-settings` is
+//! name-addressed in `folder="Mobile Users"`. A bundle holding only these keys needs no
+//! `--folder`. Before any write, a live run that deploys `auth-settings` or
+//! `mobile-users-locations` reads the Mobile Users enablement status and stops when it is
+//! off; it never enables Mobile Users. `--commit` adds `Mobile Users` and the folder the
+//! shared infrastructure settings report to the commit folders.
 //!
 //! Supports offline `--dry-run` (zero API calls, full local YAML + `scm-sdk` schema validation),
 //! structured `pretty|table|json` receipts, and actionable `resumeCommands` on partial failure.
 
 use super::{BANNER_SUBTITLE, BANNER_TITLE, StepReceipt, StepStatus, WorkflowStatus};
 use crate::cli::WorkflowStrataDeployArgs;
-use crate::clients::SINGLE_REQUEST_BUDGET;
+use crate::clients::{SINGLE_REQUEST_BUDGET, StrataClients};
 use crate::commands::Invocation;
 use crate::commands::strata::network::core::execute_nat_load;
-use crate::commands::strata::parse_positive_secs;
+use crate::commands::strata::singleton::SingletonLoad;
+use crate::commands::strata::{
+    mobile_auth_settings, mobile_users_bulk, parse_positive_secs, shared_infra,
+};
 use crate::debug::DebugPolicy;
 use crate::error::{CliError, InterruptContext, Operation};
 use crate::gateway::{views, withhold};
 use crate::json::OValue;
+use crate::modelsec::uv::shell_word;
 use crate::output::{self, Format, terminal_safe};
 use crate::render::{pretty, table};
 use crate::store::PROGRAM;
@@ -33,19 +46,21 @@ use crate::strata::crud::execute_load;
 use crate::strata::input::parse_list;
 use crate::strata::rulebase::{execute_rule_load, parse_rulebase};
 use crate::strata::{connect, map_error, read_options, strip_id};
+use scm::prisma_access::PrismaAccessClient;
+use scm::prisma_access::mobile_agent::MOBILE_USERS_FOLDER;
 use scm::strata::JobPollOptions;
 use scm::strata::operations::models::candidate_push::CandidatePushRequestModel;
 use scm::strata::{Container, Rulebase, StrataClient};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
-use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Duration;
 
 /// Ordered Strata resource kinds supported by `workflows strata-deploy`.
 ///
 /// The discriminant order defines the deterministic dependency load order:
-/// leaf objects -> groups -> identity -> network profiles/interfaces -> tunnels/zones/routers/rules -> security profiles -> security rulebases.
+/// leaf objects -> groups -> identity -> Prisma Access settings -> network profiles/interfaces
+/// -> tunnels/zones/routers/rules -> security profiles -> security rulebases.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DeployResource {
     // Tier 1: Leaf objects
@@ -69,6 +84,11 @@ pub enum DeployResource {
     TacacsProfiles,
     KerberosProfiles,
     AuthProfiles,
+    // Tier 3b: Prisma Access settings (not container-scoped; `auth-settings` follows the
+    // authentication profiles it names)
+    SharedInfrastructureSettings,
+    AuthSettings,
+    MobileUsersLocations,
     // Tier 4: Network profiles & routing building blocks
     InterfaceManagementProfiles,
     IkeCryptoProfiles,
@@ -139,6 +159,9 @@ impl DeployResource {
             Self::TacacsProfiles => "tacacs-profiles",
             Self::KerberosProfiles => "kerberos-profiles",
             Self::AuthProfiles => "auth-profiles",
+            Self::SharedInfrastructureSettings => shared_infra::RESOURCE,
+            Self::AuthSettings => "auth-settings",
+            Self::MobileUsersLocations => "mobile-users-locations",
             Self::InterfaceManagementProfiles => "interface-management-profiles",
             Self::IkeCryptoProfiles => "ike-crypto-profiles",
             Self::IpsecCryptoProfiles => "ipsec-crypto-profiles",
@@ -205,6 +228,15 @@ impl DeployResource {
             "tacacs-profiles" | "tacacs-server-profiles" => Some(Self::TacacsProfiles),
             "kerberos-profiles" | "kerberos-server-profiles" => Some(Self::KerberosProfiles),
             "auth-profiles" | "authentication-profiles" => Some(Self::AuthProfiles),
+            "shared-infrastructure-settings"
+            | "shared-infrastructure"
+            | "shared-infra"
+            | "shared-infrastructure-setting" => Some(Self::SharedInfrastructureSettings),
+            "auth-settings"
+            | "authentication-settings"
+            | "auth-setting"
+            | "authentication-setting" => Some(Self::AuthSettings),
+            "mobile-users-locations" | "locations" | "location" => Some(Self::MobileUsersLocations),
             "interface-management-profiles" => Some(Self::InterfaceManagementProfiles),
             "ike-crypto-profiles" => Some(Self::IkeCryptoProfiles),
             "ipsec-crypto-profiles" => Some(Self::IpsecCryptoProfiles),
@@ -253,8 +285,24 @@ impl DeployResource {
         }
     }
 
+    /// A Prisma Access tier key: not scoped by `--folder`/`--snippet`/`--device`.
+    pub fn is_prisma_access(self) -> bool {
+        matches!(
+            self,
+            Self::SharedInfrastructureSettings | Self::AuthSettings | Self::MobileUsersLocations
+        )
+    }
+
+    /// A key that needs GlobalProtect Mobile Users enabled (folder `Mobile Users`).
+    pub fn needs_mobile_users(self) -> bool {
+        matches!(self, Self::AuthSettings | Self::MobileUsersLocations)
+    }
+
     fn wrapper_key(self) -> String {
         match self {
+            Self::SharedInfrastructureSettings => shared_infra::WRAPPER.to_owned(),
+            Self::AuthSettings => mobile_auth_settings::WRAPPER.to_owned(),
+            Self::MobileUsersLocations => mobile_users_bulk::WRAPPER.to_owned(),
             Self::AntiSpyware => "anti_spyware_profiles".to_owned(),
             Self::DnsSecurity => "dns_security_profiles".to_owned(),
             Self::FileBlocking => "file_blocking_profiles".to_owned(),
@@ -439,11 +487,35 @@ fn resolve_sources(plan: &StrataDeployPlan) -> Result<Vec<DeploySource>, CliErro
     Ok(sources)
 }
 
-/// Validate every resource item locally against its exact `scm-sdk 0.8.0` CreateModel schema.
+/// Validate every resource item locally against its exact `scm-sdk` CreateModel schema (the
+/// Prisma Access singletons: one object checked like their `load`). Returns the item count
+/// and, for a singleton, the warning that names the file keys it leaves out.
 fn validate_source_offline(
     source: &DeploySource,
     container: Option<&Container>,
-) -> Result<usize, CliError> {
+) -> Result<(usize, Option<String>), CliError> {
+    match source.resource {
+        DeployResource::SharedInfrastructureSettings => {
+            let (_, ignored) = shared_infra::read_load_file(&source.path)?;
+            return Ok((1, shared_infra::ignored_warning(&source.path, &ignored)));
+        }
+        DeployResource::MobileUsersLocations => {
+            let (region, ignored) = mobile_users_bulk::read_load_file(&source.path)?;
+            // A bundle has no `--force` or prompt, so it never deselects every location.
+            if mobile_users_bulk::leaves_no_location_selected(&region) {
+                return Err(CliError::usage(format!(
+                    "{}: this file leaves no Mobile Users location selected, which strata-deploy does not do; run `{PROGRAM} strata mobile-agent locations load --file {}` (it asks for confirmation) instead",
+                    source.path,
+                    shell_word(&source.path)
+                )));
+            }
+            return Ok((
+                1,
+                mobile_users_bulk::ignored_warning(&source.path, &ignored),
+            ));
+        }
+        _ => {}
+    }
     let items = parse_load_items(&source.path, &source.resource.wrapper_key())?;
     for (idx, mut item) in items.iter().cloned().enumerate() {
         let name = item
@@ -458,7 +530,18 @@ fn validate_source_offline(
                     source.resource.canonical_slug()
                 ))
             })?;
-        if let Some(c) = container {
+        if source.resource == DeployResource::AuthSettings {
+            // Authentication settings live in `Mobile Users`; any other folder is refused.
+            if item
+                .get("folder")
+                .is_some_and(|folder| folder.as_str() != Some(MOBILE_USERS_FOLDER))
+            {
+                return Err(CliError::usage(format!(
+                    "{}: auth-settings '{name}' must be in folder '{MOBILE_USERS_FOLDER}' (leave folder out)",
+                    source.path
+                )));
+            }
+        } else if let Some(c) = container {
             apply_container_to_object(&mut item, c);
         }
         strip_id(&mut item);
@@ -470,7 +553,7 @@ fn validate_source_offline(
             ))
         })?;
     }
-    Ok(items.len())
+    Ok((items.len(), None))
 }
 
 fn check_model<T: DeserializeOwned>(item: &Map<String, Value>) -> Result<(), serde_json::Error> {
@@ -482,6 +565,8 @@ fn validate_create_schema(
     resource: DeployResource,
     item: &Map<String, Value>,
 ) -> Result<(), serde_json::Error> {
+    use scm::prisma_access::deployment::models as depm;
+    use scm::prisma_access::mobile_agent::models as mam;
     use scm::strata::identity::models as idm;
     use scm::strata::network::models as netm;
     use scm::strata::objects::models as objm;
@@ -531,6 +616,15 @@ fn validate_create_schema(
         }
         DeployResource::AuthProfiles => {
             check_model::<idm::authentication_profiles::AuthenticationProfileCreateModel>(item)
+        }
+        DeployResource::SharedInfrastructureSettings => check_model::<
+            depm::shared_infrastructure_settings::SharedInfrastructureSettingsUpdateModel,
+        >(item),
+        DeployResource::AuthSettings => {
+            check_model::<mam::auth_settings::AuthSettingsCreateModel>(item)
+        }
+        DeployResource::MobileUsersLocations => {
+            check_model::<mam::mobile_users_locations::MobileUsersLocationsModel>(item)
         }
         DeployResource::InterfaceManagementProfiles => check_model::<
             netm::interface_management_profile::InterfaceManagementProfileCreateModel,
@@ -1387,7 +1481,120 @@ async fn load_one_source(
             )
             .await
         }
+        DeployResource::SharedInfrastructureSettings
+        | DeployResource::AuthSettings
+        | DeployResource::MobileUsersLocations => {
+            unreachable!("the Prisma Access tier loads through load_source")
+        }
     }
+}
+
+/// What loading one file did.
+enum SourceOutcome {
+    Collection(LoadReport),
+    Singleton(SingletonLoad),
+}
+
+impl SourceOutcome {
+    fn detail(&self, path: &str) -> String {
+        match self {
+            Self::Collection(report) => format!(
+                "created={}, updated={}, skipped={} ({path})",
+                report.created, report.updated, report.skipped
+            ),
+            Self::Singleton(load) if load.updated() => {
+                format!("updated {} ({path})", load.changed.join(", "))
+            }
+            Self::Singleton(_) => format!("unchanged; nothing was sent ({path})"),
+        }
+    }
+}
+
+/// Load one file: the Prisma Access tier through its own clients (no container), every
+/// other key through [`load_one_source`].
+async fn load_source(
+    clients: &StrataClients,
+    invocation: &mut Invocation,
+    source: &DeploySource,
+    container: Option<Container>,
+    default_folder: Option<&str>,
+    position: Rulebase,
+    on_conflict: OnConflict,
+) -> Result<SourceOutcome, CliError> {
+    let pa = &clients.prisma_access;
+    match source.resource {
+        DeployResource::SharedInfrastructureSettings => {
+            let (fields, _) = shared_infra::read_load_file(&source.path)?;
+            let client = pa.shared_infrastructure_settings();
+            shared_infra::load_settings(&client, invocation, fields, false)
+                .await
+                .map(SourceOutcome::Singleton)
+        }
+        DeployResource::AuthSettings => mobile_auth_settings::execute_load(
+            &pa.auth_settings(),
+            invocation,
+            &source.path,
+            false,
+            on_conflict,
+        )
+        .await
+        .map(SourceOutcome::Collection),
+        DeployResource::MobileUsersLocations => {
+            let (region, _) = mobile_users_bulk::read_load_file(&source.path)?;
+            let client = pa
+                .mobile_users_locations()
+                .map_err(|e| map_error(invocation, &e, Operation::Write, SINGLE_REQUEST_BUDGET))?;
+            // Validation refused a file that leaves no location selected, so the
+            // confirmation gate never applies here.
+            match mobile_users_bulk::load_locations(&client, invocation, region, false, false)
+                .await?
+            {
+                Some(outcome) => Ok(SourceOutcome::Singleton(outcome)),
+                None => Err(CliError::operational(format!(
+                    "{}: declined; nothing was sent",
+                    source.path
+                ))),
+            }
+        }
+        _ => load_one_source(
+            &clients.strata,
+            invocation,
+            source,
+            container,
+            default_folder,
+            position,
+            on_conflict,
+        )
+        .await
+        .map(SourceOutcome::Collection),
+    }
+}
+
+/// The command that turns Mobile Users on, named in the precondition hints.
+fn enable_command() -> String {
+    format!("{PROGRAM} strata mobile-agent enablement enable")
+}
+
+/// Read the Mobile Users enablement status; stop (exit 1) when it is off. Never enables it.
+async fn require_mobile_users(
+    pa: &PrismaAccessClient,
+    invocation: &Invocation,
+) -> Result<(), CliError> {
+    let client = pa
+        .mobile_users_enable()
+        .map_err(|e| map_error(invocation, &e, Operation::Read, SINGLE_REQUEST_BUDGET))?;
+    let opts = read_options()?;
+    let status = client
+        .get(Some(&opts))
+        .await
+        .map_err(|e| map_error(invocation, &e, Operation::Read, SINGLE_REQUEST_BUDGET))?;
+    if status.enabled {
+        return Ok(());
+    }
+    Err(CliError::operational(format!(
+        "GlobalProtect Mobile Users is not enabled on this tenant, so auth-settings and mobile-users-locations cannot be deployed; nothing was written. Enable it with `{}` (this cannot be undone), then re-run",
+        enable_command()
+    )))
 }
 
 struct StrataDeployReceipt {
@@ -1547,9 +1754,15 @@ fn render_deploy_receipt(
     }
 }
 
+/// The folders `--commit` pushes. An explicit `--commit-folder` wins. Otherwise the
+/// container's folder (required, as before, when the bundle holds folder-scoped keys) and
+/// then `pa_folders`, the folders the Prisma Access tier touches, de-duplicated in order.
+/// A commit with no folder exits `2`: a folder name is never guessed.
 fn resolve_commit_folders(
     plan: &StrataDeployPlan,
     resolved_container: Option<&Container>,
+    scoped: bool,
+    pa_folders: &[String],
 ) -> Result<Vec<String>, CliError> {
     if !plan.commit {
         return Ok(Vec::new());
@@ -1557,18 +1770,48 @@ fn resolve_commit_folders(
     if !plan.commit_folders.is_empty() {
         return Ok(plan.commit_folders.clone());
     }
-    if let Some(Container::Folder(folder)) = resolved_container {
-        return Ok(vec![folder.clone()]);
+    let mut folders: Vec<String> = Vec::new();
+    match resolved_container {
+        Some(Container::Folder(folder)) => folders.push(folder.clone()),
+        _ if scoped => {
+            return Err(CliError::usage(
+                "--commit requires --folder <name>, tenant strataDefaultFolder, or explicit --commit-folder <name>",
+            ));
+        }
+        _ => {}
     }
-    Err(CliError::usage(
-        "--commit requires --folder <name>, tenant strataDefaultFolder, or explicit --commit-folder <name>",
-    ))
+    for folder in pa_folders {
+        if !folders.contains(folder) {
+            folders.push(folder.clone());
+        }
+    }
+    if folders.is_empty() {
+        return Err(CliError::usage(
+            "--commit has no folder to push: the Prisma Access settings in this bundle report none; pass --commit-folder <name>",
+        ));
+    }
+    Ok(folders)
 }
 
+/// The commit folders the Prisma Access tier adds that are known offline: `Mobile Users`
+/// for `auth-settings` / `mobile-users-locations`. The shared infrastructure settings
+/// folder is only known from a live read.
+fn offline_pa_folders(sources: &[DeploySource]) -> Vec<String> {
+    if sources.iter().any(|s| s.resource.needs_mobile_users()) {
+        vec![MOBILE_USERS_FOLDER.to_owned()]
+    } else {
+        Vec::new()
+    }
+}
+
+/// A shell command that resumes the deploy at `remaining`. Every word is POSIX-quoted when
+/// needed (folder names such as `Mobile Users` hold spaces). `commit_folders` are passed as
+/// `--commit-folder` so the resume pushes the same folders.
 fn build_resume_command(
     plan: &StrataDeployPlan,
     remaining: &[DeploySource],
     commit_only: bool,
+    commit_folders: &[String],
 ) -> String {
     let mut parts = vec![
         PROGRAM.to_owned(),
@@ -1602,7 +1845,7 @@ fn build_resume_command(
     parts.push("update".to_owned());
     if plan.commit {
         parts.push("--commit".to_owned());
-        for f in &plan.commit_folders {
+        for f in commit_folders {
             parts.push("--commit-folder".to_owned());
             parts.push(f.clone());
         }
@@ -1610,24 +1853,58 @@ fn build_resume_command(
             parts.push("--wait".to_owned());
         }
     }
-    parts.join(" ")
+    parts
+        .iter()
+        .map(|part| shell_word(part))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Execute a validated `strata-deploy` workflow.
 pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<(), CliError> {
     let sources = resolve_sources(&plan)?;
+    // Folder-scoped keys need a container; the Prisma Access tier does not.
+    let scoped = sources.iter().any(|s| !s.resource.is_prisma_access());
+    let mobile = sources.iter().any(|s| s.resource.needs_mobile_users());
+    let has_pa = sources.iter().any(|s| s.resource.is_prisma_access());
+    // The shared infrastructure settings' folder is only known from a live read.
+    let reads_shared_folder = plan.commit
+        && plan.commit_folders.is_empty()
+        && sources
+            .iter()
+            .any(|s| s.resource == DeployResource::SharedInfrastructureSettings);
 
     // Offline `--dry-run`: validate every YAML/JSON file and schema locally with zero network calls.
     if plan.dry_run {
         let fmt = plan.format.unwrap_or(Format::Pretty);
-        let commit_folders = if plan.commit {
-            resolve_commit_folders(&plan, plan.container.as_ref()).unwrap_or_default()
-        } else {
-            Vec::new()
+        // Offline, a folder from tenant strataDefaultFolder or from the shared
+        // infrastructure settings is not known yet: the commit target names it instead.
+        let (commit_folders, default_folder_pending) = match resolve_commit_folders(
+            &plan,
+            plan.container.as_ref(),
+            scoped,
+            &offline_pa_folders(&sources),
+        ) {
+            Ok(folders) => (folders, false),
+            Err(_) => (offline_pa_folders(&sources), scoped),
         };
         let mut steps = Vec::new();
+        if mobile {
+            steps.push(StepReceipt {
+                step: "mobile_users_enablement",
+                status: StepStatus::Planned,
+                target: MOBILE_USERS_FOLDER.to_owned(),
+                detail: format!(
+                    "A live run reads the Mobile Users enablement status before any write and stops when it is off (not checked offline; `{}` turns it on and cannot be undone)",
+                    enable_command()
+                ),
+            });
+        }
         for src in &sources {
-            let count = validate_source_offline(src, plan.container.as_ref())?;
+            let (count, warning) = validate_source_offline(src, plan.container.as_ref())?;
+            if let Some(warning) = warning {
+                invocation.output.warning(&warning);
+            }
             steps.push(StepReceipt {
                 step: "validate_and_load",
                 status: StepStatus::Planned,
@@ -1636,11 +1913,15 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
             });
         }
         if plan.commit {
-            let target = if commit_folders.is_empty() {
-                "(from tenant strataDefaultFolder)".to_owned()
-            } else {
-                commit_folders.join(", ")
-            };
+            let mut parts = Vec::new();
+            if default_folder_pending {
+                parts.push("(from tenant strataDefaultFolder)".to_owned());
+            }
+            parts.extend(commit_folders.iter().cloned());
+            if reads_shared_folder {
+                parts.push("(the folder shared-infrastructure-settings reports)".to_owned());
+            }
+            let target = parts.join(", ");
             steps.push(StepReceipt {
                 step: "commit",
                 status: StepStatus::Planned,
@@ -1683,17 +1964,35 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
         .map(str::to_owned);
     let fmt = output::resolve_tenant_default(plan.format, default_output.as_deref());
 
-    let resolved_container = resolve_container(
-        plan.container.clone(),
-        ContainerScope::FolderSnippetDevice,
-        default_folder.as_deref(),
-    )?;
-    let commit_folders = resolve_commit_folders(&plan, resolved_container.as_ref())?;
+    // A bundle holding only Prisma Access keys needs no container; an explicit one is kept
+    // for the receipt and the commit folders.
+    let resolved_container = if scoped {
+        resolve_container(
+            plan.container.clone(),
+            ContainerScope::FolderSnippetDevice,
+            default_folder.as_deref(),
+        )?
+    } else {
+        plan.container.clone()
+    };
+    let mut commit_folders = if reads_shared_folder {
+        Vec::new()
+    } else {
+        resolve_commit_folders(
+            &plan,
+            resolved_container.as_ref(),
+            scoped,
+            &offline_pa_folders(&sources),
+        )?
+    };
 
     // Phase 1: Validate every file offline BEFORE any writes.
     let mut validated_counts = Vec::with_capacity(sources.len());
     for src in &sources {
-        let count = validate_source_offline(src, resolved_container.as_ref())?;
+        let (count, warning) = validate_source_offline(src, resolved_container.as_ref())?;
+        if let Some(warning) = warning {
+            invocation.output.warning(&warning);
+        }
         validated_counts.push(count);
     }
 
@@ -1706,16 +2005,39 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
         detail: format!("Validated {total_items} resource item(s) against scm-sdk schemas"),
     });
 
-    // Phase 2: Load each resource collection in strict dependency order.
-    let strata = &conn.clients.strata;
-    let mut touched_folders: BTreeSet<String> = commit_folders.iter().cloned().collect();
-    if let Some(Container::Folder(ref f)) = resolved_container {
-        touched_folders.insert(f.clone());
+    // Prisma Access preconditions, still before any write: Mobile Users must be enabled,
+    // and a commit needs the folder the shared infrastructure settings report.
+    let pa = &conn.clients.prisma_access;
+    if mobile {
+        require_mobile_users(pa, invocation).await?;
+        steps.push(StepReceipt {
+            step: "mobile_users_enablement",
+            status: StepStatus::Validated,
+            target: MOBILE_USERS_FOLDER.to_owned(),
+            detail: "GlobalProtect Mobile Users is enabled".to_owned(),
+        });
     }
+    if reads_shared_folder {
+        let mut pa_folders = Vec::new();
+        let client = pa.shared_infrastructure_settings();
+        if let Some(folder) = shared_infra::reported_folder(&client, invocation).await? {
+            pa_folders.push(folder);
+        }
+        pa_folders.extend(offline_pa_folders(&sources));
+        commit_folders =
+            resolve_commit_folders(&plan, resolved_container.as_ref(), scoped, &pa_folders)?;
+    }
+    // A resume pushes the same folders, including the ones the Prisma Access tier derived.
+    let resume_folders = if has_pa && plan.commit_folders.is_empty() {
+        commit_folders.clone()
+    } else {
+        plan.commit_folders.clone()
+    };
 
+    // Phase 2: Load each resource collection in strict dependency order.
     for (idx, src) in sources.iter().enumerate() {
-        match load_one_source(
-            strata,
+        match load_source(
+            &conn.clients,
             invocation,
             src,
             resolved_container.clone(),
@@ -1725,15 +2047,12 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
         )
         .await
         {
-            Ok(report) => {
+            Ok(outcome) => {
                 steps.push(StepReceipt {
                     step: "load",
                     status: StepStatus::Loaded,
                     target: src.resource.canonical_slug().to_owned(),
-                    detail: format!(
-                        "created={}, updated={}, skipped={} ({})",
-                        report.created, report.updated, report.skipped, src.path
-                    ),
+                    detail: outcome.detail(&src.path),
                 });
             }
             Err(err) => {
@@ -1751,7 +2070,12 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
                     commit_folders,
                     commit_job_id: None,
                     steps,
-                    resume_commands: vec![build_resume_command(&plan, &sources[idx..], false)],
+                    resume_commands: vec![build_resume_command(
+                        &plan,
+                        &sources[idx..],
+                        false,
+                        &resume_folders,
+                    )],
                 };
                 render_deploy_receipt(invocation, &receipt, fmt)?;
                 invocation.output.commit_data()?;
@@ -1761,6 +2085,7 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
     }
 
     // Phase 3: Optional commit & wait.
+    let strata = &conn.clients.strata;
     let mut commit_job_id = None;
     if plan.commit {
         let effective_admins = if !plan.admins.is_empty() {
@@ -1856,7 +2181,12 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
                         commit_folders,
                         commit_job_id: None,
                         steps,
-                        resume_commands: vec![build_resume_command(&plan, &[], true)],
+                        resume_commands: vec![build_resume_command(
+                            &plan,
+                            &[],
+                            true,
+                            &resume_folders,
+                        )],
                     };
                     render_deploy_receipt(invocation, &receipt, fmt)?;
                     invocation.output.commit_data()?;
@@ -1892,5 +2222,112 @@ fn error_summary(err: &CliError) -> String {
         CliError::Operational(failure) => failure.message.clone(),
         CliError::Interrupted(_) => "Interrupted".to_owned(),
         CliError::Reported(code) => format!("Failed with exit code {code}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plan(commit: bool, commit_folders: &[&str]) -> StrataDeployPlan {
+        StrataDeployPlan {
+            dir: None,
+            explicit_files: Vec::new(),
+            container: None,
+            position: Rulebase::Pre,
+            on_conflict: OnConflict::Error,
+            commit,
+            commit_folders: commit_folders.iter().map(|f| (*f).to_owned()).collect(),
+            description: "d".to_owned(),
+            admins: Vec::new(),
+            wait: false,
+            timeout: Duration::from_secs(300),
+            poll_interval: Duration::from_secs(5),
+            dry_run: false,
+            format: None,
+        }
+    }
+
+    fn folders(list: &[&str]) -> Vec<String> {
+        list.iter().map(|f| (*f).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_prisma_access_tier_follows_auth_profiles_in_order_with_cli_aliases() {
+        for (alias, expected) in [
+            ("shared-infra", DeployResource::SharedInfrastructureSettings),
+            (
+                "shared_infrastructure",
+                DeployResource::SharedInfrastructureSettings,
+            ),
+            ("authentication-settings", DeployResource::AuthSettings),
+            ("locations", DeployResource::MobileUsersLocations),
+            (
+                "mobile_users_locations",
+                DeployResource::MobileUsersLocations,
+            ),
+        ] {
+            assert_eq!(DeployResource::parse_slug(alias), Some(expected), "{alias}");
+        }
+        assert!(DeployResource::AuthProfiles < DeployResource::SharedInfrastructureSettings);
+        assert!(DeployResource::SharedInfrastructureSettings < DeployResource::AuthSettings);
+        assert!(DeployResource::AuthSettings < DeployResource::MobileUsersLocations);
+        assert!(DeployResource::MobileUsersLocations < DeployResource::InterfaceManagementProfiles);
+        assert_eq!(
+            DeployResource::SharedInfrastructureSettings.wrapper_key(),
+            "shared_infrastructure_settings"
+        );
+        assert!(!DeployResource::Tags.is_prisma_access());
+        assert!(!DeployResource::SharedInfrastructureSettings.needs_mobile_users());
+    }
+
+    #[test]
+    fn commit_folders_union_the_container_and_the_prisma_access_tier() {
+        let texas = Container::Folder("Texas".to_owned());
+        let snippet = Container::Snippet("s".to_owned());
+        let pa = folders(&["Shared", "Mobile Users", "Texas"]);
+        assert_eq!(
+            resolve_commit_folders(&plan(true, &[]), Some(&texas), true, &pa).unwrap(),
+            folders(&["Texas", "Shared", "Mobile Users"])
+        );
+        // An explicit --commit-folder wins; no --commit means no folders.
+        assert_eq!(
+            resolve_commit_folders(&plan(true, &["X"]), Some(&texas), true, &pa).unwrap(),
+            folders(&["X"])
+        );
+        assert!(
+            resolve_commit_folders(&plan(false, &[]), None, true, &[])
+                .unwrap()
+                .is_empty()
+        );
+        // Folder-scoped keys keep today's rule; a Prisma Access-only bundle does not need it.
+        assert!(resolve_commit_folders(&plan(true, &[]), Some(&snippet), true, &pa).is_err());
+        assert_eq!(
+            resolve_commit_folders(&plan(true, &[]), Some(&snippet), false, &pa).unwrap(),
+            folders(&["Shared", "Mobile Users", "Texas"])
+        );
+        // Nothing to derive: exit 2 rather than guess.
+        let err = resolve_commit_folders(&plan(true, &[]), None, false, &[]).unwrap_err();
+        assert!(
+            err.message().contains("--commit-folder"),
+            "{}",
+            err.message()
+        );
+    }
+
+    #[test]
+    fn resume_commands_quote_words_and_carry_the_commit_folders() {
+        let mut p = plan(true, &[]);
+        p.container = Some(Container::Folder("Remote Networks".to_owned()));
+        let remaining = [DeploySource {
+            resource: DeployResource::MobileUsersLocations,
+            path: "bundle/locations.yaml".to_owned(),
+        }];
+        assert_eq!(
+            build_resume_command(&p, &remaining, false, &folders(&["Shared", "Mobile Users"])),
+            format!(
+                "{PROGRAM} workflows strata-deploy --file mobile-users-locations=bundle/locations.yaml --folder 'Remote Networks' --on-conflict update --commit --commit-folder Shared --commit-folder 'Mobile Users'"
+            )
+        );
     }
 }

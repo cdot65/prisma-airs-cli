@@ -1,7 +1,8 @@
 //! Loopback end-to-end tests for `airs workflows strata-deploy` / `scm workflows strata-deploy`:
 //! offline `--dry-run` schema validation & dependency ordering, live multi-resource load +
 //! commit + wait, fail-closed conflict handling with partial-failure receipts & resume commands,
-//! and local exit-2 argument validation.
+//! local exit-2 argument validation, and the Prisma Access tier (`shared-infrastructure-settings`,
+//! `auth-settings`, `mobile-users-locations`, Forgejo #11).
 
 use airs_test_harness::{Cli, Run, RunOptions, Sandbox, run};
 use axum::{
@@ -16,6 +17,7 @@ use std::sync::{Arc, Mutex};
 
 const TSG: &str = "100";
 const TOKEN: &str = "mock-strata-deploy-workflow-token-100";
+const EGRESS_KEY: &str = "FAKE-DEPLOY-EGRESS-API-KEY-7731";
 
 fn airs() -> Cli {
     Cli::rust(env!("CARGO_BIN_EXE_airs"))
@@ -25,13 +27,49 @@ fn scm_bin() -> Cli {
     Cli::rust(env!("CARGO_BIN_EXE_scm"))
 }
 
-#[derive(Default)]
 struct Store {
     collections: BTreeMap<String, Vec<Map<String, Value>>>,
     create_order: Vec<String>,
     commits: Vec<Value>,
     requests: usize,
     next_id: u32,
+    /// Every API call after the token, as `METHOD target`, in arrival order.
+    log: Vec<String>,
+    shared_infra: Value,
+    shared_infra_puts: Vec<Value>,
+    mu_locations: Value,
+    mu_locations_puts: Vec<Value>,
+    mu_locations_fail_put: bool,
+    mu_enabled: bool,
+}
+
+impl Default for Store {
+    fn default() -> Self {
+        Self {
+            collections: BTreeMap::new(),
+            create_order: Vec::new(),
+            commits: Vec::new(),
+            requests: 0,
+            next_id: 0,
+            log: Vec::new(),
+            shared_infra: json!({
+                "folder": "Shared",
+                "infra_bgp_as": "65534",
+                "infrastructure_subnet": "172.16.0.0/23",
+                "infrastructure_subnet_ipv6": "2001:db8::/56",
+                "egress_ip_notification_url": "https://hooks.example.test/egress",
+                "api_key": EGRESS_KEY,
+                "loopback_ips": ["10.1.1.1"],
+                "connector-connector-blocks": ["10.200.0.0/24"],
+                "connector-application-blocks": ["10.201.0.0/24"]
+            }),
+            shared_infra_puts: Vec::new(),
+            mu_locations: json!({"region": [{"name": "europe", "locations": ["eu-west-2"]}]}),
+            mu_locations_puts: Vec::new(),
+            mu_locations_fail_put: false,
+            mu_enabled: true,
+        }
+    }
 }
 
 impl Store {
@@ -70,6 +108,7 @@ async fn list_any(
     let mut store = state.lock().unwrap();
     store.requests += 1;
     let key = format!("{plane}/{resource}");
+    store.log.push(format!("GET {key}"));
     let empty = Vec::new();
     let items = store.collections.get(&key).unwrap_or(&empty);
     let filtered: Vec<Value> = items
@@ -97,15 +136,23 @@ async fn create_any(
     State(state): State<Shared>,
     headers: HeaderMap,
     Path((plane, resource)): Path<(String, String)>,
+    Query(query): Query<HashMap<String, String>>,
     Json(body): Json<Value>,
 ) -> Result<(StatusCode, Json<Value>), StatusCode> {
     check_auth(&headers)?;
     let mut map = body.as_object().cloned().ok_or(StatusCode::BAD_REQUEST)?;
     let mut store = state.lock().unwrap();
     store.requests += 1;
+    // Name-addressed Mobile Users services take the folder as a query, not in the body.
+    if let Some(folder) = query.get("folder")
+        && !map.contains_key("folder")
+    {
+        map.insert("folder".into(), Value::String(folder.clone()));
+    }
     let id = store.alloc_uuid();
     map.insert("id".into(), Value::String(id));
     let key = format!("{plane}/{resource}");
+    store.log.push(format!("POST {key}"));
     store.create_order.push(key.clone());
     store.collections.entry(key).or_default().push(map.clone());
     Ok((StatusCode::CREATED, Json(Value::Object(map))))
@@ -123,6 +170,7 @@ async fn update_any(
     let mut store = state.lock().unwrap();
     store.requests += 1;
     let key = format!("{plane}/{resource}");
+    store.log.push(format!("PUT {key}"));
     let items = store
         .collections
         .get_mut(&key)
@@ -135,6 +183,115 @@ async fn update_any(
     Ok(Json(Value::Object(map)))
 }
 
+/// Name-addressed update (`PUT /config/mobile-agent/v1/authentication-settings?folder=…`).
+async fn update_by_name(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path((plane, resource)): Path<(String, String)>,
+    Query(query): Query<HashMap<String, String>>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    check_auth(&headers)?;
+    let mut map = body.as_object().cloned().ok_or(StatusCode::BAD_REQUEST)?;
+    let mut store = state.lock().unwrap();
+    store.requests += 1;
+    let key = format!("{plane}/{resource}");
+    store.log.push(format!("PUT {key}"));
+    if let Some(folder) = query.get("folder") {
+        map.insert("folder".into(), Value::String(folder.clone()));
+    }
+    let name = map.get("name").and_then(Value::as_str).map(str::to_owned);
+    let items = store
+        .collections
+        .get_mut(&key)
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let slot = items
+        .iter_mut()
+        .find(|item| item.get("name").and_then(Value::as_str) == name.as_deref())
+        .ok_or(StatusCode::NOT_FOUND)?;
+    *slot = map.clone();
+    Ok(Json(Value::Object(map)))
+}
+
+async fn get_shared_infra(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
+    check_auth(&headers)?;
+    let mut store = state.lock().unwrap();
+    store.requests += 1;
+    store.log.push("GET shared-infrastructure-settings".into());
+    Ok(Json(store.shared_infra.clone()))
+}
+
+async fn put_shared_infra(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    check_auth(&headers)?;
+    let mut store = state.lock().unwrap();
+    store.requests += 1;
+    store.log.push("PUT shared-infrastructure-settings".into());
+    store.shared_infra_puts.push(body.clone());
+    let patch = body.as_object().cloned().ok_or(StatusCode::BAD_REQUEST)?;
+    let current = store.shared_infra.as_object_mut().unwrap();
+    for (k, v) in patch {
+        current.insert(k, v);
+    }
+    Ok(Json(store.shared_infra.clone()))
+}
+
+async fn get_mu_locations(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
+    check_auth(&headers)?;
+    let mut store = state.lock().unwrap();
+    store.requests += 1;
+    store.log.push("GET mobile-agent/locations".into());
+    Ok(Json(store.mu_locations.clone()))
+}
+
+async fn put_mu_locations(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    check_auth(&headers)?;
+    let mut store = state.lock().unwrap();
+    store.requests += 1;
+    store.log.push("PUT mobile-agent/locations".into());
+    store.mu_locations_puts.push(body.clone());
+    if store.mu_locations_fail_put {
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    store.mu_locations = body.clone();
+    Ok(Json(body))
+}
+
+async fn get_mu_enable(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
+    check_auth(&headers)?;
+    let mut store = state.lock().unwrap();
+    store.requests += 1;
+    store.log.push("GET mobile-agent/enable".into());
+    Ok(Json(json!({"enabled": store.mu_enabled})))
+}
+
+async fn post_mu_enable(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+) -> Result<StatusCode, StatusCode> {
+    check_auth(&headers)?;
+    let mut store = state.lock().unwrap();
+    store.requests += 1;
+    store.log.push("POST mobile-agent/enable".into());
+    Ok(StatusCode::CREATED)
+}
+
 async fn candidate_push(
     State(state): State<Shared>,
     headers: HeaderMap,
@@ -143,6 +300,7 @@ async fn candidate_push(
     check_auth(&headers)?;
     let mut store = state.lock().unwrap();
     store.requests += 1;
+    store.log.push("POST candidate:push".into());
     store.commits.push(body);
     Ok(Json(json!({
         "success": true,
@@ -199,8 +357,20 @@ impl WorkflowFx {
             )
             .route("/config/operations/v1/jobs/{job_id}", get(get_job))
             .route(
+                "/config/deployment/v1/shared-infrastructure-settings",
+                get(get_shared_infra).put(put_shared_infra),
+            )
+            .route(
+                "/sse/config/v1/mobile-agent/locations",
+                get(get_mu_locations).put(put_mu_locations),
+            )
+            .route(
+                "/sse/config/v1/mobile-agent/enable",
+                get(get_mu_enable).post(post_mu_enable),
+            )
+            .route(
                 "/config/{plane}/v1/{resource}",
-                get(list_any).post(create_any),
+                get(list_any).post(create_any).put(update_by_name),
             )
             .route(
                 "/config/{plane}/v1/{resource}/{id}",
@@ -249,6 +419,7 @@ impl WorkflowFx {
         sandbox.write_tenant_file_raw("prod", tenant.as_bytes(), 0o600);
         sandbox.add_secret("strata client secret", &format!("FAKE-SECRET-{TSG}"));
         sandbox.add_secret("strata bearer token", TOKEN);
+        sandbox.add_secret("egress IP notification API key", EGRESS_KEY);
 
         Self {
             sandbox,
@@ -457,4 +628,453 @@ fn strata_deploy_local_usage_validation_exits_2() {
         "stderr: {}",
         timeout_no_wait.stderr
     );
+}
+
+// ---------------------------------------------------------------------------
+// Prisma Access tier (Forgejo #11)
+// ---------------------------------------------------------------------------
+
+const SHARED_INFRA_FILE: &str = "infra_bgp_as: \"65000\"\nfolder: Shared\n";
+const AUTH_SETTINGS_FILE: &str =
+    "auth_settings:\n  - name: corp-sso\n    authentication_profile: corp-auth\n    os: Any\n";
+const LOCATIONS_FILE: &str = "region:\n  - name: americas\n    locations: [us-east-1]\n";
+
+fn write_files(fx: &WorkflowFx, dir: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+    let dir = fx.sandbox.cwd().join(dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, body) in files {
+        std::fs::write(dir.join(name), body).unwrap();
+    }
+    dir
+}
+
+fn step_targets<'a>(receipt: &'a Value, step: &str) -> Vec<&'a str> {
+    receipt["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| s["step"] == step)
+        .map(|s| s["target"].as_str().unwrap())
+        .collect()
+}
+
+/// The index of the first API call that is not a read.
+fn first_write(log: &[String]) -> Option<usize> {
+    log.iter().position(|entry| !entry.starts_with("GET "))
+}
+
+#[test]
+fn strata_deploy_dry_run_orders_the_prisma_access_tier_offline() {
+    let fx = WorkflowFx::start();
+    let dir = write_files(
+        &fx,
+        "pa-bundle",
+        &[
+            (
+                "security-rules.yaml",
+                "security_rules:\n  - name: allow-web\n    action: allow\n    from: [trust]\n    to: [untrust]\n    source: [any]\n    destination: [any]\n    application: [ssl]\n    service: [application-default]\n",
+            ),
+            ("locations.yaml", LOCATIONS_FILE),
+            ("auth-settings.yaml", AUTH_SETTINGS_FILE),
+            ("shared-infra.yaml", SHARED_INFRA_FILE),
+            (
+                "auth-profiles.yaml",
+                "auth_profiles:\n  - name: corp-auth\n",
+            ),
+            ("tags.yaml", "tags:\n  - name: prod\n    color: Blue\n"),
+        ],
+    );
+
+    let dry = fx.run(&[
+        "workflows",
+        "strata-deploy",
+        "--dir",
+        dir.to_str().unwrap(),
+        "--folder",
+        "Texas",
+        "--commit",
+        "--dry-run",
+        "--output",
+        "json",
+    ]);
+    dry.assert_success();
+    assert_eq!(fx.state.lock().unwrap().requests, 0, "--dry-run is offline");
+    let receipt = dry.json();
+    assert_eq!(receipt["status"], "planned");
+    assert_eq!(
+        step_targets(&receipt, "validate_and_load"),
+        vec![
+            "tags",
+            "auth-profiles",
+            "shared-infrastructure-settings",
+            "auth-settings",
+            "mobile-users-locations",
+            "security-rules",
+        ]
+    );
+    let steps = receipt["steps"].as_array().unwrap();
+    assert_eq!(steps[0]["step"], "mobile_users_enablement");
+    assert_eq!(steps[0]["status"], "planned");
+    assert!(
+        steps[0]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("mobile-agent enablement enable"),
+        "{}",
+        steps[0]
+    );
+    assert_eq!(receipt["commitFolders"], json!(["Texas", "Mobile Users"]));
+    let commit = step_targets(&receipt, "commit");
+    assert!(
+        commit[0].contains("shared-infrastructure-settings"),
+        "{commit:?}"
+    );
+
+    // A Prisma Access-only bundle needs no container, and `scm` prints the same receipt.
+    let pa_only = write_files(
+        &fx,
+        "pa-only",
+        &[
+            (
+                "shared-infrastructure-settings.json",
+                r#"{"shared_infrastructure_settings": {"infra_bgp_as": "65000"}}"#,
+            ),
+            ("mobile-users-locations.yaml", LOCATIONS_FILE),
+        ],
+    );
+    let args = [
+        "workflows",
+        "strata-deploy",
+        "--dir",
+        pa_only.to_str().unwrap(),
+        "--dry-run",
+        "--output",
+        "json",
+    ];
+    let bare = fx.run(&args);
+    bare.assert_success();
+    assert!(bare.json().get("container").is_none(), "{}", bare.stdout);
+    let via_scm = fx.run_scm(&args);
+    via_scm.assert_success();
+    assert_eq!(via_scm.stdout, bare.stdout);
+    assert_eq!(fx.state.lock().unwrap().requests, 0);
+}
+
+#[test]
+fn strata_deploy_rejects_invalid_prisma_access_files_offline() {
+    let fx = WorkflowFx::start();
+    let dir = write_files(
+        &fx,
+        "bad",
+        &[
+            ("shared-list.json", r#"[{"infra_bgp_as": "65000"}]"#),
+            ("shared-type.json", r#"{"infra_bgp_as": 65000}"#),
+            ("locations-none.yaml", "folder: Mobile Users\n"),
+            ("locations-empty.yaml", "region: []\n"),
+            ("auth-missing.yaml", "auth_settings:\n  - name: corp-sso\n"),
+            (
+                "auth-folder.yaml",
+                "auth_settings:\n  - name: corp-sso\n    authentication_profile: corp-auth\n    folder: Texas\n",
+            ),
+        ],
+    );
+    for (key, file) in [
+        ("shared-infra", "shared-list.json"),
+        ("shared-infrastructure-settings", "shared-type.json"),
+        ("locations", "locations-none.yaml"),
+        ("mobile-users-locations", "locations-empty.yaml"),
+        ("auth-settings", "auth-missing.yaml"),
+        ("auth-settings", "auth-folder.yaml"),
+    ] {
+        let spec = format!("{key}={}", dir.join(file).to_str().unwrap());
+        for dry_run in [true, false] {
+            let mut args = vec!["workflows", "strata-deploy", "--file", spec.as_str()];
+            if dry_run {
+                args.push("--dry-run");
+            }
+            let ran = fx.run(&args);
+            assert_eq!(ran.code, 2, "{args:?}: {}", ran.stderr);
+            // A bundle never deselects every Mobile Users location.
+            if file == "locations-empty.yaml" {
+                assert!(ran.stderr.contains("locations load"), "{}", ran.stderr);
+            }
+        }
+    }
+    let log = fx.state.lock().unwrap().log.clone();
+    assert!(first_write(&log).is_none(), "{log:?}");
+}
+
+#[test]
+fn strata_deploy_prisma_access_bundle_loads_without_a_folder_and_commits_derived_folders() {
+    let fx = WorkflowFx::start();
+    let dir = write_files(
+        &fx,
+        "pa-live",
+        &[
+            ("shared-infrastructure-settings.yaml", SHARED_INFRA_FILE),
+            ("auth-settings.yaml", AUTH_SETTINGS_FILE),
+            ("mobile-users-locations.yaml", LOCATIONS_FILE),
+        ],
+    );
+
+    let live = fx.run_scm(&[
+        "workflows",
+        "strata-deploy",
+        "--dir",
+        dir.to_str().unwrap(),
+        "--commit",
+        "--wait",
+        "--poll-interval",
+        "1",
+        "--output",
+        "json",
+    ]);
+    live.assert_success();
+    let receipt = live.json();
+    assert_eq!(receipt["status"], "succeeded");
+    assert!(receipt.get("container").is_none(), "{}", live.stdout);
+    assert_eq!(receipt["commitFolders"], json!(["Shared", "Mobile Users"]));
+    assert_eq!(
+        step_targets(&receipt, "load"),
+        vec![
+            "shared-infrastructure-settings",
+            "auth-settings",
+            "mobile-users-locations"
+        ]
+    );
+    assert_eq!(step_targets(&receipt, "mobile_users_enablement").len(), 1);
+    let shared_step = receipt["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["target"] == "shared-infrastructure-settings")
+        .unwrap();
+    assert!(
+        shared_step["detail"]
+            .as_str()
+            .unwrap()
+            .contains("infra_bgp_as"),
+        "{shared_step}"
+    );
+
+    {
+        let store = fx.state.lock().unwrap();
+        let enable = store
+            .log
+            .iter()
+            .position(|e| e == "GET mobile-agent/enable")
+            .expect("the enablement status is read");
+        assert!(enable < first_write(&store.log).unwrap(), "{:?}", store.log);
+        assert!(!store.log.iter().any(|e| e == "POST mobile-agent/enable"));
+        assert_eq!(store.shared_infra_puts.len(), 1);
+        let body = store.shared_infra_puts[0].as_object().unwrap();
+        assert_eq!(body["infra_bgp_as"], "65000");
+        assert!(body.get("folder").is_none() && body.get("api_key").is_none());
+        assert!(!store.shared_infra_puts[0].to_string().contains(EGRESS_KEY));
+        assert_eq!(
+            store.mu_locations_puts,
+            vec![json!({"region": [{"name": "americas", "locations": ["us-east-1"]}]})]
+        );
+        assert_eq!(
+            store.collections["mobile-agent/authentication-settings"][0]["name"],
+            "corp-sso"
+        );
+        assert_eq!(store.commits.len(), 1);
+        assert_eq!(
+            store.commits[0]["folders"],
+            json!(["Shared", "Mobile Users"])
+        );
+    }
+
+    // Re-running converges: the singletons are unchanged and send nothing.
+    let again = fx.run(&[
+        "workflows",
+        "strata-deploy",
+        "--dir",
+        dir.to_str().unwrap(),
+        "--on-conflict",
+        "update",
+        "--output",
+        "json",
+    ]);
+    again.assert_success();
+    let store = fx.state.lock().unwrap();
+    assert_eq!(store.shared_infra_puts.len(), 1);
+    assert_eq!(store.mu_locations_puts.len(), 1);
+}
+
+#[test]
+fn strata_deploy_refuses_mobile_users_keys_before_any_write_when_not_enabled() {
+    let fx = WorkflowFx::start();
+    fx.state.lock().unwrap().mu_enabled = false;
+    let dir = write_files(
+        &fx,
+        "mixed",
+        &[
+            ("tags.yaml", "tags:\n  - name: prod\n    color: Blue\n"),
+            ("auth-settings.yaml", AUTH_SETTINGS_FILE),
+        ],
+    );
+
+    let refused = fx.run(&[
+        "workflows",
+        "strata-deploy",
+        "--dir",
+        dir.to_str().unwrap(),
+        "--folder",
+        "Texas",
+        "--commit",
+        "--output",
+        "json",
+    ]);
+    refused.assert_code(1);
+    assert!(
+        refused.stderr.contains("mobile-agent enablement enable"),
+        "{}",
+        refused.stderr
+    );
+    {
+        let store = fx.state.lock().unwrap();
+        assert!(first_write(&store.log).is_none(), "{:?}", store.log);
+        assert!(store.log.iter().any(|e| e == "GET mobile-agent/enable"));
+        assert!(store.create_order.is_empty());
+    }
+
+    // Shared infrastructure settings alone do not need Mobile Users.
+    let shared = write_files(
+        &fx,
+        "shared-only",
+        &[("shared-infra.yaml", SHARED_INFRA_FILE)],
+    );
+    let loaded = fx.run(&[
+        "workflows",
+        "strata-deploy",
+        "--dir",
+        shared.to_str().unwrap(),
+        "--output",
+        "json",
+    ]);
+    loaded.assert_success();
+    let store = fx.state.lock().unwrap();
+    assert_eq!(
+        store
+            .log
+            .iter()
+            .filter(|e| *e == "GET mobile-agent/enable")
+            .count(),
+        1
+    );
+    assert_eq!(store.shared_infra_puts.len(), 1);
+}
+
+#[test]
+fn strata_deploy_resumes_at_the_failed_prisma_access_key() {
+    let fx = WorkflowFx::start();
+    fx.state.lock().unwrap().mu_locations_fail_put = true;
+    let dir = write_files(
+        &fx,
+        "resume",
+        &[
+            ("shared-infra.yaml", SHARED_INFRA_FILE),
+            ("locations.yaml", LOCATIONS_FILE),
+        ],
+    );
+
+    let failed = fx.run(&[
+        "workflows",
+        "strata-deploy",
+        "--dir",
+        dir.to_str().unwrap(),
+        "--commit",
+        "--output",
+        "json",
+    ]);
+    failed.assert_code(1);
+    let receipt = failed.json();
+    assert_eq!(receipt["status"], "failed");
+    let resume = receipt["resumeCommands"][0].as_str().unwrap();
+    assert!(
+        resume.contains("--file mobile-users-locations="),
+        "{resume}"
+    );
+    assert!(
+        !resume.contains("shared-infrastructure-settings="),
+        "{resume}"
+    );
+    assert!(resume.contains("--commit-folder Shared"), "{resume}");
+    assert!(
+        resume.contains("--commit-folder 'Mobile Users'"),
+        "{resume}"
+    );
+    let store = fx.state.lock().unwrap();
+    assert_eq!(store.shared_infra_puts.len(), 1);
+    assert_eq!(store.mu_locations_puts.len(), 1, "the PUT is never retried");
+    assert!(store.commits.is_empty());
+}
+
+#[test]
+fn strata_deploy_commit_needs_a_folder_the_prisma_access_tier_cannot_derive() {
+    let fx = WorkflowFx::start();
+    fx.state
+        .lock()
+        .unwrap()
+        .shared_infra
+        .as_object_mut()
+        .unwrap()
+        .remove("folder");
+    let dir = write_files(
+        &fx,
+        "no-folder",
+        &[("shared-infra.yaml", SHARED_INFRA_FILE)],
+    );
+
+    let refused = fx.run(&[
+        "workflows",
+        "strata-deploy",
+        "--dir",
+        dir.to_str().unwrap(),
+        "--commit",
+        "--output",
+        "json",
+    ]);
+    refused.assert_code(2);
+    assert!(
+        refused.stderr.contains("--commit-folder"),
+        "{}",
+        refused.stderr
+    );
+    assert!(fx.state.lock().unwrap().shared_infra_puts.is_empty());
+
+    let explicit = fx.run(&[
+        "workflows",
+        "strata-deploy",
+        "--dir",
+        dir.to_str().unwrap(),
+        "--commit",
+        "--commit-folder",
+        "Prisma Access",
+        "--output",
+        "json",
+    ]);
+    explicit.assert_success();
+    let store = fx.state.lock().unwrap();
+    assert_eq!(store.commits[0]["folders"], json!(["Prisma Access"]));
+
+    // Folder-scoped keys still need a container.
+    drop(store);
+    let mixed = write_files(
+        &fx,
+        "mixed-no-folder",
+        &[
+            ("tags.yaml", "tags:\n  - name: prod\n"),
+            ("shared-infra.yaml", SHARED_INFRA_FILE),
+        ],
+    );
+    let no_container = fx.run(&[
+        "workflows",
+        "strata-deploy",
+        "--dir",
+        mixed.to_str().unwrap(),
+    ]);
+    no_container.assert_code(2);
 }

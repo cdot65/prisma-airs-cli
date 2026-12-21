@@ -32,13 +32,14 @@ use scm::prisma_access::mobile_agent::models::mobile_users_locations::MobileUser
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 
-const LOCATIONS_RESOURCE: &str = "mobile-users-locations";
-const LOCATIONS_TITLE: &str = "Strata Mobile Agent — Mobile Users Locations";
+pub(super) const LOCATIONS_RESOURCE: &str = "mobile-users-locations";
+pub(super) const LOCATIONS_TITLE: &str = "Strata Mobile Agent — Mobile Users Locations";
 const ENABLEMENT_TITLE: &str = "Strata Mobile Agent — Mobile Users Enablement";
 const ENABLE_PROMPT: &str =
     "Enable GlobalProtect Mobile Users on this tenant? This cannot be undone.";
-const CLEAR_PROMPT: &str = "Deselect every GlobalProtect Mobile Users location on this tenant?";
-const CLEAR_ACTION: &str = "deselect every GlobalProtect Mobile Users location";
+pub(super) const CLEAR_PROMPT: &str =
+    "Deselect every GlobalProtect Mobile Users location on this tenant?";
+pub(super) const CLEAR_ACTION: &str = "deselect every GlobalProtect Mobile Users location";
 
 const REGION_COLUMNS: &[Column] = &[
     Column::new("REGION", "name"),
@@ -66,6 +67,8 @@ pub enum MobileUsersPlan {
         dry_run: bool,
         format: Format,
     },
+    /// `locations backup` / `locations load` ([`super::mobile_users_bulk`]).
+    LocationsBulk(super::mobile_users_bulk::LocationsBulkPlan),
 }
 
 fn wrap(plan: MobileUsersPlan) -> StrataPlan {
@@ -105,6 +108,12 @@ pub fn plan_locations(
                 ignored,
                 format: explicit_output.unwrap_or(Format::Pretty),
             }))
+        }
+        Some(MobileUsersLocationsCommand::Backup(args)) => {
+            super::mobile_users_bulk::plan_backup(args)
+        }
+        Some(MobileUsersLocationsCommand::Load(args)) => {
+            super::mobile_users_bulk::plan_load(args, explicit_output)
         }
     }
 }
@@ -293,7 +302,7 @@ fn validate_locations_update(args: &MobileUsersLocationsUpdateArgs) -> Result<()
 }
 
 /// Keep the `region` of a `--file` document (checked like `--region`); name the other keys.
-fn split_locations_file(
+pub(super) fn split_locations_file(
     document: Map<String, Value>,
 ) -> Result<(Option<Value>, Vec<String>), CliError> {
     let mut region = None;
@@ -337,7 +346,7 @@ fn region_items(body: &mut Map<String, Value>) -> &mut Vec<Value> {
 }
 
 /// `--clear region` (no `region` key) and `--set region=null` mean "no regions": send `[]`.
-fn normalize_region(body: &mut Map<String, Value>) {
+pub(super) fn normalize_region(body: &mut Map<String, Value>) {
     if matches!(body.get("region"), None | Some(Value::Null)) {
         body.insert("region".to_owned(), Value::Array(Vec::new()));
     }
@@ -345,7 +354,7 @@ fn normalize_region(body: &mut Map<String, Value>) {
 
 /// True when the planned body selects no location at all (every region gone, or every
 /// remaining region without locations): the write that needs the confirmation.
-fn leaves_no_location(body: &Map<String, Value>) -> bool {
+pub(super) fn leaves_no_location(body: &Map<String, Value>) -> bool {
     match body.get("region") {
         Some(Value::Array(regions)) => regions.iter().all(|region| {
             region
@@ -414,7 +423,7 @@ fn apply_location_edits(
 }
 
 /// The entries of a locations read as JSON objects, scrubbed against the `SecretSet`.
-fn entries_value(
+pub(super) fn entries_value(
     entries: &[MobileUsersLocationsModel],
     invocation: &Invocation,
 ) -> Result<Vec<Value>, CliError> {
@@ -466,6 +475,9 @@ fn render_locations(
 
 /// Execute a validated Mobile Users plan.
 pub async fn run(invocation: &mut Invocation, plan: MobileUsersPlan) -> Result<(), CliError> {
+    if let MobileUsersPlan::LocationsBulk(plan) = plan {
+        return super::mobile_users_bulk::run(invocation, plan).await;
+    }
     if let MobileUsersPlan::LocationsUpdate { ignored, .. } = &plan
         && !ignored.is_empty()
     {
@@ -708,6 +720,7 @@ pub async fn run(invocation: &mut Invocation, plan: MobileUsersPlan) -> Result<(
                 &json!({"enabled": enabled, "changed": true}),
             )
         }
+        MobileUsersPlan::LocationsBulk(_) => unreachable!("handled before connecting"),
     }
 }
 

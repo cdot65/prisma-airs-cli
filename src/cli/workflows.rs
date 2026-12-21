@@ -14,7 +14,8 @@ const WORKFLOW_STRATA_DEPLOY_EXAMPLES: &str = "\
 Examples:
   $ airs workflows strata-deploy --dir ./strata-config --folder Texas --dry-run --output json
   $ airs workflows strata-deploy --dir ./strata-config --folder Texas --on-conflict update --commit --wait
-  $ airs workflows strata-deploy --file addresses=addrs.yaml --file security-rules=rules.yaml --folder Texas --commit --description 'Deploy web tier'";
+  $ airs workflows strata-deploy --file addresses=addrs.yaml --file security-rules=rules.yaml --folder Texas --commit --description 'Deploy web tier'
+  $ airs workflows strata-deploy --file shared-infra=shared-infra.yaml --file locations=locations.yaml --commit --dry-run --output json";
 
 #[derive(Args)]
 pub struct WorkflowsGroup {
@@ -34,7 +35,7 @@ pub enum WorkflowsCommand {
 
 #[derive(Args, Clone, Debug)]
 pub struct WorkflowStrataDeployArgs {
-    /// Directory containing `<resource>.yaml|yml|json` files (loaded in dependency order)
+    /// Directory containing `<resource>.yaml|yml|json` files (loaded in dependency order; Prisma Access keys `shared-infrastructure-settings`, `auth-settings`, `mobile-users-locations` need no `--folder`)
     #[arg(long, value_name = "path")]
     pub dir: Option<String>,
     /// Explicit `<resource>=<path>` YAML/JSON resource files (repeatable, e.g. `--file addresses=addrs.yaml`)
@@ -45,13 +46,13 @@ pub struct WorkflowStrataDeployArgs {
     /// Rulebase position for rule files (`security-rules`, `decryption-rules`, `app-override-rules`, `auth-rules`, `nat-rules`): pre (default) or post
     #[arg(long, value_name = "pre|post")]
     pub position: Option<String>,
-    /// Conflict behavior when a named resource already exists: error (default), skip, or update
+    /// Conflict behavior when a named resource already exists: error (default), skip, or update (the Prisma Access singletons ignore it)
     #[arg(long, value_name = "error|skip|update")]
     pub on_conflict: Option<String>,
     /// Push candidate configuration after loading resources
     #[arg(long)]
     pub commit: bool,
-    /// Folder(s) to commit (defaults to `--folder` / `strataDefaultFolder` when `--commit` is set; repeatable)
+    /// Folder(s) to commit, replacing the derived ones (`--folder` / `strataDefaultFolder`, plus `Mobile Users` and the shared infrastructure settings folder for Prisma Access keys; repeatable)
     #[arg(long, value_name = "folder")]
     pub commit_folder: Vec<String>,
     /// Commit description (used with `--commit`)

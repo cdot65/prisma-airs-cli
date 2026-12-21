@@ -1366,3 +1366,291 @@ fn shared_infrastructure_settings_put_is_sent_once_and_failure_exits_1() {
     let store = fx.state.lock().unwrap();
     assert_eq!(store.shared_infra_puts.len(), 1);
 }
+
+// ---------------------------------------------------------------------------
+// shared-infrastructure-settings backup / load (Forgejo #11)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn shared_infrastructure_settings_backup_then_load_dry_run_reports_no_drift() {
+    let fx = DeploymentFx::start();
+    let path = fx.sandbox.cwd().join("shared-infra.yaml");
+    let path_text = path.to_str().unwrap();
+
+    let backup = fx.run_write(&[
+        "strata",
+        "deployment",
+        "shared-infrastructure-settings",
+        "backup",
+        "--file",
+        path_text,
+    ]);
+    backup.assert_success();
+    assert!(backup.stdout.is_empty(), "{}", backup.stdout);
+    assert!(
+        backup
+            .stderr
+            .contains("Backed up shared-infrastructure-settings"),
+        "{}",
+        backup.stderr
+    );
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(!text.contains(EGRESS_KEY), "{text}");
+    assert!(!text.contains("api_key"), "{text}");
+    let saved: Value = serde_saphyr::from_str(&text).unwrap();
+    let keys: BTreeSet<&str> = saved
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(keys, BTreeSet::from(SHARED_INFRA_WRITABLE));
+    assert_eq!(
+        saved["egress_ip_notification_url"],
+        "https://hooks.example.test/egress"
+    );
+    assert_eq!(
+        saved["connector-connector-blocks"],
+        json!(["10.200.0.0/24"])
+    );
+
+    // An existing file is refused without --force and kept as it was.
+    let again = fx.run_write(&[
+        "strata",
+        "deployment",
+        "shared-infra",
+        "backup",
+        "--file",
+        path_text,
+    ]);
+    again.assert_code(1);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    let forced = fx.run_write(&[
+        "strata",
+        "deployment",
+        "shared-infra",
+        "backup",
+        "--file",
+        path_text,
+        "--force",
+    ]);
+    forced.assert_success();
+
+    // JSON to stdout carries the same six fields and never the key.
+    let to_stdout = fx.run(&[
+        "strata",
+        "deployment",
+        "shared-infrastructure",
+        "backup",
+        "--format",
+        "json",
+    ]);
+    to_stdout.assert_success();
+    assert_eq!(to_stdout.json(), saved);
+
+    let dry = fx.run(&[
+        "strata",
+        "deployment",
+        "shared-infrastructure-settings",
+        "load",
+        "--file",
+        path_text,
+        "--dry-run",
+        "--output",
+        "json",
+    ]);
+    dry.assert_success();
+    let plan = dry.json();
+    assert_eq!(plan["dryRun"], true);
+    assert_eq!(plan["resource"], "shared-infrastructure-settings");
+    assert_eq!(plan["changed"], json!([]));
+    assert_eq!(plan["request"], saved);
+
+    let via_scm = fx.run_scm(&[
+        "strata",
+        "deployment",
+        "shared-infrastructure-settings",
+        "load",
+        "--file",
+        path_text,
+        "--dry-run",
+        "--output",
+        "json",
+    ]);
+    via_scm.assert_success();
+    assert_eq!(via_scm.stdout, dry.stdout);
+
+    let live = fx.run(&[
+        "strata",
+        "deployment",
+        "shared-infra",
+        "load",
+        "--file",
+        path_text,
+        "--output",
+        "json",
+    ]);
+    live.assert_success();
+    let report = live.json();
+    assert_eq!(report["dryRun"], false);
+    assert_eq!(report["changed"], json!([]));
+    assert_eq!(report["updated"], false);
+    assert!(fx.state.lock().unwrap().shared_infra_puts.is_empty());
+}
+
+#[test]
+fn shared_infrastructure_settings_load_applies_the_differing_fields_in_one_put() {
+    let fx = DeploymentFx::start();
+    let path = fx.sandbox.cwd().join("desired.json");
+    std::fs::write(
+        &path,
+        serde_json::to_vec(&json!({
+            "shared_infrastructure_settings": {
+                "folder": "Shared",
+                "api_key": "[REDACTED]",
+                "loopback_ips": ["10.9.9.9"],
+                "infra_bgp_as": "65000",
+                "infrastructure_subnet": "172.16.0.0/23",
+                "connector-application-blocks": ["10.1.0.0/24"]
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let dry = fx.run(&[
+        "strata",
+        "deployment",
+        "shared-infra",
+        "load",
+        "--file",
+        path.to_str().unwrap(),
+        "--dry-run",
+        "--output",
+        "json",
+    ]);
+    dry.assert_success();
+    assert_eq!(
+        dry.json()["changed"],
+        json!(["connector-application-blocks", "infra_bgp_as"])
+    );
+    assert!(fx.state.lock().unwrap().shared_infra_puts.is_empty());
+
+    let loaded = fx.run(&[
+        "strata",
+        "deployment",
+        "shared-infrastructure-settings",
+        "load",
+        "--file",
+        path.to_str().unwrap(),
+        "--debug",
+        "--output",
+        "json",
+    ]);
+    loaded.assert_success();
+    assert!(
+        loaded.stderr.contains("api_key, folder, loopback_ips"),
+        "{}",
+        loaded.stderr
+    );
+    let report = loaded.json();
+    assert_eq!(report["dryRun"], false);
+    assert_eq!(report["updated"], true);
+    assert_eq!(
+        report["changed"],
+        json!(["connector-application-blocks", "infra_bgp_as"])
+    );
+    assert_eq!(report["settings"]["api_key"], "[REDACTED]");
+    assert_eq!(report["settings"]["infra_bgp_as"], "65000");
+    let log = extract_debug_log(&loaded.stderr);
+    assert!(log.contains("shared-infrastructure-settings"), "{log}");
+    assert!(!log.contains(EGRESS_KEY));
+
+    let store = fx.state.lock().unwrap();
+    assert_eq!(store.shared_infra_puts.len(), 1);
+    let body = store.shared_infra_puts[0].as_object().unwrap();
+    let keys: BTreeSet<&str> = body.keys().map(String::as_str).collect();
+    assert_eq!(keys, BTreeSet::from(SHARED_INFRA_WRITABLE));
+    assert_eq!(body["infra_bgp_as"], "65000");
+    assert_eq!(body["connector-application-blocks"], json!(["10.1.0.0/24"]));
+    assert_eq!(body["connector-connector-blocks"], json!(["10.200.0.0/24"]));
+    assert_eq!(
+        body["egress_ip_notification_url"],
+        "https://hooks.example.test/egress"
+    );
+    assert!(!store.shared_infra_puts[0].to_string().contains(EGRESS_KEY));
+}
+
+#[test]
+fn shared_infrastructure_settings_load_put_is_sent_once_and_failure_exits_1() {
+    let fx = DeploymentFx::start();
+    fx.state.lock().unwrap().shared_infra_fail_put = true;
+    let path = fx.sandbox.cwd().join("desired.yaml");
+    std::fs::write(&path, "infra_bgp_as: \"65001\"\n").unwrap();
+
+    let failed = fx.run(&[
+        "strata",
+        "deployment",
+        "shared-infra",
+        "load",
+        "--file",
+        path.to_str().unwrap(),
+        "--output",
+        "json",
+    ]);
+    failed.assert_code(1);
+    assert!(failed.stdout.is_empty(), "{}", failed.stdout);
+    assert_eq!(fx.state.lock().unwrap().shared_infra_puts.len(), 1);
+}
+
+#[test]
+fn shared_infrastructure_settings_backup_and_load_usage_errors_exit_2_before_any_request() {
+    let fx = DeploymentFx::start();
+    let dir = fx.sandbox.cwd();
+    let many: Vec<String> = (0..101).map(|i| format!("10.0.{i}.0/24")).collect();
+    let files = [
+        ("list.json", json!([{"infra_bgp_as": "65000"}]).to_string()),
+        (
+            "wrapped-list.json",
+            json!({"shared_infrastructure_settings": [{"infra_bgp_as": "65000"}]}).to_string(),
+        ),
+        ("scalar.yaml", "just text\n".to_owned()),
+        (
+            "many.json",
+            json!({"connector-connector-blocks": many}).to_string(),
+        ),
+        ("number.json", json!({"infra_bgp_as": 65000}).to_string()),
+    ];
+    for (name, body) in &files {
+        std::fs::write(dir.join(name), body).unwrap();
+    }
+    let path = |name: &str| dir.join(name).to_str().unwrap().to_owned();
+    let mut cases: Vec<Vec<String>> = vec![
+        vec!["load".into()],
+        vec!["backup".into(), "--format".into(), "xml".into()],
+        vec![
+            "load".into(),
+            "--file".into(),
+            path("number.json"),
+            "--on-conflict".into(),
+            "update".into(),
+        ],
+        vec![
+            "load".into(),
+            "--file".into(),
+            path("number.json"),
+            "--folder".into(),
+            "Shared".into(),
+        ],
+    ];
+    for (name, _) in &files {
+        cases.push(vec!["load".into(), "--file".into(), path(name)]);
+    }
+    for case in cases {
+        let mut args = vec!["strata", "deployment", "shared-infrastructure-settings"];
+        args.extend(case.iter().map(String::as_str));
+        let ran = fx.run(&args);
+        assert_eq!(ran.code, 2, "{args:?}: {}", ran.stderr);
+    }
+    assert_eq!(fx.state.lock().unwrap().shared_infra_requests, 0);
+}

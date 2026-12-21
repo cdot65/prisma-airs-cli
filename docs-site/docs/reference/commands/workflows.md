@@ -66,7 +66,7 @@ Usage: airs workflows strata-deploy [OPTIONS]
 
 Options:
       --dir <path>
-          Directory containing `<resource>.yaml|yml|json` files (loaded in dependency order)
+          Directory containing `<resource>.yaml|yml|json` files (loaded in dependency order; Prisma Access keys `shared-infrastructure-settings`, `auth-settings`, `mobile-users-locations` need no `--folder`)
       --output <format>
           Output format: pretty, table, json
       --file <resource=path>
@@ -86,11 +86,11 @@ Options:
       --position <pre|post>
           Rulebase position for rule files (`security-rules`, `decryption-rules`, `app-override-rules`, `auth-rules`, `nat-rules`): pre (default) or post
       --on-conflict <error|skip|update>
-          Conflict behavior when a named resource already exists: error (default), skip, or update
+          Conflict behavior when a named resource already exists: error (default), skip, or update (the Prisma Access singletons ignore it)
       --commit
           Push candidate configuration after loading resources
       --commit-folder <folder>
-          Folder(s) to commit (defaults to `--folder` / `strataDefaultFolder` when `--commit` is set; repeatable)
+          Folder(s) to commit, replacing the derived ones (`--folder` / `strataDefaultFolder`, plus `Mobile Users` and the shared infrastructure settings folder for Prisma Access keys; repeatable)
       --description <text>
           Commit description (used with `--commit`)
       --admin <email>
@@ -110,4 +110,5 @@ Examples:
   $ airs workflows strata-deploy --dir ./strata-config --folder Texas --dry-run --output json
   $ airs workflows strata-deploy --dir ./strata-config --folder Texas --on-conflict update --commit --wait
   $ airs workflows strata-deploy --file addresses=addrs.yaml --file security-rules=rules.yaml --folder Texas --commit --description 'Deploy web tier'
+  $ airs workflows strata-deploy --file shared-infra=shared-infra.yaml --file locations=locations.yaml --commit --dry-run --output json
 ```

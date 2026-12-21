@@ -3,7 +3,7 @@
 
 use crate::cli::{
     ScopedBackupArgs, ScopedDeleteArgs, ScopedGetArgs, ScopedListArgs, ScopedLoadArgs,
-    StrataBackupArgs, StrataLoadArgs, StrataOverridesArgs,
+    StrataBackupArgs, StrataLoadArgs, StrataOverridesArgs, StrataSingletonLoadArgs,
 };
 use crate::strata::container::ContainerArgs;
 use crate::strata::list_query::StrataListArgs;
@@ -45,7 +45,7 @@ pub enum DeploymentCommand {
     /// Inspect Prisma Access Network Locations (read-only)
     #[command(visible_aliases = ["network-locations", "location", "network-location"])]
     Locations(LocationsGroup),
-    /// Manage singleton Prisma Access Shared Infrastructure Settings (`get`, `update`; the egress API key is always redacted)
+    /// Manage singleton Prisma Access Shared Infrastructure Settings (`get`, `update`, `backup`, `load`; the egress API key is always redacted)
     #[command(visible_aliases = ["shared-infrastructure", "shared-infra", "shared-infrastructure-setting"])]
     SharedInfrastructureSettings(SharedInfraGroup),
 }
@@ -709,7 +709,9 @@ const SHARED_INFRA_EXAMPLES: &str = "Examples:
   $ airs strata deployment shared-infrastructure-settings get --output json
   $ airs strata deployment shared-infra update --infra-bgp-as 65534 --output json
   $ airs strata deployment shared-infra update --add-connector-block 10.202.0.0/24 --dry-run --output json
-  $ airs strata deployment shared-infra update --file shared-infra.json --dry-run --output json";
+  $ airs strata deployment shared-infra update --file shared-infra.json --dry-run --output json
+  $ airs strata deployment shared-infra backup --file shared-infra.yaml
+  $ airs strata deployment shared-infra load --file shared-infra.yaml --dry-run --output json";
 
 #[derive(Args, Clone)]
 #[command(after_help = SHARED_INFRA_EXAMPLES)]
@@ -724,6 +726,10 @@ pub enum SharedInfraCommand {
     Get,
     /// Update the six writable shared infrastructure settings (read-modify-write, non-replayable `PUT`)
     Update(Box<SharedInfraUpdateArgs>),
+    /// Export the six writable settings as one YAML or JSON object (`api_key` and read-only fields are never written)
+    Backup(StrataBackupArgs),
+    /// Apply the writable settings of a backup file: one `PUT` when they differ from the live settings, none otherwise
+    Load(StrataSingletonLoadArgs),
 }
 
 #[derive(Args, Clone, Debug)]

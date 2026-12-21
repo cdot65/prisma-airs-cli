@@ -10,12 +10,14 @@ pub mod insights;
 pub mod mobile_agent;
 pub mod mobile_auth_settings;
 pub mod mobile_users;
+pub mod mobile_users_bulk;
 pub mod network;
 pub mod objects;
 pub mod operations;
 pub mod security;
 pub mod setup;
 pub mod shared_infra;
+pub mod singleton;
 pub mod ztna;
 
 use crate::cli::{OperationsCommand, SetupCommand, StrataCommand, StrataGroup};

@@ -77,10 +77,15 @@ pub fn serialize_backup(
 ) -> Result<String, CliError> {
     let mut root = Map::new();
     root.insert(wrapper_key.to_owned(), Value::Array(items.to_vec()));
-    let document = Value::Object(root);
+    serialize_document(&Value::Object(root), format)
+}
+
+/// Serialize one backup document (a wrapped collection, or a tenant singleton's single
+/// object) as YAML or pretty-printed JSON, newline-terminated.
+pub fn serialize_document(document: &Value, format: BulkFormat) -> Result<String, CliError> {
     match format {
         BulkFormat::Yaml => {
-            let mut text = serde_saphyr::to_string(&document).map_err(|_| {
+            let mut text = serde_saphyr::to_string(document).map_err(|_| {
                 CliError::operational("AISEC_SDK_ERROR:Backup could not be serialized to YAML")
             })?;
             if !text.ends_with('\n') {
@@ -89,7 +94,7 @@ pub fn serialize_backup(
             Ok(text)
         }
         BulkFormat::Json => {
-            let mut text = serde_json::to_string_pretty(&document).map_err(|_| {
+            let mut text = serde_json::to_string_pretty(document).map_err(|_| {
                 CliError::operational("AISEC_SDK_ERROR:Backup could not be serialized to JSON")
             })?;
             text.push('\n');
