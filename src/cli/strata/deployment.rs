@@ -724,7 +724,7 @@ pub struct SharedInfraGroup {
 pub enum SharedInfraCommand {
     /// Get the tenant's singleton shared infrastructure settings (`api_key` redacted)
     Get,
-    /// Update the six writable shared infrastructure settings (read-modify-write, non-replayable `PUT`)
+    /// Update the six writable shared infrastructure settings (read-modify-write, non-replayable `PUT`; none when nothing changes)
     Update(Box<SharedInfraUpdateArgs>),
     /// Export the six writable settings as one YAML or JSON object (`api_key` and read-only fields are never written)
     Backup(StrataBackupArgs),

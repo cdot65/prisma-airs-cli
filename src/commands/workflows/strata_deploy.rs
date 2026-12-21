@@ -358,6 +358,11 @@ impl StrataDeployPlan {
     }
 }
 
+/// `--timeout` / `--poll-interval` defaults when `--wait` is set; `airs strata commit` has
+/// the same ones, so a commit resume names only the values that differ.
+const DEFAULT_WAIT_TIMEOUT_SECS: u64 = 300;
+const DEFAULT_POLL_INTERVAL_SECS: u64 = 5;
+
 /// Validate all CLI flags locally before reading tenant config or touching the network (exit 2).
 pub fn plan(
     args: &WorkflowStrataDeployArgs,
@@ -386,8 +391,16 @@ pub fn plan(
         validate_explicit_container(&args.container, ContainerScope::FolderSnippetDevice)?;
     let position = parse_rulebase(args.position.as_deref())?;
     let on_conflict = OnConflict::parse(args.on_conflict.as_deref())?;
-    let timeout = parse_positive_secs("--timeout", args.timeout.as_deref(), 300)?;
-    let poll_interval = parse_positive_secs("--poll-interval", args.poll_interval.as_deref(), 5)?;
+    let timeout = parse_positive_secs(
+        "--timeout",
+        args.timeout.as_deref(),
+        DEFAULT_WAIT_TIMEOUT_SECS,
+    )?;
+    let poll_interval = parse_positive_secs(
+        "--poll-interval",
+        args.poll_interval.as_deref(),
+        DEFAULT_POLL_INTERVAL_SECS,
+    )?;
 
     let mut explicit_files = Vec::with_capacity(args.file.len());
     for raw in &args.file {
@@ -1804,13 +1817,13 @@ fn offline_pa_folders(sources: &[DeploySource]) -> Vec<String> {
     }
 }
 
-/// A shell command that resumes the deploy at `remaining`. Every word is POSIX-quoted when
-/// needed (folder names such as `Mobile Users` hold spaces). `commit_folders` are passed as
-/// `--commit-folder` so the resume pushes the same folders.
+/// A shell command that resumes the deploy at `remaining`, the sources not loaded yet. Every
+/// word is POSIX-quoted when needed (folder names such as `Mobile Users` hold spaces).
+/// `commit_folders` are passed as `--commit-folder` so the resume pushes the same folders.
+/// A failed push resumes with [`build_commit_resume_command`] instead.
 fn build_resume_command(
     plan: &StrataDeployPlan,
     remaining: &[DeploySource],
-    commit_only: bool,
     commit_folders: &[String],
 ) -> String {
     let mut parts = vec![
@@ -1818,11 +1831,9 @@ fn build_resume_command(
         "workflows".to_owned(),
         "strata-deploy".to_owned(),
     ];
-    if !commit_only {
-        for src in remaining {
-            parts.push("--file".to_owned());
-            parts.push(format!("{}={}", src.resource.canonical_slug(), src.path));
-        }
+    for src in remaining {
+        parts.push("--file".to_owned());
+        parts.push(format!("{}={}", src.resource.canonical_slug(), src.path));
     }
     if let Some(ref c) = plan.container {
         match c {
@@ -1858,6 +1869,52 @@ fn build_resume_command(
         .map(|part| shell_word(part))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The shell command that retries a failed push. Every resource is written by then, so only
+/// the push is left: `airs strata commit` with the folders the failed push carried
+/// (`commit_folders`) and the same description. `--admin` carries only the admins the user
+/// passed: without one, `airs strata commit` falls back to the tenant's `mgmtClientId`,
+/// else `all`, exactly as this workflow does (`commands::strata::operations::run`). With
+/// `--wait`, a `--timeout` / `--poll-interval` that differs from the defaults both commands
+/// share carries over. Every word is POSIX-quoted. `strata commit` splits `--folder` and
+/// `--admin` on commas, so a name holding one does not round-trip.
+fn build_commit_resume_command(plan: &StrataDeployPlan, commit_folders: &[String]) -> String {
+    let mut words = vec![PROGRAM.to_owned(), "strata".to_owned(), "commit".to_owned()];
+    for folder in commit_folders {
+        push_option(&mut words, "--folder", folder);
+    }
+    push_option(&mut words, "--description", &plan.description);
+    for admin in &plan.admins {
+        push_option(&mut words, "--admin", admin);
+    }
+    if plan.wait {
+        words.push("--wait".to_owned());
+        let timeout = plan.timeout.as_secs();
+        if timeout != DEFAULT_WAIT_TIMEOUT_SECS {
+            push_option(&mut words, "--timeout", &timeout.to_string());
+        }
+        let poll_interval = plan.poll_interval.as_secs();
+        if poll_interval != DEFAULT_POLL_INTERVAL_SECS {
+            push_option(&mut words, "--poll-interval", &poll_interval.to_string());
+        }
+    }
+    words
+        .iter()
+        .map(|word| shell_word(word))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// `flag value` as two words, or `flag=value` as one when the value starts with `-` (clap
+/// would take a separate `-…` word for a flag).
+fn push_option(words: &mut Vec<String>, flag: &str, value: &str) {
+    if value.starts_with('-') {
+        words.push(format!("{flag}={value}"));
+    } else {
+        words.push(flag.to_owned());
+        words.push(value.to_owned());
+    }
 }
 
 /// Execute a validated `strata-deploy` workflow.
@@ -2073,7 +2130,6 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
                     resume_commands: vec![build_resume_command(
                         &plan,
                         &sources[idx..],
-                        false,
                         &resume_folders,
                     )],
                 };
@@ -2138,15 +2194,7 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
                         commit_folders: commit_folders.clone(),
                         commit_job_id: None,
                         steps,
-                        resume_commands: vec![format!(
-                            "{PROGRAM} strata commit {} --description {:?} --wait",
-                            commit_folders
-                                .iter()
-                                .map(|f| format!("--folder {f:?}"))
-                                .collect::<Vec<_>>()
-                                .join(" "),
-                            plan.description
-                        )],
+                        resume_commands: vec![build_commit_resume_command(&plan, &commit_folders)],
                     };
                     render_deploy_receipt(invocation, &receipt, fmt)?;
                     invocation.output.commit_data()?;
@@ -2173,6 +2221,7 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
                         target: commit_folders.join(", "),
                         detail: error_summary(&err),
                     });
+                    let resume = build_commit_resume_command(&plan, &commit_folders);
                     let receipt = StrataDeployReceipt {
                         status: WorkflowStatus::Failed,
                         dry_run: false,
@@ -2181,12 +2230,7 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
                         commit_folders,
                         commit_job_id: None,
                         steps,
-                        resume_commands: vec![build_resume_command(
-                            &plan,
-                            &[],
-                            true,
-                            &resume_folders,
-                        )],
+                        resume_commands: vec![resume],
                     };
                     render_deploy_receipt(invocation, &receipt, fmt)?;
                     invocation.output.commit_data()?;
@@ -2324,10 +2368,194 @@ mod tests {
             path: "bundle/locations.yaml".to_owned(),
         }];
         assert_eq!(
-            build_resume_command(&p, &remaining, false, &folders(&["Shared", "Mobile Users"])),
+            build_resume_command(&p, &remaining, &folders(&["Shared", "Mobile Users"])),
             format!(
                 "{PROGRAM} workflows strata-deploy --file mobile-users-locations=bundle/locations.yaml --folder 'Remote Networks' --on-conflict update --commit --commit-folder Shared --commit-folder 'Mobile Users'"
             )
         );
+    }
+
+    /// Splits `line` as a POSIX shell does for the words `shell_word` emits: blanks
+    /// separate words, `'…'` is literal and `\` escapes the next character. Any other
+    /// shell syntax left unquoted (`$`, a backquote, `"`, `;`, `~`, `#`, globs, non-ASCII)
+    /// is an error, never a guess.
+    fn posix_words(line: &str) -> Result<Vec<String>, String> {
+        let mut words = Vec::new();
+        let mut word = String::new();
+        let mut in_word = false;
+        let mut chars = line.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                ' ' | '\t' | '\n' => {
+                    if in_word {
+                        words.push(std::mem::take(&mut word));
+                        in_word = false;
+                    }
+                }
+                '\'' => {
+                    in_word = true;
+                    loop {
+                        match chars.next() {
+                            Some('\'') => break,
+                            Some(quoted) => word.push(quoted),
+                            None => return Err(format!("unterminated quote: {line}")),
+                        }
+                    }
+                }
+                '\\' => match chars.next() {
+                    Some(escaped) => {
+                        word.push(escaped);
+                        in_word = true;
+                    }
+                    None => return Err(format!("trailing backslash: {line}")),
+                },
+                c if c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c) => {
+                    word.push(c);
+                    in_word = true;
+                }
+                c => return Err(format!("unquoted {c:?}: {line}")),
+            }
+        }
+        if in_word {
+            words.push(word);
+        }
+        Ok(words)
+    }
+
+    /// What `airs strata commit` would push for `line`: its folders, description, admins,
+    /// wait flag, timeout and poll interval after clap (`cli`, from `crate::cli::command()`)
+    /// and `plan_commit`.
+    fn parsed_commit(
+        cli: &mut clap::Command,
+        line: &str,
+    ) -> (Vec<String>, String, Vec<String>, bool, Duration, Duration) {
+        use crate::cli::{Cli, StrataCommand, TopCommand};
+        use crate::commands::strata::operations::{OperationsPlan, plan_commit};
+        use clap::FromArgMatches;
+
+        let words = posix_words(line).unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(words.first().map(String::as_str), Some(PROGRAM), "{line}");
+        let matches = cli
+            .try_get_matches_from_mut(&words)
+            .unwrap_or_else(|err| panic!("{line}: {err}"));
+        let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|err| panic!("{line}: {err}"));
+        let Some(TopCommand::Strata(group)) = cli.command else {
+            panic!("not `strata`: {line}");
+        };
+        let Some(StrataCommand::Commit(args)) = group.command else {
+            panic!("not `strata commit`: {line}");
+        };
+        let Ok(OperationsPlan::Commit {
+            folders,
+            description,
+            admins,
+            wait,
+            timeout,
+            poll_interval,
+            ..
+        }) = plan_commit(&args, None)
+        else {
+            panic!("`strata commit` refused {line}");
+        };
+        (folders, description, admins, wait, timeout, poll_interval)
+    }
+
+    #[test]
+    fn the_test_splitter_follows_posix_quoting_and_refuses_shell_syntax() {
+        assert_eq!(
+            posix_words("a  'b c' 'd'\\''e' f\\ g").unwrap(),
+            folders(&["a", "b c", "d'e", "f g"])
+        );
+        for line in [
+            "a $b", "a `b`", "a \"b\"", "a;b", "~a", "a*", "'a", "a\\", "d'\\''e",
+        ] {
+            assert!(posix_words(line).is_err(), "{line}");
+        }
+    }
+
+    #[test]
+    fn commit_resume_commands_are_shell_quoted_strata_commits() {
+        let both = folders(&["Mobile Users", "Remote Networks"]);
+        let mut p = plan(true, &[]);
+        p.description = "Ops's deploy".to_owned();
+        assert_eq!(
+            build_commit_resume_command(&p, &both),
+            format!(
+                "{PROGRAM} strata commit --folder 'Mobile Users' --folder 'Remote Networks' --description 'Ops'\\''s deploy'"
+            )
+        );
+        p.admins = folders(&["ops@example.com"]);
+        p.wait = true;
+        assert_eq!(
+            build_commit_resume_command(&p, &both),
+            format!(
+                "{PROGRAM} strata commit --folder 'Mobile Users' --folder 'Remote Networks' --description 'Ops'\\''s deploy' --admin ops@example.com --wait"
+            )
+        );
+        p.timeout = Duration::from_secs(60);
+        p.poll_interval = Duration::from_secs(1);
+        assert_eq!(
+            build_commit_resume_command(&p, &both),
+            format!(
+                "{PROGRAM} strata commit --folder 'Mobile Users' --folder 'Remote Networks' --description 'Ops'\\''s deploy' --admin ops@example.com --wait --timeout 60 --poll-interval 1"
+            )
+        );
+    }
+
+    #[test]
+    fn commit_resume_commands_split_and_parse_back_into_the_same_push() {
+        let descriptions = [
+            "Ops's deploy",
+            "Ops' wave $HOME `id` \"q\" \\ ; * ~ # é",
+            "-starts with a hyphen",
+        ];
+        let folder_sets = [
+            folders(&["Mobile Users", "Remote Networks"]),
+            folders(&["Texas"]),
+            folders(&["-edge", "Shared"]),
+        ];
+        let admin_sets = [
+            Vec::new(),
+            folders(&["ops@example.com"]),
+            folders(&["ops@example.com", "Sec Ops", "-svc"]),
+        ];
+        let waits = [
+            (false, 300, 5),
+            (true, 300, 5),
+            (true, 60, 1),
+            (true, 300, 30),
+        ];
+        let mut cli = crate::cli::command();
+        for description in descriptions {
+            for commit_folders in &folder_sets {
+                for admins in &admin_sets {
+                    for (wait, timeout, poll) in waits {
+                        let mut p = plan(true, &[]);
+                        p.description = description.to_owned();
+                        p.admins = admins.clone();
+                        p.wait = wait;
+                        p.timeout = Duration::from_secs(timeout);
+                        p.poll_interval = Duration::from_secs(poll);
+                        let line = build_commit_resume_command(&p, commit_folders);
+                        let (
+                            got_folders,
+                            got_description,
+                            got_admins,
+                            got_wait,
+                            got_timeout,
+                            got_poll,
+                        ) = parsed_commit(&mut cli, &line);
+                        assert_eq!(&got_folders, commit_folders, "{line}");
+                        assert_eq!(got_description, description, "{line}");
+                        assert_eq!(&got_admins, admins, "{line}");
+                        assert_eq!(got_wait, wait, "{line}");
+                        if wait {
+                            assert_eq!(got_timeout, p.timeout, "{line}");
+                            assert_eq!(got_poll, p.poll_interval, "{line}");
+                        }
+                    }
+                }
+            }
+        }
     }
 }

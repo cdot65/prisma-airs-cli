@@ -310,7 +310,13 @@ def check_skill_structure(skill_dir: Path) -> list[str]:
             fm = parts[0][4:]
             if "name: prisma-airs-cli" not in fm:
                 errors.append("SKILL.md frontmatter missing `name: prisma-airs-cli`")
-            desc_match = re.search(r"description:\s*(?:>\n)?(.*)", fm, re.DOTALL)
+            # The description is the `description:` line's value plus its indented
+            # continuation lines; the next top-level key (`metadata:`) ends it.
+            desc_match = re.search(
+                r"^description:[ \t]*(?:[>|][-+]?[ \t]*\n)?((?:.*\S.*)?(?:\n[ \t]+.*)*)",
+                fm,
+                re.MULTILINE,
+            )
             if not desc_match:
                 errors.append("SKILL.md frontmatter missing `description`")
             else:

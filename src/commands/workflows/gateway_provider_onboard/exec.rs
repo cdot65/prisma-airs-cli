@@ -1,943 +1,40 @@
-//! `airs workflows gateway-provider-onboard` (visible alias `gateway-model-onboard`,
-//! issue #8): onboard an AI Gateway provider integration and expose raw upstream models in
-//! one or more workspaces, the manual sequence of `docs-site/docs/commands/gateway.md`
-//! ("Onboarding a provider integration and model") as one guided command.
-//!
-//! Steps, each a [`StepReceipt`]:
-//! 1. resolve the workspaces (admin-plane list: UUID, slug or unique display name) and the
-//!    provider catalog entry (`--ai-provider` slug or name, `openai` also matching
-//!    `open-ai`; or `--ai-provider-id`);
-//! 2. add the `--base-url` hostname to the egress allowlist when it is absent;
-//! 3. create the integration (credential from `--key-file`, `--key-stdin` or the hidden
-//!    prompt, never argv) or reuse `--existing-integration`;
-//! 4. enable the `--model` ids; unless `--keep-catalog-models`, set `allow_all_models:
-//!    false` and disable every other enabled model (`PUT /integrations/{id}/models` only
-//!    changes the slugs it lists);
-//! 5. bind the workspaces, preserving other bindings, with a default provider named after
-//!    the integration and global access explicitly off unless `--global-access true`;
-//! 6. verify the workspace provider is listed on each workspace's data plane.
-//!
-//! Everything that needs no tenant is checked during planning (exit 2, nothing sent).
-//! The run reads first, asks one confirmation that summarises every planned change
-//! (unless `--force`; `--dry-run` stops after the reads), then writes once each without
-//! retries. A stop after the first write prints the receipt with `resumeCommands`.
+//! The run of `airs workflows gateway-provider-onboard`: the credential, the reads
+//! (step 1), the dry-run plan or the confirmation, the writes (steps 2–5) and the
+//! verification (step 6).
 
-use super::{
-    BANNER_SUBTITLE, BANNER_TITLE, StepReceipt, StepStatus, WorkflowStatus, safe_field, scrub_line,
+use super::plan::{
+    GatewayProviderOnboardPlan, IntegrationTarget, KeySource, NewIntegration, ProviderRef,
+    bind_body, create_body, egress_body, models_body, usage,
 };
-use crate::cli::WorkflowGatewayProviderOnboardArgs;
+use super::render::{
+    Receipt, Stage, WorkspaceRow, program, quote, render, render_failure, resume_create,
+    resume_existing, test_commands,
+};
 use crate::clients::{GatewayClients, SINGLE_REQUEST_BUDGET, TOKEN_BUDGET};
-use crate::commands::gateway_write_plan::{PROVIDER_PLACEHOLDER, check_base_url};
 use crate::commands::gateway_writes::read_key_file;
+use crate::commands::workflows::{StepStatus, WorkflowStatus, scrub_line};
 use crate::commands::write_common as wc;
 use crate::commands::{Invocation, nothing_changed};
-use crate::debug::DebugPolicy;
 use crate::error::{CliError, InterruptContext};
 use crate::gateway::provider::{self, CatalogEntry};
 use crate::gateway::resolve::{self, ListRead, ListStatus, Row};
 use crate::gateway::writes::{Typed, Write};
-use crate::gateway::{self, GwPlane, body, views, withhold};
+use crate::gateway::{self, GwPlane};
 use crate::json::{OValue, page_value};
 use crate::output::{Format, terminal_safe};
-use crate::render::{pretty, table};
 use crate::store::PROGRAM;
 use crate::tenant::config::js_trim;
 use scm::airs::gateway::{
     AIGatewayWorkspaceScopedListOptions, EgressAllowlistListOptions, GatewayIntegrationsListOptions,
 };
-use serde_json::{Value, json};
-use std::ffi::OsString;
 
-const WORKFLOW: &str = "gateway-provider-onboard";
-/// The non-interactive refusal's action (`refusing to <action> without --force ...`).
-const ACTION: &str = "onboard an AI Gateway provider integration";
 /// Rows per list read (integrations, egress allowlist).
 const PAGE_SIZE: u32 = 100;
-/// The organisation of the plan-time schema check (the tenant's TSG replaces it).
-const ORG_PLACEHOLDER: &str = "0";
 const KEY_STDIN: &str = "--key-stdin reads one credential from piped stdin, e.g. 'airs workflows gateway-provider-onboard ... --key-stdin < provider.key'; in a terminal, omit every key flag to be prompted";
-const CREDENTIAL_REQUIRED: &str = "A provider credential is required to create an integration: run in a terminal to be prompted, or pass --key-file <path> or --key-stdin (piped)";
 const INFERENCE_KEY: &str = "gatewayInferenceEndpoint";
-
-// ---------------------------------------------------------------------------
-// The plan (no tenant, no network)
-// ---------------------------------------------------------------------------
-
-/// The catalog entry of a new integration.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ProviderRef {
-    /// `--ai-provider-id`, or an `--ai-provider` UUID: used as given (no catalog read).
-    Id(String),
-    /// An `--ai-provider` slug or display name, matched over the catalog.
-    Reference(String),
-}
-
-/// Where the new integration's credential comes from (never argv).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum KeySource {
-    File(OsString),
-    Stdin,
-    /// The hidden `? Provider API key:` prompt (interactive sessions only).
-    Prompt,
-}
-
-/// A new integration (`--ai-provider[-id]`, `--name`, `--slug`, the credential).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NewIntegration {
-    pub provider: ProviderRef,
-    pub name: String,
-    pub slug: String,
-    pub description: Option<String>,
-    pub key: KeySource,
-}
-
-/// The integration the models and workspaces are attached to.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum IntegrationTarget {
-    Create(Box<NewIntegration>),
-    /// `--existing-integration <uuid|slug>` (a UUID lowercased).
-    Existing(String),
-}
-
-/// Validated offline plan for `airs workflows gateway-provider-onboard`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GatewayProviderOnboardPlan {
-    /// Workspace references, trimmed and deduplicated in order.
-    pub workspaces: Vec<String>,
-    pub integration: IntegrationTarget,
-    pub base_url: Option<String>,
-    /// The bare `--base-url` hostname the egress step checks (`None` without `--base-url`
-    /// or with `--skip-egress-allowlist`).
-    pub egress_host: Option<String>,
-    pub skip_egress: bool,
-    /// Raw upstream model ids, deduplicated in order.
-    pub models: Vec<String>,
-    pub keep_catalog_models: bool,
-    pub global_access: bool,
-    pub force: bool,
-    pub dry_run: bool,
-    pub format: Option<Format>,
-}
-
-impl GatewayProviderOnboardPlan {
-    pub fn interrupt_context(&self) -> InterruptContext {
-        InterruptContext::NothingChanged
-    }
-
-    /// The reads run even under `--dry-run`, so `--debug` always logs.
-    pub fn debug_policy(&self) -> DebugPolicy {
-        DebugPolicy::Log
-    }
-
-    fn new_integration(&self) -> Option<&NewIntegration> {
-        match &self.integration {
-            IntegrationTarget::Create(new) => Some(new),
-            IntegrationTarget::Existing(_) => None,
-        }
-    }
-}
-
-/// Plan the workflow: every check that needs no tenant, then the non-interactive
-/// refusal (exit 2 before any request).
-pub fn plan(
-    args: &WorkflowGatewayProviderOnboardArgs,
-    format: Option<Format>,
-) -> Result<GatewayProviderOnboardPlan, CliError> {
-    let workspaces = workspace_refs(&args.workspace)?;
-    let models = model_ids(&args.model)?;
-    let integration = integration_target(args)?;
-    let global_access = args
-        .global_access
-        .as_deref()
-        .map(|value| body::boolean("--global-access", value))
-        .transpose()?
-        .unwrap_or(false);
-    let egress_host = match &args.base_url {
-        Some(url) => {
-            let parsed = check_base_url(url)?;
-            if args.skip_egress_allowlist {
-                None
-            } else {
-                Some(egress_host(&parsed)?)
-            }
-        }
-        None => None,
-    };
-    let plan = GatewayProviderOnboardPlan {
-        workspaces,
-        integration,
-        base_url: args.base_url.clone(),
-        egress_host,
-        skip_egress: args.skip_egress_allowlist,
-        models,
-        keep_catalog_models: args.keep_catalog_models,
-        global_access,
-        force: args.force,
-        dry_run: args.dry_run,
-        format,
-    };
-    check_bodies(&plan)?;
-    if !plan.dry_run && !plan.force {
-        wc::gate_on_terminals(false, ACTION)?;
-    }
-    Ok(plan)
-}
-
-fn usage(message: impl Into<String>) -> CliError {
-    CliError::usage(message)
-}
-
-/// `--workspace`, repeatable: at least one, none empty, duplicates dropped.
-fn workspace_refs(values: &[String]) -> Result<Vec<String>, CliError> {
-    if values.is_empty() {
-        return Err(usage(
-            "At least one --workspace <uuid|slug|name> is required",
-        ));
-    }
-    let mut refs: Vec<String> = Vec::new();
-    for value in values {
-        let reference = js_trim(value);
-        if reference.is_empty() {
-            return Err(usage("--workspace cannot be empty"));
-        }
-        if !refs.iter().any(|known| known == reference) {
-            refs.push(reference.to_owned());
-        }
-    }
-    Ok(refs)
-}
-
-/// `--model`, repeatable: raw upstream ids only. `@<slug>/<model>` is the inference
-/// reference the workflow prints at the end, never a model binding.
-fn model_ids(values: &[String]) -> Result<Vec<String>, CliError> {
-    if values.is_empty() {
-        return Err(usage("At least one --model <raw-model-id> is required"));
-    }
-    let mut ids: Vec<String> = Vec::new();
-    for value in values {
-        let id = js_trim(value);
-        if id.is_empty() {
-            return Err(usage("--model cannot be empty"));
-        }
-        if id.starts_with('@') {
-            return Err(usage(format!(
-                "Invalid --model '{}': pass the raw upstream model id (e.g. qwen3-32b); @<provider-slug>/<model> is the inference model reference, which this workflow prints when it is done",
-                gateway::shown(id)
-            )));
-        }
-        if id.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            return Err(usage(format!(
-                "Invalid --model '{}': a model id contains no whitespace",
-                gateway::shown(id)
-            )));
-        }
-        if !ids.iter().any(|known| known == id) {
-            ids.push(id.to_owned());
-        }
-    }
-    Ok(ids)
-}
-
-/// `--existing-integration`, or the creation flags of a new integration.
-fn integration_target(
-    args: &WorkflowGatewayProviderOnboardArgs,
-) -> Result<IntegrationTarget, CliError> {
-    if let Some(existing) = &args.existing_integration {
-        let creation_only = [
-            ("--ai-provider", args.ai_provider.is_some()),
-            ("--ai-provider-id", args.ai_provider_id.is_some()),
-            ("--name", args.name.is_some()),
-            ("--slug", args.slug.is_some()),
-            ("--description", args.description.is_some()),
-            ("--key-file", args.key_file.is_some()),
-            ("--key-stdin", args.key_stdin),
-        ];
-        if let Some((flag, _)) = creation_only.iter().find(|(_, given)| *given) {
-            return Err(usage(format!(
-                "{flag} applies only when creating an integration; drop it when reusing one with --existing-integration"
-            )));
-        }
-        let reference = js_trim(existing);
-        if reference.is_empty() {
-            return Err(usage("--existing-integration cannot be empty"));
-        }
-        return Ok(IntegrationTarget::Existing(
-            if crate::pagination::is_uuid(reference) {
-                reference.to_ascii_lowercase()
-            } else {
-                reference.to_owned()
-            },
-        ));
-    }
-    let provider = match (&args.ai_provider, &args.ai_provider_id) {
-        (Some(_), Some(_)) => {
-            return Err(usage("Use --ai-provider or --ai-provider-id, not both"));
-        }
-        (Some(reference), None) => {
-            let wanted = js_trim(reference);
-            if wanted.is_empty() {
-                return Err(usage("--ai-provider cannot be empty"));
-            }
-            if crate::pagination::is_uuid(wanted) {
-                ProviderRef::Id(wanted.to_ascii_lowercase())
-            } else {
-                ProviderRef::Reference(wanted.to_owned())
-            }
-        }
-        (None, Some(id)) => {
-            gateway::check_uuid("aiProviderId", id)?;
-            ProviderRef::Id(id.to_ascii_lowercase())
-        }
-        (None, None) => {
-            return Err(usage(
-                "Creating an integration needs --ai-provider <slug-or-name> or --ai-provider-id <uuid> (or reuse one with --existing-integration <id-or-slug>)",
-            ));
-        }
-    };
-    let required = |value: &Option<String>, flag: &str| -> Result<String, CliError> {
-        match value.as_deref().map(js_trim) {
-            Some(text) if !text.is_empty() => Ok(text.to_owned()),
-            _ => Err(usage(format!(
-                "{flag} is required to create an integration (or reuse one with --existing-integration <id-or-slug>)"
-            ))),
-        }
-    };
-    let name = required(&args.name, "--name")?;
-    let slug = required(&args.slug, "--slug")?;
-    let key = match (&args.key_file, args.key_stdin) {
-        (Some(_), true) => return Err(usage("Use only one of --key-file or --key-stdin")),
-        (Some(path), false) => KeySource::File(path.clone()),
-        (None, true) => KeySource::Stdin,
-        (None, false) => {
-            if !crate::input::Terminals::detect().interactive() {
-                return Err(usage(CREDENTIAL_REQUIRED));
-            }
-            KeySource::Prompt
-        }
-    };
-    Ok(IntegrationTarget::Create(Box::new(NewIntegration {
-        provider,
-        name,
-        slug,
-        description: args.description.clone(),
-        key,
-    })))
-}
-
-/// The bare hostname of `--base-url` for the egress allowlist: a DNS name, never an IP
-/// literal.
-fn egress_host(url: &url::Url) -> Result<String, CliError> {
-    match url.host() {
-        Some(url::Host::Domain(domain)) => {
-            let domain = domain.trim_end_matches('.').to_ascii_lowercase();
-            if dns_hostname(&domain) {
-                Ok(domain)
-            } else {
-                Err(usage(format!(
-                    "Invalid --base-url: '{}' is not a valid DNS hostname for the egress allowlist (or pass --skip-egress-allowlist to manage egress yourself)",
-                    gateway::shown(&domain)
-                )))
-            }
-        }
-        Some(host) => Err(usage(format!(
-            "Invalid --base-url: the host {host} is an IP address; the egress allowlist takes a DNS hostname (or pass --skip-egress-allowlist to manage egress yourself)"
-        ))),
-        None => Err(usage(
-            "Invalid --base-url: AISEC_USER_REQUEST_PAYLOAD_ERROR:custom host must be an absolute http(s) URL including its API prefix",
-        )),
-    }
-}
-
-/// RFC 1123 hostname with at least two labels: `[a-z0-9-]` labels of 1–63 characters,
-/// no leading or trailing hyphen, 253 characters in all.
-fn dns_hostname(host: &str) -> bool {
-    host.len() <= 253
-        && host.contains('.')
-        && host.split('.').all(|label| {
-            !label.is_empty()
-                && label.len() <= 63
-                && !label.starts_with('-')
-                && !label.ends_with('-')
-                && label
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        })
-}
-
-/// The request bodies against their SDK schemas with placeholders for what only the
-/// tenant knows (exit 2 before any request).
-fn check_bodies(plan: &GatewayProviderOnboardPlan) -> Result<(), CliError> {
-    if let Some(host) = &plan.egress_host {
-        Typed::parse(
-            &Write::EgressAllowlistCreate,
-            &egress_body(host, plan.new_integration().map_or("x", |new| &new.slug)),
-            None,
-        )?;
-    }
-    let slug = match &plan.integration {
-        IntegrationTarget::Create(new) => {
-            let provider = match &new.provider {
-                ProviderRef::Id(id) => id.as_str(),
-                ProviderRef::Reference(_) => PROVIDER_PLACEHOLDER,
-            };
-            Typed::parse(
-                &Write::IntegrationCreate,
-                &create_body(
-                    ORG_PLACEHOLDER,
-                    provider,
-                    new,
-                    plan.base_url.as_deref(),
-                    "x",
-                ),
-                None,
-            )?;
-            new.slug.clone()
-        }
-        IntegrationTarget::Existing(_) => "x".to_owned(),
-    };
-    Typed::parse(
-        &Write::ModelsSet(PROVIDER_PLACEHOLDER.into()),
-        &models_body(&plan.models, &[], plan.keep_catalog_models),
-        None,
-    )?;
-    Typed::parse(
-        &Write::IntegrationWorkspacesSet(PROVIDER_PLACEHOLDER.into()),
-        &bind_body(&[PROVIDER_PLACEHOLDER.into()], plan.global_access, &slug),
-        None,
-    )?;
-    Ok(())
-}
-
-fn egress_body(host: &str, slug: &str) -> Value {
-    json!({
-        "domain": host,
-        "description": format!("AI Gateway provider integration {slug}"),
-    })
-}
-
-/// `POST /integrations`: the custom host as `integrations create --base-url` maps it.
-fn create_body(
-    org: &str,
-    provider: &str,
-    new: &NewIntegration,
-    base_url: Option<&str>,
-    key: &str,
-) -> Value {
-    let mut body = json!({
-        "organisation_id": org,
-        "ai_provider_id": provider,
-        "name": new.name,
-        "slug": new.slug,
-        "key": key,
-    });
-    if let Some(description) = &new.description {
-        body["description"] = json!(description);
-    }
-    if let Some(url) = base_url {
-        body["configurations"] = json!({"provider_auth_type": "apiKey", "custom_host": url});
-    }
-    body
-}
-
-/// `PUT /integrations/{id}/models`: the targets enabled; unless `keep`, the other enabled
-/// models disabled and `allow_all_models: false` (the endpoint changes only the slugs it
-/// lists, issue #8).
-fn models_body(targets: &[String], disable: &[String], keep: bool) -> Value {
-    let mut models: Vec<Value> = targets
-        .iter()
-        .map(|slug| json!({"slug": slug, "enabled": true}))
-        .collect();
-    if keep {
-        return json!({"models": models});
-    }
-    models.extend(
-        disable
-            .iter()
-            .map(|slug| json!({"slug": slug, "enabled": false})),
-    );
-    json!({"models": models, "allow_all_models": false})
-}
-
-/// `PUT /integrations/{id}/workspaces`: `--workspace-binding <ws>=true
-/// --preserve-existing --create-default-provider true --default-provider-slug <slug>
-/// --global-access <bool>`.
-fn bind_body(workspaces: &[String], global: bool, slug: &str) -> Value {
-    json!({
-        "workspaces": workspaces
-            .iter()
-            .map(|id| json!({"id": id, "enabled": true}))
-            .collect::<Vec<_>>(),
-        "global_workspace_access": {"enabled": global},
-        "override_existing_workspace_access": false,
-        "create_default_provider": true,
-        "default_provider_slug": slug,
-    })
-}
-
-// ---------------------------------------------------------------------------
-// The receipt
-// ---------------------------------------------------------------------------
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct WorkspaceRow {
-    id: String,
-    slug: String,
-    name: String,
-}
-
-impl WorkspaceRow {
-    fn shown(&self) -> String {
-        if self.name.is_empty() {
-            self.id.clone()
-        } else {
-            format!("'{}'", self.name)
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-struct Receipt {
-    status: WorkflowStatus,
-    dry_run: bool,
-    tsg_id: String,
-    workspaces: Vec<WorkspaceRow>,
-    provider_id: Option<String>,
-    provider_slug: Option<String>,
-    integration_id: Option<String>,
-    integration_slug: String,
-    egress_domain: Option<String>,
-    models: Vec<String>,
-    /// The other enabled models the run disables (`None` until a new integration's
-    /// models are read).
-    disabled_models: Option<Vec<String>>,
-    keep_catalog_models: bool,
-    global_access: bool,
-    steps: Vec<StepReceipt>,
-    test_commands: Vec<String>,
-    resume_commands: Vec<String>,
-}
-
-impl Receipt {
-    fn to_ovalue(&self) -> OValue {
-        let text = |value: &str| OValue::String(value.to_owned());
-        let texts = |values: &[String]| OValue::Array(values.iter().map(|v| text(v)).collect());
-        let mut entries = vec![
-            ("workflow".to_owned(), text(WORKFLOW)),
-            ("status".to_owned(), text(self.status.as_str())),
-            ("dryRun".to_owned(), OValue::Bool(self.dry_run)),
-            ("tsgId".to_owned(), text(&self.tsg_id)),
-            (
-                "workspaces".to_owned(),
-                OValue::Array(
-                    self.workspaces
-                        .iter()
-                        .map(|ws| {
-                            OValue::Object(vec![
-                                ("id".to_owned(), text(&ws.id)),
-                                ("slug".to_owned(), text(&ws.slug)),
-                                ("name".to_owned(), text(&ws.name)),
-                            ])
-                        })
-                        .collect(),
-                ),
-            ),
-        ];
-        if let Some(id) = &self.provider_id {
-            entries.push(("providerId".to_owned(), text(id)));
-        }
-        if let Some(slug) = &self.provider_slug {
-            entries.push(("providerSlug".to_owned(), text(slug)));
-        }
-        if let Some(id) = &self.integration_id {
-            entries.push(("integrationId".to_owned(), text(id)));
-        }
-        entries.push(("integrationSlug".to_owned(), text(&self.integration_slug)));
-        if let Some(domain) = &self.egress_domain {
-            entries.push(("egressDomain".to_owned(), text(domain)));
-        }
-        entries.push(("models".to_owned(), texts(&self.models)));
-        if let Some(disabled) = &self.disabled_models {
-            entries.push(("disabledModels".to_owned(), texts(disabled)));
-        }
-        entries.push((
-            "keepCatalogModels".to_owned(),
-            OValue::Bool(self.keep_catalog_models),
-        ));
-        entries.push(("globalAccess".to_owned(), OValue::Bool(self.global_access)));
-        let steps = self
-            .steps
-            .iter()
-            .map(|step| {
-                OValue::Object(vec![
-                    ("step".to_owned(), text(step.step)),
-                    ("status".to_owned(), text(step.status.as_str())),
-                    ("target".to_owned(), text(&step.target)),
-                    ("detail".to_owned(), text(&step.detail)),
-                ])
-            })
-            .collect();
-        entries.push(("steps".to_owned(), OValue::Array(steps)));
-        if self.status != WorkflowStatus::Failed {
-            entries.push(("testCommands".to_owned(), texts(&self.test_commands)));
-        }
-        entries.push(("resumeCommands".to_owned(), texts(&self.resume_commands)));
-        OValue::Object(entries)
-    }
-
-    fn push(&mut self, step: &'static str, status: StepStatus, target: &str, detail: String) {
-        self.steps.push(StepReceipt {
-            step,
-            status,
-            target: target.to_owned(),
-            detail,
-        });
-    }
-
-    /// The steps after a stop, each `skipped`.
-    fn skip_from(&mut self, stage: Stage) {
-        const NOT_RUN: &str = "Not run: an earlier step did not complete";
-        let slug = self.integration_slug.clone();
-        if stage <= Stage::Egress {
-            let host = self.egress_domain.clone().unwrap_or_default();
-            self.push(
-                "egress_allowlist",
-                StepStatus::Skipped,
-                &host,
-                NOT_RUN.into(),
-            );
-        }
-        if stage <= Stage::Integration {
-            self.push(
-                "create_integration",
-                StepStatus::Skipped,
-                &slug,
-                NOT_RUN.into(),
-            );
-        }
-        if stage <= Stage::Models {
-            self.push("set_models", StepStatus::Skipped, &slug, NOT_RUN.into());
-        }
-        if stage <= Stage::Bind {
-            let target = self.workspace_ids().join(", ");
-            self.push(
-                "bind_workspaces",
-                StepStatus::Skipped,
-                &target,
-                NOT_RUN.into(),
-            );
-        }
-        for ws in self.workspaces.clone() {
-            self.push(
-                "verify_provider",
-                StepStatus::Skipped,
-                &ws.id,
-                NOT_RUN.into(),
-            );
-        }
-    }
-
-    fn workspace_ids(&self) -> Vec<String> {
-        self.workspaces.iter().map(|ws| ws.id.clone()).collect()
-    }
-}
-
-/// The write stages, in order (a stop skips the later ones).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Stage {
-    Egress,
-    Integration,
-    Models,
-    Bind,
-    Verify,
-}
-
-fn render(invocation: &mut Invocation, receipt: &Receipt, format: Format) -> Result<(), CliError> {
-    let mut raw = receipt.to_ovalue();
-    withhold::apply(&mut raw, &withhold::PLAIN, &invocation.secrets);
-    let tests = if receipt.status == WorkflowStatus::Failed {
-        &[][..]
-    } else {
-        &receipt.test_commands[..]
-    };
-    match format {
-        Format::Json => views::json(&mut invocation.output, &raw),
-        Format::Table => {
-            let rows: Vec<Vec<String>> = raw
-                .get("steps")
-                .and_then(OValue::as_array)
-                .unwrap_or_default()
-                .iter()
-                .map(|step| {
-                    vec![
-                        safe_field(step, "step"),
-                        safe_field(step, "status"),
-                        safe_field(step, "target"),
-                        safe_field(step, "detail"),
-                    ]
-                })
-                .collect();
-            let rendered = table::table(&["Step", "Status", "Target", "Detail"], &rows);
-            invocation.output.data_line(&rendered);
-            for (title, commands) in [
-                ("Test commands:", tests),
-                ("Resume commands:", &receipt.resume_commands[..]),
-            ] {
-                if commands.is_empty() {
-                    continue;
-                }
-                invocation.output.status(title);
-                for command in commands {
-                    let safe = scrub_line(command, &invocation.secrets);
-                    invocation.output.status(&format!("  {safe}"));
-                }
-            }
-            Ok(())
-        }
-        Format::Pretty => {
-            pretty::banner(&mut invocation.output, BANNER_TITLE, Some(BANNER_SUBTITLE));
-            let list = |key: &str| -> String {
-                raw.get(key)
-                    .and_then(OValue::as_array)
-                    .unwrap_or_default()
-                    .iter()
-                    .filter_map(OValue::as_str)
-                    .map(|item| terminal_safe(item).into_owned())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            };
-            let workspaces = raw
-                .get("workspaces")
-                .and_then(OValue::as_array)
-                .unwrap_or_default()
-                .iter()
-                .map(|ws| format!("{} ({})", safe_field(ws, "name"), safe_field(ws, "id")))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let integration = match raw.get("integrationId") {
-                Some(_) => format!(
-                    "{} ({})",
-                    safe_field(&raw, "integrationSlug"),
-                    safe_field(&raw, "integrationId")
-                ),
-                None => format!("{} (new)", safe_field(&raw, "integrationSlug")),
-            };
-            let mut summary = vec![
-                ("Workflow", safe_field(&raw, "workflow")),
-                ("Status", safe_field(&raw, "status")),
-                ("TSG", safe_field(&raw, "tsgId")),
-                ("Integration", integration),
-            ];
-            match (raw.get("providerSlug"), raw.get("providerId")) {
-                (Some(_), _) => summary.push(("Provider", safe_field(&raw, "providerSlug"))),
-                (None, Some(_)) => summary.push(("Provider", safe_field(&raw, "providerId"))),
-                (None, None) => {}
-            }
-            summary.push(("Workspaces", workspaces));
-            summary.push(("Models", list("models")));
-            if raw.get("disabledModels").is_some() {
-                let disabled = list("disabledModels");
-                summary.push((
-                    "Disabled models",
-                    if disabled.is_empty() {
-                        "none".to_owned()
-                    } else {
-                        disabled
-                    },
-                ));
-            }
-            if raw.get("egressDomain").is_some() {
-                summary.push(("Egress domain", safe_field(&raw, "egressDomain")));
-            }
-            summary.push(("Global access", safe_field(&raw, "globalAccess")));
-            if receipt.dry_run {
-                summary.push(("Mode", "dry-run (reads only, nothing changed)".to_owned()));
-            }
-            pretty::section(&mut invocation.output, "Summary");
-            pretty::key_value(&mut invocation.output, &summary);
-
-            pretty::section(&mut invocation.output, "Steps");
-            let step_values = raw
-                .get("steps")
-                .and_then(OValue::as_array)
-                .unwrap_or_default();
-            for (step, raw_step) in receipt.steps.iter().zip(step_values.iter()) {
-                let name = safe_field(raw_step, "step");
-                let status = safe_field(raw_step, "status");
-                let detail = safe_field(raw_step, "detail");
-                pretty::bullet(
-                    &mut invocation.output,
-                    &format!("{name} [{status}]: {detail}"),
-                    step.status.bullet(),
-                );
-            }
-            if !tests.is_empty() {
-                pretty::section(&mut invocation.output, "Test");
-                for command in tests {
-                    let safe = scrub_line(command, &invocation.secrets);
-                    pretty::bullet(&mut invocation.output, &safe, pretty::Bullet::Neutral);
-                }
-            }
-            if !receipt.resume_commands.is_empty() {
-                pretty::section(&mut invocation.output, "Resume Commands");
-                for command in &receipt.resume_commands {
-                    let safe = scrub_line(command, &invocation.secrets);
-                    pretty::bullet(&mut invocation.output, &safe, pretty::Bullet::Warn);
-                }
-            }
-            invocation.output.data_line("");
-            Ok(())
-        }
-    }
-}
-
-/// Render the failed receipt and commit it to stdout before the error, so a caller
-/// parsing `--output json` still gets the ids and `resumeCommands`.
-fn render_failure(
-    invocation: &mut Invocation,
-    receipt: &mut Receipt,
-    format: Format,
-    error: CliError,
-) -> Result<(), CliError> {
-    receipt.status = WorkflowStatus::Failed;
-    render(invocation, receipt, format)?;
-    invocation.output.commit_data()?;
-    Err(error)
-}
-
-// ---------------------------------------------------------------------------
-// Shell commands (test and resume)
-// ---------------------------------------------------------------------------
-
-/// POSIX single-quoting when the argument needs it.
-fn quote(arg: &str) -> String {
-    let plain = !arg.is_empty()
-        && arg
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "@%+=:,./_-".contains(c));
-    if plain {
-        arg.to_owned()
-    } else {
-        format!("'{}'", arg.replace('\'', r"'\''"))
-    }
-}
-
-fn program(invocation: &Invocation) -> String {
-    match &invocation.tenant_flag {
-        Some(tenant) => format!("{PROGRAM} --tenant {}", quote(tenant)),
-        None => PROGRAM.to_owned(),
-    }
-}
-
-fn test_commands(invocation: &Invocation, slug: &str, models: &[String]) -> Vec<String> {
-    let program = program(invocation);
-    models
-        .iter()
-        .map(|model| {
-            format!(
-                "{program} gateway inference chat --model {} -- \"Say hello\"",
-                quote(&format!("@{slug}/{model}"))
-            )
-        })
-        .collect()
-}
-
-/// The flags every rerun repeats: the workspaces (by UUID) and models, and the opt-ins.
-fn common_flags(plan: &GatewayProviderOnboardPlan, workspaces: &[WorkspaceRow]) -> String {
-    let mut flags = String::new();
-    for ws in workspaces {
-        flags.push_str(&format!(" --workspace {}", quote(&ws.id)));
-    }
-    for model in &plan.models {
-        flags.push_str(&format!(" --model {}", quote(model)));
-    }
-    if plan.keep_catalog_models {
-        flags.push_str(" --keep-catalog-models");
-    }
-    if plan.global_access {
-        flags.push_str(" --global-access true");
-    }
-    flags
-}
-
-/// `--base-url` as a rerun repeats it: a URL with credentials, a query or a fragment is
-/// never printed (`<url>` stands in).
-fn shown_url(url: &str) -> String {
-    let printable = url::Url::parse(url).is_ok_and(|parsed| {
-        parsed.username().is_empty()
-            && parsed.password().is_none()
-            && parsed.query().is_none()
-            && parsed.fragment().is_none()
-    });
-    if printable {
-        quote(url)
-    } else {
-        "<url>".to_owned()
-    }
-}
-
-/// Rerun against an integration that exists: past the egress step, unless
-/// `egress_pending` (then `--base-url` is repeated so the step runs again).
-fn resume_existing(
-    invocation: &Invocation,
-    plan: &GatewayProviderOnboardPlan,
-    workspaces: &[WorkspaceRow],
-    integration: &str,
-    egress_pending: bool,
-) -> String {
-    let egress = match (&plan.base_url, egress_pending) {
-        (Some(url), true) => format!(" --base-url {}", shown_url(url)),
-        (Some(_), false) => " --skip-egress-allowlist".to_owned(),
-        (None, _) if plan.skip_egress => " --skip-egress-allowlist".to_owned(),
-        (None, _) => String::new(),
-    };
-    format!(
-        "{} workflows {WORKFLOW} --existing-integration {}{egress}{}",
-        program(invocation),
-        quote(integration),
-        common_flags(plan, workspaces)
-    )
-}
-
-/// Rerun the creation (nothing of it exists), past the egress step when it is done.
-fn resume_create(
-    invocation: &Invocation,
-    plan: &GatewayProviderOnboardPlan,
-    workspaces: &[WorkspaceRow],
-    new: &NewIntegration,
-    provider_id: &str,
-    egress_done: bool,
-) -> String {
-    let mut command = format!(
-        "{} workflows {WORKFLOW} --ai-provider-id {} --name {} --slug {}",
-        program(invocation),
-        quote(provider_id),
-        quote(&new.name),
-        quote(&new.slug)
-    );
-    if let Some(description) = &new.description {
-        command.push_str(&format!(" --description {}", quote(description)));
-    }
-    if let Some(url) = &plan.base_url {
-        command.push_str(&format!(" --base-url {}", shown_url(url)));
-    }
-    match &new.key {
-        KeySource::File(path) => command.push_str(&format!(
-            " --key-file {}",
-            quote(&crate::files::shown(path))
-        )),
-        KeySource::Stdin => command.push_str(" --key-stdin"),
-        KeySource::Prompt => {}
-    }
-    if egress_done || plan.skip_egress {
-        command.push_str(" --skip-egress-allowlist");
-    }
-    command.push_str(&common_flags(plan, workspaces));
-    command
-}
-
-// ---------------------------------------------------------------------------
-// The run
-// ---------------------------------------------------------------------------
+/// The dry run's note when no key flag was given: the prompt is never shown, so no
+/// credential is read or sent.
+const NO_CREDENTIAL_READ: &str = "; no credential was read: a live run needs --key-file <path> or --key-stdin (piped), or a terminal to prompt for it";
 
 /// What the reads found before any write.
 struct Found {
@@ -957,9 +54,9 @@ enum Egress {
     Missing { host: String },
 }
 
-struct CurrentModels {
-    enabled: Vec<String>,
-    allow_all: bool,
+pub(super) struct CurrentModels {
+    pub(super) enabled: Vec<String>,
+    pub(super) allow_all: bool,
 }
 
 impl CurrentModels {
@@ -977,7 +74,7 @@ impl CurrentModels {
         Self { enabled, allow_all }
     }
 
-    fn disable(&self, targets: &[String]) -> Vec<String> {
+    pub(super) fn disable(&self, targets: &[String]) -> Vec<String> {
         self.enabled
             .iter()
             .filter(|slug| !targets.contains(slug))
@@ -1716,11 +813,16 @@ fn planned_steps(receipt: &mut Receipt, plan: &GatewayProviderOnboardPlan, found
                 StepStatus::Planned,
                 &slug,
                 format!(
-                    "Create integration '{}' ({}) on provider {provider}{}",
+                    "Create integration '{}' ({}) on provider {provider}{}{}",
                     new.name,
                     new.slug,
                     host.map(|host| format!(" with custom host {host}"))
-                        .unwrap_or_default()
+                        .unwrap_or_default(),
+                    if new.key == KeySource::Prompt {
+                        NO_CREDENTIAL_READ
+                    } else {
+                        ""
+                    }
                 ),
             );
         }
@@ -2026,34 +1128,59 @@ async fn execute(
         let shown = ws.shown();
         match listed {
             Ok(answer) => {
-                let listed_here = answer
-                    .get("data")
-                    .and_then(OValue::as_array)
-                    .unwrap_or_default()
-                    .iter()
-                    .any(|row| row.get("slug").and_then(OValue::as_str) == Some(slug.as_str()));
-                if listed_here {
-                    receipt.push(
-                        "verify_provider",
-                        StepStatus::Verified,
-                        &ws.id,
-                        format!("Provider '{slug}' is listed on workspace {shown}"),
-                    );
-                    continue;
-                }
+                let safe = terminal_safe(&shown);
+                let id = &ws.id;
+                // The step's status and detail, and the middle of the error message.
+                let (status, detail, problem) = match listing(&answer, &slug, &integration_id) {
+                    Listing::Listed => {
+                        receipt.push(
+                            "verify_provider",
+                            StepStatus::Verified,
+                            &ws.id,
+                            format!("Provider '{slug}' is listed on workspace {shown}"),
+                        );
+                        continue;
+                    }
+                    Listing::Truncated { rows, total } => (
+                        StepStatus::Unknown,
+                        format!(
+                            "could not be confirmed on workspace {shown}: the service returned {rows} of {total} providers (the API offers no continuation)"
+                        ),
+                        format!(
+                            "could not be confirmed on workspace {safe} ({id}): the service returned {rows} of {total} providers and the API offers no continuation"
+                        ),
+                    ),
+                    Listing::Archived => (
+                        StepStatus::Failed,
+                        format!("on workspace {shown} is archived"),
+                        format!("on workspace {safe} ({id}) is archived"),
+                    ),
+                    Listing::OtherIntegration(other) => (
+                        StepStatus::Failed,
+                        format!(
+                            "on workspace {shown} belongs to integration {other}, not {integration_id}"
+                        ),
+                        format!(
+                            "on workspace {safe} ({id}) belongs to integration {}, not {integration_id}",
+                            scrub_line(&other, &invocation.secrets)
+                        ),
+                    ),
+                    Listing::Missing => (
+                        StepStatus::Failed,
+                        format!("is not listed on workspace {shown}"),
+                        format!("is not listed on workspace {safe} ({id}) yet"),
+                    ),
+                };
                 receipt.push(
                     "verify_provider",
-                    StepStatus::Failed,
+                    status,
                     &ws.id,
-                    format!("Provider '{slug}' is not listed on workspace {shown}"),
+                    format!("Provider '{slug}' {detail}"),
                 );
                 failure.get_or_insert_with(|| {
                     CliError::operational(format!(
-                        "Provider '{}' is not listed on workspace {} ({}) yet; the integration and its bindings were saved. Check it with '{PROGRAM} gateway providers list --workspace {}'",
+                        "Provider '{}' {problem}; the integration and its bindings were saved. Check it with '{PROGRAM} gateway providers list --workspace {id}'",
                         gateway::shown(&slug),
-                        terminal_safe(&shown),
-                        ws.id,
-                        ws.id
                     ))
                 });
             }
@@ -2087,6 +1214,69 @@ async fn execute(
     ));
     x.endpoint.hint(invocation);
     render(invocation, &receipt, format)
+}
+
+/// What a workspace's provider list says about the provider the binding created (step 6).
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Listing {
+    /// A row with the slug, of this integration (or naming none), not archived.
+    Listed,
+    /// No row matches and the answer is incomplete: `rows` returned of `total` (a number
+    /// or `more than <rows>`), so the provider may sit beyond it.
+    Truncated { rows: usize, total: String },
+    /// This integration's row with the slug is archived.
+    Archived,
+    /// The slug belongs to another integration (its `integration_id`).
+    OtherIntegration(String),
+    /// A complete answer without the slug.
+    Missing,
+}
+
+/// Find the provider on one workspace's list: a row matches when its `slug` is `slug`,
+/// its `integration_id` is `integration` (a row without a string `integration_id`
+/// matches on the slug alone) and its `status` is not `archived`. Without a match, an
+/// incomplete answer (`total` above the rows, or `has_more`; the API offers no
+/// continuation) is never reported as missing.
+pub(super) fn listing(answer: &OValue, slug: &str, integration: &str) -> Listing {
+    /// The row's `integration_id`, when it is a string.
+    fn owner(row: &OValue) -> Option<&str> {
+        row.get("integration_id").and_then(OValue::as_str)
+    }
+    let rows = answer
+        .get("data")
+        .and_then(OValue::as_array)
+        .unwrap_or_default();
+    let same_slug: Vec<&OValue> = rows
+        .iter()
+        .filter(|row| row.get("slug").and_then(OValue::as_str) == Some(slug))
+        .collect();
+    let ours = |row: &OValue| owner(row).is_none_or(|id| id.eq_ignore_ascii_case(integration));
+    let archived = |row: &OValue| {
+        row.get("status")
+            .and_then(OValue::as_str)
+            .is_some_and(|status| status.eq_ignore_ascii_case("archived"))
+    };
+    if same_slug.iter().any(|row| ours(row) && !archived(row)) {
+        return Listing::Listed;
+    }
+    let has_more = matches!(answer.get("has_more"), Some(OValue::Bool(true)));
+    if let Some(incomplete) = gateway::incomplete_total(rows.len(), answer.get("total"), has_more) {
+        let total = match incomplete {
+            gateway::Incomplete::Of(total) => total.to_string(),
+            gateway::Incomplete::MoreThanRows => format!("more than {}", rows.len()),
+        };
+        return Listing::Truncated {
+            rows: rows.len(),
+            total,
+        };
+    }
+    if same_slug.iter().copied().any(ours) {
+        return Listing::Archived;
+    }
+    match same_slug.iter().copied().find_map(owner) {
+        Some(other) => Listing::OtherIntegration(other.to_owned()),
+        None => Listing::Missing,
+    }
 }
 
 fn failed(unknown: bool) -> StepStatus {
@@ -2161,59 +1351,5 @@ impl CreateFailure<'_> {
             receipt.resume_commands.push(command);
         }
         render_failure(invocation, receipt, x.format, error)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hostnames_are_dns_names() {
-        assert!(dns_hostname("llm.example.test"));
-        assert!(dns_hostname("xn--bcher-kva.example"));
-        assert!(!dns_hostname("localhost"), "one label");
-        assert!(!dns_hostname("bad_host.example.test"));
-        assert!(!dns_hostname("-a.example.test"));
-        assert!(!dns_hostname("a..example"));
-        assert!(!dns_hostname(&format!("{}.example", "a".repeat(64))));
-    }
-
-    #[test]
-    fn hosts_come_from_the_url_without_port_or_path() {
-        let host = |url: &str| egress_host(&url::Url::parse(url).unwrap());
-        assert_eq!(
-            host("https://LLM.Example.test:8443/v1?x=1").unwrap(),
-            "llm.example.test"
-        );
-        assert!(host("http://10.1.2.3/v1").is_err());
-        assert!(host("https://[::1]/v1").is_err());
-    }
-
-    #[test]
-    fn model_bodies_disable_only_what_is_enabled() {
-        let targets = vec!["a".to_owned()];
-        assert_eq!(
-            models_body(&targets, &["b".to_owned()], false),
-            json!({"models": [{"slug": "a", "enabled": true}, {"slug": "b", "enabled": false}], "allow_all_models": false})
-        );
-        assert_eq!(
-            models_body(&targets, &["b".to_owned()], true),
-            json!({"models": [{"slug": "a", "enabled": true}]})
-        );
-        let current = CurrentModels {
-            enabled: vec!["a".into(), "b".into()],
-            allow_all: true,
-        };
-        assert_eq!(current.disable(&targets), ["b"]);
-    }
-
-    #[test]
-    fn arguments_are_shell_quoted_when_needed() {
-        assert_eq!(quote("qwen3-32b"), "qwen3-32b");
-        assert_eq!(quote("@my-llm/qwen3-32b"), "@my-llm/qwen3-32b");
-        assert_eq!(quote("My LLM"), "'My LLM'");
-        assert_eq!(quote("it's"), r"'it'\''s'");
-        assert_eq!(quote(""), "''");
     }
 }

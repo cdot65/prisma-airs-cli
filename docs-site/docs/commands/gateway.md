@@ -193,9 +193,11 @@ What the workflow does:
 | 3 | `create_integration` | Creates the integration. The credential comes from `--key-file`, `--key-stdin` or a hidden prompt, never from argv, and is never printed. `--existing-integration <id-or-slug>` reuses one instead. An integration that already has `--slug` stops the run before any write, with a hint to rerun with `--existing-integration <slug>`. |
 | 4 | `set_models` | Enables each raw upstream `--model` id (repeatable). By default it also sets `allow_all_models: false` and disables every other enabled model, so only your models are exposed. `--keep-catalog-models` only enables the targets. `@<slug>/<model>` ids are refused: they are inference references, not model bindings. |
 | 5 | `bind_workspaces` | Binds every workspace with the other bindings preserved and a default workspace provider named after the integration slug. Global access is sent as `false` unless `--global-access true`. |
-| 6 | `verify_provider` | Checks that each workspace lists the provider. Warns on stderr when the tenant's `gatewayInferenceEndpoint` lacks `/v1`. Prints the test command `airs gateway inference chat --model @<slug>/<raw-model-id> -- "Say hello"` (the workflow makes no inference call itself). |
+| 6 | `verify_provider` | Checks that each workspace lists the provider: a row with the slug that belongs to this integration and is not archived. A same-slug provider of another integration, or an archived one, fails the step with that reason. When the workspace's provider list comes back truncated (the API offers no continuation), the step is `unknown` instead of claiming the provider is missing. Warns on stderr when the tenant's `gatewayInferenceEndpoint` lacks `/v1`. Prints the test command `airs gateway inference chat --model @<slug>/<raw-model-id> -- "Say hello"` (the workflow makes no inference call itself). |
 
-`--dry-run` performs only the reads and prints the full plan. Writes are never retried. If
+`--dry-run` performs only the reads and prints the full plan. It reads no credential, so it
+needs no `--key-file`/`--key-stdin` even without a terminal; the planned `create_integration`
+step notes that a live run does. Writes are never retried. If
 a step fails after an earlier one changed something, the receipt lists which steps finished
 and its `resumeCommands` rerun from there (for example with
 `--existing-integration <id> --skip-egress-allowlist`); the exit code is `1`.

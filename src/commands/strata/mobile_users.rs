@@ -352,6 +352,18 @@ pub(super) fn normalize_region(body: &mut Map<String, Value>) {
     }
 }
 
+/// The `region` list of one live locations entry, by the [`normalize_region`] rule: a
+/// missing or `null` region means no regions (`[]`), so it compares equal to a body that
+/// clears them.
+pub(super) fn live_region(entry: &Value) -> Value {
+    let mut body = Map::new();
+    if let Some(region) = entry.get("region") {
+        body.insert("region".to_owned(), region.clone());
+    }
+    normalize_region(&mut body);
+    body.remove("region").unwrap_or(Value::Array(Vec::new()))
+}
+
 /// True when the planned body selects no location at all (every region gone, or every
 /// remaining region without locations): the write that needs the confirmation.
 pub(super) fn leaves_no_location(body: &Map<String, Value>) -> bool {
@@ -527,12 +539,7 @@ pub async fn run(invocation: &mut Invocation, plan: MobileUsersPlan) -> Result<(
                 || !args.overrides.clears.is_empty();
             let before = match current.as_slice() {
                 [] => Some(Value::Array(Vec::new())),
-                [single] => Some(
-                    single
-                        .get("region")
-                        .cloned()
-                        .unwrap_or(Value::Array(Vec::new())),
-                ),
+                [single] => Some(live_region(single)),
                 _ => None,
             };
             let replaced = file_region.is_some() || !args.region.is_empty();
@@ -571,6 +578,14 @@ pub async fn run(invocation: &mut Invocation, plan: MobileUsersPlan) -> Result<(
                 body.insert("region".to_owned(), Value::Array(Vec::new()));
             }
             normalize_region(&mut body);
+            // Checked before `--dry-run` returns and before the confirmation, so neither a
+            // dry run nor a prompt ever passes a payload the real run would refuse.
+            let model: MobileUsersLocationsModel =
+                serde_json::from_value(Value::Object(body.clone())).map_err(|err| {
+                    CliError::usage(format!(
+                        "Invalid {LOCATIONS_RESOURCE} update payload: {err}"
+                    ))
+                })?;
             let changed: Vec<&str> = if before.as_ref() == body.get("region") {
                 Vec::new()
             } else {
@@ -602,13 +617,7 @@ pub async fn run(invocation: &mut Invocation, plan: MobileUsersPlan) -> Result<(
                     return Ok(());
                 }
             }
-            let fallback = Value::Object(body.clone());
-            let model: MobileUsersLocationsModel = serde_json::from_value(Value::Object(body))
-                .map_err(|err| {
-                    CliError::usage(format!(
-                        "Invalid {LOCATIONS_RESOURCE} update payload: {err}"
-                    ))
-                })?;
+            let fallback = Value::Object(body);
             let wopts = read_options()?;
             let updated = client
                 .update(&model, Some(&wopts))
@@ -799,6 +808,14 @@ mod tests {
         let mut kept = body(json!({"region": [{"name": "apac", "locations": ["ap-south-1"]}]}));
         normalize_region(&mut kept);
         assert_eq!(kept["region"][0]["name"], "apac");
+    }
+
+    #[test]
+    fn a_missing_or_null_live_region_reads_as_no_regions() {
+        assert_eq!(live_region(&json!({"region": null})), json!([]));
+        assert_eq!(live_region(&json!({})), json!([]));
+        let kept = json!([{"name": "apac", "locations": ["ap-south-1"]}]);
+        assert_eq!(live_region(&json!({"region": kept.clone()})), kept);
     }
 
     #[test]

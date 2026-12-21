@@ -3,6 +3,19 @@
 Release notes for each version are in [docs/RELEASE-NOTES/](docs/RELEASE-NOTES/). This
 file records the changes to the repository itself.
 
+## 9.8.1 (2026-12-21)
+
+- **Post-release hardening of the 9.8.0 commands.** Release notes: [9.8.1](docs/RELEASE-NOTES/9.8.1.md). Forgejo issue #18. `scm-sdk` stays pinned at `=0.10.0`.
+  - **Payload checks before `--dry-run` and prompts.** `strata deployment shared-infrastructure-settings update` and `strata mobile-agent locations update` check the request against the SDK model first, so an invalid `--set`/`--file` value exits 2 under `--dry-run` too, and `locations update` refuses it before the clear-every-location gate or prompt.
+  - **No no-op `PUT`.** A `shared-infrastructure-settings update` that changes nothing sends no `PUT`. It prints the current settings and `Shared infrastructure settings already match; nothing was sent`, as `load` and `locations update` already do. `locations update` treats a live entry without regions as an empty list (the shared `live_region` rule, also used by `backup`/`load`).
+  - **`auth-settings`.** `update` exits 2 before any request when `--file`, `--set` or `--set-string` names a different `name` (authentication settings cannot be renamed), and its `--file` is now read while planning. `delete` without `--force` and without a terminal exits 2 while planning, before the tenant is read or a token is minted.
+  - **Runnable `strata-deploy` push resume.** When `--commit` fails, every resource is already written, so `resumeCommands` now holds `airs strata commit --folder … --description … [--admin …] [--wait [--timeout …] [--poll-interval …]]`, each word POSIX-quoted. 9.8.0 printed a `strata-deploy` without `--file`/`--dir` (exit 2) when the push failed, and Rust debug quoting when the wait failed.
+  - **`gateway-provider-onboard` verification.** Step 6 accepts only a provider row with the slug, the created or reused integration's `integration_id` and a status other than `archived`. A truncated provider list without the row makes the step `unknown` ("could not be confirmed … returned N of M providers") instead of claiming the provider is missing.
+  - **`gateway-provider-onboard --dry-run` without key flags.** Off a terminal, a `--dry-run` no longer needs `--key-file`/`--key-stdin` (it reads no credential); the planned `create_integration` detail says a live run does.
+  - **URL credentials.** Strata output replaces URL userinfo (`https://user:pass@host`) with `[REDACTED]` and registers it as a secret.
+  - **Refactor.** `src/commands/workflows/gateway_provider_onboard.rs` (2,219 lines) is split into `gateway_provider_onboard/{mod,plan,exec,render,tests}.rs` with no behaviour change.
+  - **Docs & agent skill.** `STRATA_CLI_DESIGN.md` (9.8.1 amendment), DESIGN §23, COMPATIBILITY §14/§15 rows for every new test, the docs-site `strata` and `gateway` guides, a regenerated CLI reference, and `skills/prisma-airs-cli` (`min-cli-version: "9.8.1"`).
+
 ## 9.8.0 (2026-12-21)
 
 - **Adopt `scm-sdk = "=0.10.0"`: Prisma Access shared infrastructure settings, Mobile Users locations and enablement, and name-addressed GlobalProtect authentication settings.**

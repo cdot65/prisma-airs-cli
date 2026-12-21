@@ -223,6 +223,8 @@ load after `auth-profiles` and need no `--folder` when the bundle holds only the
   `airs strata mobile-agent enablement enable`.
 - `--commit` adds `Mobile Users` and the folder the shared infrastructure settings report. When
   no folder can be derived, the run exits `2`; pass `--commit-folder <name>`.
+- When only the push fails, every resource is written: the receipt's `resumeCommands` hold one
+  `airs strata commit --folder … --description …` command; run it as printed.
 
 ```bash
 airs strata deployment shared-infra backup --file shared-infra.yaml

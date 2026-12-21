@@ -18471,7 +18471,7 @@ Dry-run success certifies local preparation; execution_requirements remain manda
 `airs workflows gateway-provider-onboard` (visible alias `gateway-model-onboard`; `scm` is
 the same program) composes the manual sequence of the gateway guide ("Onboarding a provider
 integration and model") into one command. It lives in
-`src/commands/workflows/gateway_provider_onboard.rs` beside `workspace_bootstrap` and
+`src/commands/workflows/gateway_provider_onboard/` (`plan.rs`, `exec.rs`, `render.rs`) beside `workspace_bootstrap` and
 `strata_deploy`, and has no TypeScript counterpart.
 
 ### 23.1 Planning (exit 2, nothing sent)
@@ -18486,8 +18486,10 @@ Everything that needs no tenant is checked before the tenant is read, in this or
   `--key-file`, `--key-stdin`); otherwise exactly one of `--ai-provider` (slug, name or
   UUID) and `--ai-provider-id` (UUID), plus `--name` and `--slug`, are required;
 - the credential source: `--key-file` or `--key-stdin` (not both), else the hidden prompt,
-  which needs an interactive session (stdin and stderr terminals). There is no inline
-  credential flag;
+  which needs an interactive session (stdin and stderr terminals), except under `--dry-run`,
+  which reads no credential (from 9.8.1; 9.8.0 exited 2 off a terminal even then, and the
+  planned `create_integration` detail now says that a live run needs `--key-file <path>`,
+  `--key-stdin` or a terminal). There is no inline credential flag;
 - `--global-access` (`true`/`false`, default `false`);
 - `--base-url` as `integrations create` checks it (absolute `http(s)`, accepted by the SDK's
   custom-host helper). Unless `--skip-egress-allowlist`, its host must be a DNS hostname
@@ -18533,8 +18535,16 @@ Everything that needs no tenant is checked before the tenant is read, in this or
    `global_workspace_access: {enabled: <--global-access>}`,
    `override_existing_workspace_access: false`, `create_default_provider: true`,
    `default_provider_slug: <integration slug>`.
-7. Verification: `GET <data>/providers?workspace_id=<uuid>` per workspace must list the
-   integration slug. Then a stderr warning when the tenant's `gatewayInferenceEndpoint` is
+7. Verification: `GET <data>/providers?workspace_id=<uuid>` per workspace must list a row
+   whose `slug` is the integration slug, whose `integration_id` (when it is a string) is the
+   created or reused integration (case-insensitive), and whose `status` is not `archived`
+   (from 9.8.1; 9.8.0 compared the slug only). A slug row of another integration or an
+   archived one fails the step with that reason. When no row matches and the answer is
+   incomplete (`has_more: true`, or a `total` above its rows; the API offers no
+   continuation), the step is `unknown`: `Provider '<slug>' could not be confirmed on
+   workspace <ws>: the service returned <n> of <total> providers …`, never "not listed".
+   Every verification failure exits 1, says the integration and its bindings were saved,
+   and names `airs gateway providers list --workspace <id>`. Then a stderr warning when the tenant's `gatewayInferenceEndpoint` is
    unset or its path does not end in `/v1` (the URL itself is never printed). No inference
    call is made: the receipt's `testCommands` carry
    `airs gateway inference chat --model @<slug>/<raw-model-id> -- "Say hello"`.

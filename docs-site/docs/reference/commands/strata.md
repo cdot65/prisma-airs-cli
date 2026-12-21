@@ -12191,7 +12191,7 @@ Usage: airs strata deployment shared-infrastructure-settings [OPTIONS] [COMMAND]
 
 Commands:
   get     Get the tenant's singleton shared infrastructure settings (`api_key` redacted)
-  update  Update the six writable shared infrastructure settings (read-modify-write, non-replayable `PUT`)
+  update  Update the six writable shared infrastructure settings (read-modify-write, non-replayable `PUT`; none when nothing changes)
   backup  Export the six writable settings as one YAML or JSON object (`api_key` and read-only fields are never written)
   load    Apply the writable settings of a backup file: one `PUT` when they differ from the live settings, none otherwise
   help    Print this message or the help of the given subcommand(s)
@@ -12230,7 +12230,7 @@ Options:
 #### airs strata deployment shared-infrastructure-settings update
 
 ```text
-Update the six writable shared infrastructure settings (read-modify-write, non-replayable `PUT`)
+Update the six writable shared infrastructure settings (read-modify-write, non-replayable `PUT`; none when nothing changes)
 
 Usage: airs strata deployment shared-infrastructure-settings update [OPTIONS]
 

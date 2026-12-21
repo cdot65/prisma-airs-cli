@@ -41,6 +41,10 @@ struct Store {
     mu_locations_puts: Vec<Value>,
     mu_locations_fail_put: bool,
     mu_enabled: bool,
+    /// `candidate:push` answers 500 (the body is still recorded in `commits`).
+    commit_fail: bool,
+    /// `GET jobs/{id}` answers 500.
+    job_fail: bool,
 }
 
 impl Default for Store {
@@ -68,6 +72,8 @@ impl Default for Store {
             mu_locations_puts: Vec::new(),
             mu_locations_fail_put: false,
             mu_enabled: true,
+            commit_fail: false,
+            job_fail: false,
         }
     }
 }
@@ -302,6 +308,9 @@ async fn candidate_push(
     store.requests += 1;
     store.log.push("POST candidate:push".into());
     store.commits.push(body);
+    if store.commit_fail {
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    }
     Ok(Json(json!({
         "success": true,
         "job_id": "4201",
@@ -315,7 +324,12 @@ async fn get_job(
     Path(job_id): Path<String>,
 ) -> Result<Json<Value>, StatusCode> {
     check_auth(&headers)?;
-    state.lock().unwrap().requests += 1;
+    let mut store = state.lock().unwrap();
+    store.requests += 1;
+    store.log.push(format!("GET jobs/{job_id}"));
+    if store.job_fail {
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    }
     Ok(Json(json!({
         "data": [{
             "id": job_id,
@@ -1077,4 +1091,141 @@ fn strata_deploy_commit_needs_a_folder_the_prisma_access_tier_cannot_derive() {
         mixed.to_str().unwrap(),
     ]);
     no_container.assert_code(2);
+}
+
+// ---------------------------------------------------------------------------
+// A failed push resumes with `airs strata commit` (every resource is already written)
+// ---------------------------------------------------------------------------
+
+/// The words a POSIX shell makes of `command`, as when a user pastes it at a prompt.
+fn sh_words(command: &str) -> Vec<String> {
+    let out = std::process::Command::new("sh")
+        .env_clear()
+        .arg("-c")
+        .arg(format!("printf '%s\\0' {command}"))
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "sh rejected {command}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .split_terminator('\0')
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Runs a receipt's resume command (it must start with `airs`) in the same sandbox.
+fn run_resume(fx: &WorkflowFx, resume: &str) -> Run {
+    let words = sh_words(resume);
+    assert_eq!(words.first().map(String::as_str), Some("airs"), "{resume}");
+    let mut args: Vec<&str> = words[1..].iter().map(String::as_str).collect();
+    args.extend(["--output", "json"]);
+    fx.run(&args)
+}
+
+#[test]
+fn strata_deploy_failed_push_resumes_with_a_runnable_strata_commit() {
+    let fx = WorkflowFx::start();
+    fx.state.lock().unwrap().commit_fail = true;
+    let dir = write_files(
+        &fx,
+        "push-fails",
+        &[
+            ("shared-infra.yaml", SHARED_INFRA_FILE),
+            ("locations.yaml", LOCATIONS_FILE),
+        ],
+    );
+
+    let failed = fx.run(&[
+        "workflows",
+        "strata-deploy",
+        "--dir",
+        dir.to_str().unwrap(),
+        "--commit",
+        "--description",
+        "Ops' wave $HOME `id`",
+        "--output",
+        "json",
+    ]);
+    failed.assert_code(1);
+    let receipt = failed.json();
+    assert_eq!(receipt["status"], "failed");
+    assert_eq!(receipt["commitFolders"], json!(["Shared", "Mobile Users"]));
+    assert_eq!(step_targets(&receipt, "load").len(), 2, "{receipt}");
+    assert_eq!(
+        receipt["resumeCommands"],
+        json!([
+            "airs strata commit --folder Shared --folder 'Mobile Users' --description 'Ops'\\'' wave $HOME `id`'"
+        ])
+    );
+
+    // The resume pushes the same request the failed push sent, and writes nothing else.
+    fx.state.lock().unwrap().commit_fail = false;
+    let resumed = run_resume(&fx, receipt["resumeCommands"][0].as_str().unwrap());
+    resumed.assert_success();
+    assert_eq!(resumed.json()["job_id"], "4201", "{}", resumed.stdout);
+    let store = fx.state.lock().unwrap();
+    assert_eq!(store.commits.len(), 2);
+    assert_eq!(store.commits[1], store.commits[0]);
+    assert_eq!(store.commits[1]["admin"], json!([format!("cid-{TSG}")]));
+    assert_eq!(store.shared_infra_puts.len(), 1);
+    assert_eq!(store.mu_locations_puts.len(), 1);
+}
+
+#[test]
+fn strata_deploy_failed_commit_wait_resumes_with_a_runnable_strata_commit_wait() {
+    let fx = WorkflowFx::start();
+    fx.state.lock().unwrap().job_fail = true;
+    let dir = write_files(
+        &fx,
+        "wait-fails",
+        &[("tags.yaml", "tags:\n  - name: prod\n    color: Blue\n")],
+    );
+
+    let failed = fx.run(&[
+        "workflows",
+        "strata-deploy",
+        "--dir",
+        dir.to_str().unwrap(),
+        "--folder",
+        "Remote Networks",
+        "--commit",
+        "--description",
+        "Ops' wave",
+        "--admin",
+        "ops@example.com",
+        "--wait",
+        "--timeout",
+        "60",
+        "--poll-interval",
+        "1",
+        "--output",
+        "json",
+    ]);
+    failed.assert_code(1);
+    let receipt = failed.json();
+    assert_eq!(receipt["status"], "failed");
+    assert_eq!(
+        step_targets(&receipt, "commit_and_wait"),
+        vec!["Remote Networks"]
+    );
+    assert_eq!(
+        receipt["resumeCommands"],
+        json!([
+            "airs strata commit --folder 'Remote Networks' --description 'Ops'\\'' wave' --admin ops@example.com --wait --timeout 60 --poll-interval 1"
+        ])
+    );
+
+    fx.state.lock().unwrap().job_fail = false;
+    let resumed = run_resume(&fx, receipt["resumeCommands"][0].as_str().unwrap());
+    resumed.assert_success();
+    assert_eq!(resumed.json()["job"]["data"][0]["status_str"], "FIN");
+    let store = fx.state.lock().unwrap();
+    assert_eq!(store.commits.len(), 2);
+    assert_eq!(store.commits[1], store.commits[0]);
+    assert_eq!(store.commits[1]["admin"], json!(["ops@example.com"]));
+    assert_eq!(store.collections["objects/tags"].len(), 1);
 }

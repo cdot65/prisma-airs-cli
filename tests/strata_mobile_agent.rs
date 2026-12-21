@@ -59,6 +59,8 @@ struct Store {
     mu_enable_posts: u32,
     mu_enable_post_json: bool,
     mu_enable_fail_post: bool,
+    /// Every request the fixture server received, the token request included.
+    requests: u32,
     next_id: u32,
 }
 
@@ -91,6 +93,7 @@ impl Default for Store {
             mu_enable_posts: 0,
             mu_enable_post_json: false,
             mu_enable_fail_post: false,
+            requests: 0,
             next_id: 0,
         }
     }
@@ -115,6 +118,15 @@ fn check_auth(headers: &HeaderMap) -> Result<(), StatusCode> {
     } else {
         Err(StatusCode::UNAUTHORIZED)
     }
+}
+
+async fn count_requests(
+    State(state): State<Shared>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    state.lock().unwrap().requests += 1;
+    next.run(request).await
 }
 
 async fn token_handler() -> Json<Value> {
@@ -490,6 +502,10 @@ impl MobileAgentFx {
                     .put(update_mobile_resource_by_id)
                     .delete(delete_mobile_resource_by_id),
             )
+            .layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                count_requests,
+            ))
             .with_state(state.clone());
 
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -900,6 +916,160 @@ fn auth_settings_usage_errors_exit_2() {
         assert_eq!(ran.code, 2, "{args:?}: {}", ran.stderr);
     }
     assert_eq!(fx.state.lock().unwrap().auth_id_requests, 0);
+}
+
+#[test]
+fn auth_settings_delete_without_force_off_a_terminal_exits_2_before_any_request() {
+    let fx = MobileAgentFx::start();
+    let refused = fx.run(&[
+        "strata",
+        "mobile-agent",
+        "auth-settings",
+        "delete",
+        "corp-sso",
+    ]);
+    refused.assert_code(2);
+    assert!(
+        refused.stderr.contains(
+            "refusing to delete Strata auth-setting without --force in non-interactive mode"
+        ),
+        "{}",
+        refused.stderr
+    );
+    assert!(refused.stdout.is_empty(), "{}", refused.stdout);
+    // Refused while planning: no token is minted and nothing is read or deleted.
+    let store = fx.state.lock().unwrap();
+    assert_eq!(store.requests, 0);
+    assert!(store.name_deletes.is_empty());
+}
+
+#[test]
+fn auth_settings_delete_prompts_on_a_terminal() {
+    for (answer, deletes) in [(&b"n\n"[..], 0), (&b"y\n"[..], 1)] {
+        let fx = MobileAgentFx::start();
+        fx.run(&[
+            "strata",
+            "mobile-agent",
+            "auth-settings",
+            "create",
+            "--name",
+            "corp-sso",
+            "--authentication-profile",
+            "okta-auth",
+        ])
+        .assert_success();
+        let mut session = spawn_pty(
+            &airs(),
+            &fx.sandbox,
+            &[
+                "strata",
+                "mobile-agent",
+                "auth-settings",
+                "delete",
+                "corp-sso",
+            ],
+            &RunOptions::new(),
+        );
+        session.expect("? Delete Strata auth-setting 'corp-sso'? (y/N) ");
+        assert!(fx.state.lock().unwrap().name_deletes.is_empty());
+        session.send(answer);
+        let out = session.wait();
+        out.run.assert_success();
+        assert_eq!(
+            fx.state.lock().unwrap().name_deletes.len(),
+            deletes,
+            "{answer:?}"
+        );
+    }
+}
+
+#[test]
+fn auth_settings_update_refuses_a_rename_before_any_request() {
+    let fx = MobileAgentFx::start();
+    let renamed = fx.sandbox.cwd().join("renamed.json");
+    std::fs::write(
+        &renamed,
+        serde_json::to_vec(&json!({"name": "other-sso", "os": "Mac"})).unwrap(),
+    )
+    .unwrap();
+    let renamed = renamed.to_string_lossy().into_owned();
+    let cases: [(&[&str], &str); 4] = [
+        (&["--set", "name=other-sso"], "--set"),
+        (&["--set-string", "name=other-sso"], "--set-string"),
+        (&["--set", "name.first=x"], "--set"),
+        (&["--file", &renamed], "--file"),
+    ];
+    for (case, source) in cases {
+        let mut args = vec![
+            "strata",
+            "mobile-agent",
+            "auth-settings",
+            "update",
+            "corp-sso",
+        ];
+        args.extend(case.iter().copied());
+        let ran = fx.run(&args);
+        assert_eq!(ran.code, 2, "{args:?}: {}", ran.stderr);
+        assert!(
+            ran.stderr.contains("cannot be renamed"),
+            "{args:?}: {}",
+            ran.stderr
+        );
+        assert!(ran.stderr.contains(source), "{args:?}: {}", ran.stderr);
+        assert!(ran.stderr.contains("create"), "{args:?}: {}", ran.stderr);
+    }
+    let store = fx.state.lock().unwrap();
+    assert_eq!(store.requests, 0, "refused before the tenant is read");
+    assert!(store.name_puts.is_empty());
+}
+
+#[test]
+fn auth_settings_update_accepts_the_same_name() {
+    let fx = MobileAgentFx::start();
+    fx.run(&[
+        "strata",
+        "mobile-agent",
+        "auth-settings",
+        "create",
+        "--name",
+        "corp-sso",
+        "--authentication-profile",
+        "okta-auth",
+        "--os",
+        "Any",
+    ])
+    .assert_success();
+    let same = fx.sandbox.cwd().join("same.json");
+    std::fs::write(
+        &same,
+        serde_json::to_vec(&json!({"name": "corp-sso", "os": "Mac"})).unwrap(),
+    )
+    .unwrap();
+    let same = same.to_string_lossy().into_owned();
+
+    let updated = fx.run(&[
+        "strata",
+        "mobile-agent",
+        "auth-settings",
+        "update",
+        "corp-sso",
+        "--file",
+        &same,
+        "--set",
+        "name=corp-sso",
+        "--set-string",
+        "authentication_profile=okta-v2",
+        "--output",
+        "json",
+    ]);
+    updated.assert_success();
+    assert_eq!(updated.json()["name"], "corp-sso");
+    let store = fx.state.lock().unwrap();
+    assert_eq!(store.name_puts.len(), 1);
+    let put = &store.name_puts[0].body;
+    assert_eq!(put["name"], "corp-sso");
+    assert_eq!(put["os"], "Mac");
+    assert_eq!(put["authentication_profile"], "okta-v2");
 }
 
 #[test]
@@ -1339,6 +1509,98 @@ fn mobile_users_locations_clear_regions_prompts_on_a_terminal() {
             "{answer:?}"
         );
     }
+}
+
+#[test]
+fn mobile_users_locations_without_a_live_region_already_match_an_empty_list() {
+    let fx = MobileAgentFx::start();
+    // A live entry without `region` selects no location: emptying it again changes
+    // nothing, so no confirmation is needed off a terminal and no PUT is sent.
+    fx.state.lock().unwrap().mu_locations = vec![json!({})];
+    let cases: [&[&str]; 3] = [
+        &["--clear", "region"],
+        &["--set", "region=[]"],
+        &["--clear-regions", "--force"],
+    ];
+    for case in cases {
+        let mut args = vec![
+            "strata",
+            "mobile-agent",
+            "locations",
+            "update",
+            "--output",
+            "json",
+        ];
+        args.extend(case.iter().copied());
+        let ran = fx.run(&args);
+        assert_eq!(ran.code, 0, "{args:?}: {}", ran.stderr);
+        assert!(
+            ran.stderr
+                .contains("Mobile Users locations already match; nothing was sent"),
+            "{args:?}: {}",
+            ran.stderr
+        );
+        assert!(!ran.stderr.contains("--force"), "{args:?}: {}", ran.stderr);
+    }
+    assert!(fx.state.lock().unwrap().mu_locations_puts.is_empty());
+
+    // scm-sdk 0.10.0 refuses a `"region": null` answer (its `region` is a non-null
+    // optional list), so such a read fails closed before any comparison or write.
+    fx.state.lock().unwrap().mu_locations = vec![json!({"region": null})];
+    let refused = fx.run(&[
+        "strata",
+        "mobile-agent",
+        "locations",
+        "update",
+        "--clear",
+        "region",
+    ]);
+    refused.assert_code(1);
+    assert!(!refused.stderr.contains("--force"), "{}", refused.stderr);
+    assert!(fx.state.lock().unwrap().mu_locations_puts.is_empty());
+}
+
+#[test]
+fn mobile_users_locations_invalid_payload_exits_2_before_dry_run_and_confirmation() {
+    let fx = MobileAgentFx::start();
+    // `region` must be a list of regions whose `locations` is a list of names.
+    let cases: [&[&str]; 4] = [
+        &["--set", "region=5", "--dry-run"],
+        &["--set", "region=5"],
+        &[
+            "--set",
+            r#"region=[{"name":"apac","locations":"ap-south-1"}]"#,
+            "--dry-run",
+        ],
+        // This one would also select no location: the payload check comes before the
+        // confirmation gate, so it is refused as invalid, not as unconfirmed.
+        &[
+            "--set",
+            r#"region=[{"name":"apac","locations":"ap-south-1"}]"#,
+        ],
+    ];
+    for case in cases {
+        let mut args = vec![
+            "strata",
+            "mobile-agent",
+            "locations",
+            "update",
+            "--output",
+            "json",
+        ];
+        args.extend(case.iter().copied());
+        let ran = fx.run(&args);
+        assert_eq!(ran.code, 2, "{args:?}: {}", ran.stderr);
+        assert!(
+            ran.stderr
+                .contains("Invalid mobile-users-locations update payload"),
+            "{args:?}: {}",
+            ran.stderr
+        );
+        assert!(!ran.stderr.contains("--force"), "{args:?}: {}", ran.stderr);
+        assert!(ran.stdout.is_empty(), "{args:?}: {}", ran.stdout);
+    }
+    assert!(fx.state.lock().unwrap().mu_locations_puts.is_empty());
 }
 
 #[test]

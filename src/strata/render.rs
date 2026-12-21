@@ -42,17 +42,13 @@ pub fn field_text(value: &Value, field: &str) -> String {
             })
             .collect::<Vec<_>>()
             .join(", "),
-        Value::Object(map) => {
-            if map.len() == 1 {
-                let (k, v) = map.iter().next().unwrap();
-                match v {
-                    Value::String(s) => format!("{k}: {}", terminal_safe(s)),
-                    _ => format!("{k}: {}", terminal_safe(&v.to_string())),
-                }
-            } else {
-                terminal_safe(&Value::Object(map.clone()).to_string()).into_owned()
-            }
-        }
+        Value::Object(map) => match map.iter().next() {
+            Some((k, v)) if map.len() == 1 => match v {
+                Value::String(s) => format!("{k}: {}", terminal_safe(s)),
+                _ => format!("{k}: {}", terminal_safe(&v.to_string())),
+            },
+            _ => terminal_safe(&Value::Object(map.clone()).to_string()).into_owned(),
+        },
     }
 }
 
@@ -251,21 +247,127 @@ pub fn redact_secret_fields(value: &mut Value, secrets: &SecretSet) {
 
 /// Scrub every string in `value` against the invocation's [`SecretSet`], so printed server
 /// text never carries a registered secret.
+///
+/// The userinfo of every URL embedded in a string (`scheme://user:pass@host...` or
+/// `scheme://user@host...`) is replaced by `[REDACTED]` (`https://[REDACTED]@host/path`)
+/// and registered in `secrets`, with its password, first for the whole document, so a
+/// copy of it in any other string (or later output) is scrubbed too. A userinfo or password
+/// shorter than [`MIN_REGISTERED`] bytes, or one holding `[REDACTED]`, is still replaced
+/// but not registered: such a form would withhold every printed string that contains it.
 pub fn scrub_strings(value: &mut Value, secrets: &SecretSet) {
+    register_url_userinfo(value, secrets);
+    scrub_registered(value, secrets);
+}
+
+fn scrub_registered(value: &mut Value, secrets: &SecretSet) {
     match value {
-        Value::String(text) => *text = secrets.scrub(text).to_owned(),
+        Value::String(text) => {
+            let redacted = redact_url_userinfo(text);
+            *text = secrets.scrub(&redacted).to_owned();
+        }
         Value::Array(items) => {
             for item in items {
-                scrub_strings(item, secrets);
+                scrub_registered(item, secrets);
             }
         }
         Value::Object(map) => {
             for entry in map.values_mut() {
-                scrub_strings(entry, secrets);
+                scrub_registered(entry, secrets);
             }
         }
         Value::Null | Value::Bool(_) | Value::Number(_) => {}
     }
+}
+
+/// The placeholder that replaces URL userinfo.
+const REDACTED: &str = "[REDACTED]";
+
+/// The shortest URL userinfo or password registered as a secret (the `SecretSet`
+/// fragment rule's floor).
+const MIN_REGISTERED: usize = 4;
+
+/// Register the userinfo of every URL in `value`'s strings, and its password, in `secrets`.
+fn register_url_userinfo(value: &Value, secrets: &SecretSet) {
+    match value {
+        Value::String(text) => {
+            for span in url_userinfo_spans(text) {
+                let userinfo = &text[span];
+                let password = userinfo.split_once(':').map(|(_, password)| password);
+                for form in std::iter::once(userinfo).chain(password) {
+                    if form.len() >= MIN_REGISTERED && !form.contains(REDACTED) {
+                        secrets.add(form);
+                    }
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                register_url_userinfo(item, secrets);
+            }
+        }
+        Value::Object(map) => {
+            for entry in map.values() {
+                register_url_userinfo(entry, secrets);
+            }
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
+    }
+}
+
+/// `text` with the userinfo of every embedded URL replaced by [`REDACTED`].
+fn redact_url_userinfo(text: &str) -> std::borrow::Cow<'_, str> {
+    let spans = url_userinfo_spans(text);
+    if spans.is_empty() {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut kept = 0;
+    for span in spans {
+        out.push_str(&text[kept..span.start]);
+        out.push_str(REDACTED);
+        kept = span.end;
+    }
+    out.push_str(&text[kept..]);
+    std::borrow::Cow::Owned(out)
+}
+
+/// The byte ranges of the non-empty userinfo of every `scheme://userinfo@host` URL in
+/// `text`. The scheme is the run of RFC 3986 scheme characters (letters, digits, `+`, `-`,
+/// `.`) before `://`, which must hold a letter. The authority ends at `/`, `?`, `#`,
+/// whitespace or a character that is never part of one (`"`, `<`, `>`, `` ` ``, `{`, `}`,
+/// `|`, `\`, `^`), and the userinfo ends at its last `@`, so an `@` in a path, query or
+/// fragment, or in a plain email address, is never taken for one.
+fn url_userinfo_spans(text: &str) -> Vec<std::ops::Range<usize>> {
+    let mut spans = Vec::new();
+    let mut from = 0;
+    while let Some(found) = text[from..].find("://") {
+        let marker = from + found;
+        let start = marker + "://".len();
+        let run_start = text[..marker]
+            .char_indices()
+            .rev()
+            .take_while(|(_, c)| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+            .last()
+            .map_or(marker, |(index, _)| index);
+        let has_scheme = text[run_start..marker].contains(|c: char| c.is_ascii_alphabetic());
+        let end = text[start..]
+            .find(|c: char| {
+                c.is_whitespace()
+                    || matches!(
+                        c,
+                        '/' | '?' | '#' | '"' | '<' | '>' | '`' | '{' | '}' | '|' | '\\' | '^'
+                    )
+            })
+            .map_or(text.len(), |offset| start + offset);
+        if has_scheme
+            && let Some(at) = text[start..end].rfind('@')
+            && at > 0
+        {
+            spans.push(start..start + at);
+        }
+        from = end.max(start);
+    }
+    spans
 }
 
 #[cfg(test)]
@@ -289,5 +391,147 @@ mod tests {
         assert_eq!(value["nested"][0]["bind_password"], "[REDACTED]");
         assert_eq!(value["nested"][0]["name"], "keep");
         assert!(!value["note"].as_str().unwrap().contains("egress-key-1"));
+    }
+
+    fn scrubbed(text: &str, secrets: &SecretSet) -> String {
+        let mut value = json!(text);
+        scrub_strings(&mut value, secrets);
+        value.as_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn url_userinfo_is_redacted_and_registered() {
+        let secrets = SecretSet::default();
+        assert_eq!(
+            scrubbed("https://user:pa55@hooks.example.com/x", &secrets),
+            "https://[REDACTED]@hooks.example.com/x"
+        );
+        // Both the userinfo and its password are scrubbed elsewhere from now on.
+        assert!(secrets.taints("user:pa55"));
+        assert!(secrets.taints("pa55"));
+        assert_eq!(scrubbed("password pa55 in a note", &secrets), "[withheld]");
+
+        let secrets = SecretSet::default();
+        assert_eq!(
+            scrubbed(
+                "https://ghp-FAKE-TOKEN-1234@git.example.com/org/repo",
+                &secrets
+            ),
+            "https://[REDACTED]@git.example.com/org/repo"
+        );
+        assert!(secrets.taints("ghp-FAKE-TOKEN-1234"));
+    }
+
+    #[test]
+    fn url_userinfo_redaction_handles_several_and_embedded_urls() {
+        let secrets = SecretSet::default();
+        assert_eq!(
+            scrubbed(
+                "primary https://a:FAKE-PW-1@h1.example.com/x, backup ftp://c:FAKE-PW-2@h2.example.com",
+                &secrets
+            ),
+            "primary https://[REDACTED]@h1.example.com/x, backup ftp://[REDACTED]@h2.example.com"
+        );
+        // The last `@` of the authority ends the userinfo, query and fragment are not
+        // part of it, and an IP literal host is kept.
+        for (text, expected) in [
+            (
+                "https://u:FAKE@PW@host.example.com/p?q=1",
+                "https://[REDACTED]@host.example.com/p?q=1",
+            ),
+            (
+                "http://u:FAKE-PW-3@[::1]:8080/",
+                "http://[REDACTED]@[::1]:8080/",
+            ),
+            (
+                "svn+ssh://u:FAKE-PW-4@host.example.com?a#b",
+                "svn+ssh://[REDACTED]@host.example.com?a#b",
+            ),
+            (
+                "(see \"https://u:FAKE-PW-5@h.example.com\")",
+                "(see \"https://[REDACTED]@h.example.com\")",
+            ),
+        ] {
+            assert_eq!(scrubbed(text, &secrets), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn strings_without_url_userinfo_are_unchanged() {
+        let secrets = SecretSet::default();
+        for text in [
+            "ops@example.com",
+            "https://host.example.com/a@b",
+            "https://host.example.com/?u=a@b",
+            "https://host.example.com?u=a@b",
+            "https://host.example.com#a@b",
+            "https://host.example.com:8443/path",
+            "mailto:ops@example.com",
+            "urn:example:ops@example.com",
+            "://u:p@host",
+            "https://@host.example.com/",
+            "file:///tmp/a@b",
+            "write to ops@example.com or https://host.example.com/x",
+            "plain text",
+        ] {
+            assert_eq!(scrubbed(text, &secrets), text);
+        }
+        assert!(secrets.snapshot().is_empty(), "nothing was registered");
+    }
+
+    #[test]
+    fn already_redacted_userinfo_is_left_alone_and_never_registered() {
+        let secrets = SecretSet::default();
+        let mut value = json!({
+            "url": "https://[REDACTED]@hooks.example.com/x",
+            "api_key": "[REDACTED]"
+        });
+        scrub_strings(&mut value, &secrets);
+        assert_eq!(value["url"], "https://[REDACTED]@hooks.example.com/x");
+        assert_eq!(value["api_key"], "[REDACTED]");
+        assert!(secrets.snapshot().is_empty());
+
+        // A userinfo holding the placeholder is replaced but never registered either.
+        let mut value = json!({
+            "url": "https://svc:[REDACTED]@hooks.example.com/x",
+            "api_key": "[REDACTED]"
+        });
+        scrub_strings(&mut value, &secrets);
+        assert_eq!(value["url"], "https://[REDACTED]@hooks.example.com/x");
+        assert_eq!(value["api_key"], "[REDACTED]");
+        assert!(secrets.snapshot().is_empty());
+    }
+
+    #[test]
+    fn short_url_userinfo_is_replaced_but_not_registered() {
+        let secrets = SecretSet::default();
+        assert_eq!(
+            scrubbed("ssh://git@github.example.com/org/repo", &secrets),
+            "ssh://[REDACTED]@github.example.com/org/repo"
+        );
+        assert_eq!(
+            scrubbed("https://u:x@hooks.example.com/x", &secrets),
+            "https://[REDACTED]@hooks.example.com/x"
+        );
+        // `u:x` is under the floor: registering it (or `git`, `x`) would withhold every
+        // string that contains it.
+        assert!(secrets.snapshot().is_empty());
+        assert_eq!(scrubbed("digital git x", &secrets), "digital git x");
+    }
+
+    #[test]
+    fn url_userinfo_is_scrubbed_from_every_string_of_the_document() {
+        // The password appears in a string that is visited before the URL.
+        let secrets = SecretSet::default();
+        let mut value = json!({
+            "a_note": "rotated FAKE-PW-6 yesterday",
+            "nested": [{"z_url": "https://svc:FAKE-PW-6@hooks.example.com/x"}]
+        });
+        scrub_strings(&mut value, &secrets);
+        assert_eq!(value["a_note"], "[withheld]");
+        assert_eq!(
+            value["nested"][0]["z_url"],
+            "https://[REDACTED]@hooks.example.com/x"
+        );
     }
 }

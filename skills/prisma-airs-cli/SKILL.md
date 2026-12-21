@@ -3,17 +3,17 @@ name: prisma-airs-cli
 description: >
   Operate Palo Alto Networks Strata Cloud Manager, Prisma Access (SASE), Prisma Access Browser, and
   Prisma AIRS with the native Rust `airs` / `scm` CLI (also `airs-cli`, `airs-cli-rs`) and bundled
-  preflight, fail-closed scan gate, debug log, and workspace diagnostic scripts: configure NGFW and
+  preflight, scan-gate and diagnostic scripts: configure NGFW and
   SASE security policy rulebases, NAT, PBF, zones, interfaces (Ethernet, VLAN, loopback, tunnel,
   aggregate, DHCP, subinterfaces), logical routers, BGP/OSPF routing, IKE/IPsec VPN, QoS, objects,
   identity profiles, GlobalProtect Mobile Agent, Remote Networks, Service Connections, ZTNA
-  Connectors, ADEM telemetry, commits/jobs, Prisma Access Browser (`browser` / `seb`), tenants,
+  Connectors, ADEM telemetry, commits/jobs, Prisma Access Browser (`browser`), tenants,
   TSGs, subscriptions, workspaces, multi-step `workflows`, runtime prompt scanning, Enterprise DLP,
   AI Gateway, AI Red Team, Model Security, and Supply Chain. Use when the user asks to run `airs`
   or `scm`, configure Strata Cloud Manager / Prisma Access / SASE / firewall policy or interfaces,
   gate prompts fail-closed, manage AIRS or Prisma Access Browser resources, or diagnose CLI errors.
 metadata:
-  min-cli-version: "9.8.0"
+  min-cli-version: "9.8.1"
 ---
 
 # Prisma AIRS & Strata Cloud Manager CLI (`airs` / `scm`)
@@ -26,7 +26,7 @@ exact subcommands, flags, and schemas.
 
 ## Quick start (always preflight first)
 
-Requires `airs >= 9.8.0` (verified automatically by `scripts/airs-preflight.sh`).
+Requires `airs >= 9.8.1` (verified automatically by `scripts/airs-preflight.sh`).
 
 ```bash
 # Recommended: one-shot binary, tenant, doctor, and 3-credential-plane readiness check
@@ -78,7 +78,7 @@ Portable stdlib-only scripts (Linux & macOS; support `--tenant`, `--output json|
 
 | Script | Purpose |
 |--------|---------|
-| [airs-preflight.sh](scripts/airs-preflight.sh) | Checks binary/minimum version (`>= 9.8.0`)/PATH shadowing, `tenant list`, `doctor`, and 3-plane readiness (including `gatewayInferenceApiKey`). |
+| [airs-preflight.sh](scripts/airs-preflight.sh) | Checks binary/minimum version (`>= 9.8.1`)/PATH shadowing, `tenant list`, `doctor`, and 3-plane readiness (including `gatewayInferenceApiKey`). |
 | [airs-scan-gate.sh](scripts/airs-scan-gate.sh) | Fail-closed scan gate (`0`=allow, `3`=block, `1`=fail-closed, `2`=usage/UUID guard; optional `--fail-on-triggered`). |
 | [airs-debug-summary.py](scripts/airs-debug-summary.py) | Parses latest `$XDG_STATE_HOME/airs-cli/debug/debug-api-*.jsonl` (HTTP attempts, `x-request-id`, `validation_failure`/`validation_diagnostic`). |
 | [airs-workspace-diagnose.sh](scripts/airs-workspace-diagnose.sh) | Cross-checks workspace status across Workspace Service and Gateway planes to pinpoint `403` mismatches. |

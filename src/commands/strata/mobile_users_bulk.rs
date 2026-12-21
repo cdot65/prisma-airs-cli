@@ -13,7 +13,7 @@
 
 use super::mobile_users::{
     CLEAR_ACTION, CLEAR_PROMPT, LOCATIONS_RESOURCE, LOCATIONS_TITLE, MobileUsersPlan,
-    entries_value, leaves_no_location, normalize_region, split_locations_file,
+    entries_value, leaves_no_location, live_region, split_locations_file,
 };
 use super::singleton::{SingletonLoad, render_load, write_singleton_backup};
 use crate::cli::{MobileUsersLocationsLoadArgs, StrataBackupArgs};
@@ -139,15 +139,8 @@ async fn read_region(
     let entries = entries_value(&page.data, invocation)?;
     match entries.as_slice() {
         [] => Ok(Value::Array(Vec::new())),
-        [single] => {
-            // A missing or `null` live region means no regions, as in `update`.
-            let mut body = Map::new();
-            if let Some(region) = single.get("region") {
-                body.insert("region".to_owned(), region.clone());
-            }
-            normalize_region(&mut body);
-            Ok(body.remove("region").unwrap_or(Value::Array(Vec::new())))
-        }
+        // A missing or `null` live region means no regions, as in `update`.
+        [single] => Ok(live_region(single)),
         many => Err(CliError::operational(format!(
             "The service answered {} Mobile Users locations entries, so {what} of one locations object is ambiguous; replace them with `locations update --file` or `--region`",
             many.len()

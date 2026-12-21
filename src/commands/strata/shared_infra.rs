@@ -10,7 +10,9 @@
 //! fields (`folder`, `ipv6`, `tunnel_monitor_ip_address`,
 //! `captive_portal_redirect_ip_address`, `loopback_ips`), `api_key` and unknown wire
 //! fields are never sent back, so the non-replayable `PUT` is correct whether the
-//! service treats it as a full replacement or a partial update.
+//! service treats it as a full replacement or a partial update. The merged body is
+//! checked against the SDK update model before `--dry-run` returns (exit `2`), and an
+//! update that changes nothing sends no `PUT` and shows the current settings.
 //!
 //! `backup` writes the six writable fields as one object (never `api_key` or a read-only
 //! field), and `load` applies a file's writable fields with the same read-modify-write
@@ -520,7 +522,7 @@ pub async fn run(invocation: &mut Invocation, plan: SharedInfraPlan) -> Result<(
             format,
             ..
         } => {
-            let (raw, _) = read_settings(&client, invocation).await?;
+            let (raw, shown) = read_settings(&client, invocation).await?;
             let before = writable_subset(&raw);
             let mut body = before.clone();
             body.extend(file_fields);
@@ -532,6 +534,14 @@ pub async fn run(invocation: &mut Invocation, plan: SharedInfraPlan) -> Result<(
                 &args.overrides.clears,
             )?;
             check_block_counts(&body)?;
+            // Checked before `--dry-run` returns, so a dry run never passes a payload the
+            // real run would refuse.
+            let model: SharedInfrastructureSettingsUpdateModel =
+                serde_json::from_value(Value::Object(body.clone())).map_err(|err| {
+                    CliError::usage(format!(
+                        "Invalid shared-infrastructure-settings update payload: {err}"
+                    ))
+                })?;
             let changed = changed_fields(&before, &body);
             if args.dry_run {
                 let mut planned = json!({
@@ -549,12 +559,18 @@ pub async fn run(invocation: &mut Invocation, plan: SharedInfraPlan) -> Result<(
                     &planned,
                 );
             }
-            let model: SharedInfrastructureSettingsUpdateModel =
-                serde_json::from_value(Value::Object(body)).map_err(|err| {
-                    CliError::usage(format!(
-                        "Invalid shared-infrastructure-settings update payload: {err}"
-                    ))
-                })?;
+            if changed.is_empty() {
+                invocation
+                    .output
+                    .info("Shared infrastructure settings already match; nothing was sent");
+                return render_json_item(
+                    &mut invocation.output,
+                    format,
+                    TITLE,
+                    "singleton",
+                    &shown,
+                );
+            }
             let wopts = read_options()?;
             let updated = client
                 .update(&model, Some(&wopts))

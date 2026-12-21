@@ -4,7 +4,10 @@
 //! From scm-sdk 0.10.0 authentication settings are addressed by `name` within
 //! `folder="Mobile Users"`: the service returns no `id` and has no `/{id}` routes, so
 //! `get`, `update`, `delete` and `move` take a name (a UUID-shaped reference is looked up
-//! as a name like any other) and `update` cannot rename.
+//! as a name like any other) and `update` cannot rename: a `name` in `--file`, `--set` or
+//! `--set-string` that differs from the positional one exits `2` before the tenant is read
+//! (the same name is allowed). `delete` without `--force` off a terminal exits `2` while
+//! planning, before any token is minted; on a terminal it asks for confirmation.
 
 use super::mobile_agent::{
     MobileAgentPlan, check_conflicts, require_name, validate_enum_opt, write_backup_items,
@@ -12,7 +15,7 @@ use super::mobile_agent::{
 use crate::cli::{
     AuthSettingsCommand, AuthSettingsCreateArgs, AuthSettingsGroup, AuthSettingsMoveArgs,
     AuthSettingsUpdateArgs, MobileNameDeleteArgs, MobileNameGetArgs, StrataBackupArgs,
-    StrataLoadArgs, UnscopedListArgs,
+    StrataLoadArgs, StrataOverridesArgs, UnscopedListArgs,
 };
 use crate::clients::{SINGLE_REQUEST_BUDGET, WALK_BUDGET};
 use crate::commands::strata::helpers::{
@@ -21,7 +24,7 @@ use crate::commands::strata::helpers::{
 use crate::commands::strata::{StrataPlan, validate_ref};
 use crate::commands::{Invocation, write_common};
 use crate::error::{CliError, Operation};
-use crate::output::{self, Format};
+use crate::output::{self, Format, terminal_safe};
 use crate::strata::bulk::{BulkFormat, LoadAction, LoadReport, OnConflict, parse_load_items};
 use crate::strata::crud::to_object;
 use crate::strata::input::{apply_overrides, read_object_file};
@@ -73,6 +76,8 @@ pub enum AuthSettingsPlan {
     },
     Update {
         args: Box<AuthSettingsUpdateArgs>,
+        /// The `--file` object, read and checked (no rename) before the tenant.
+        file: Option<Map<String, Value>>,
         format: Format,
     },
     Move {
@@ -131,8 +136,20 @@ pub fn plan(
             validate_ref("authentication settings name", &args.name)?;
             validate_overrides(&args.overrides)?;
             validate_update(args)?;
+            refuse_override_rename(&args.name, &args.overrides)?;
+            let file = match args.overrides.file.as_deref() {
+                Some(path) => {
+                    let document = read_object_file(path)?;
+                    if let Some(value) = document.get("name") {
+                        refuse_rename(&args.name, value, "--file")?;
+                    }
+                    Some(document)
+                }
+                None => None,
+            };
             AuthSettingsPlan::Update {
                 args: args.clone(),
+                file,
                 format,
             }
         }
@@ -152,8 +169,10 @@ pub fn plan(
             }
         }
         Some(AuthSettingsCommand::Delete(MobileNameDeleteArgs { name, force })) => {
+            let name = validate_ref("authentication settings name", name)?;
+            write_common::gate_on_terminals(*force, &format!("delete Strata {SINGULAR}"))?;
             AuthSettingsPlan::Delete {
-                name: validate_ref("authentication settings name", name)?,
+                name,
                 force: *force,
                 format,
             }
@@ -197,6 +216,43 @@ fn validate_update(args: &AuthSettingsUpdateArgs) -> Result<(), CliError> {
         "--user-credential-or-client-cert-required",
         args.user_credential_or_client_cert_required.as_deref(),
     )
+}
+
+/// Authentication settings are addressed by name, so a `name` given in `source` must be the
+/// positional one (the same name changes nothing). Anything else exits `2`.
+fn refuse_rename(name: &str, value: &Value, source: &str) -> Result<(), CliError> {
+    let requested = match value {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    };
+    let same = match value {
+        Value::String(_) | Value::Number(_) | Value::Bool(_) => requested == name,
+        _ => false,
+    };
+    if same {
+        return Ok(());
+    }
+    Err(CliError::usage(format!(
+        "Invalid {source}: {SINGULAR} '{name}' cannot be renamed to '{requested}' (authentication settings are addressed by name); to use another name, create it with `strata mobile-agent auth-settings create` and delete '{name}'",
+        name = terminal_safe(name),
+        requested = terminal_safe(&requested),
+    )))
+}
+
+/// [`refuse_rename`] for the `name` that `--set` and `--set-string` would each write (the
+/// last one wins, as when they are applied), checked offline.
+fn refuse_override_rename(name: &str, overrides: &StrataOverridesArgs) -> Result<(), CliError> {
+    for (flag, sets, set_strings) in [
+        ("--set", overrides.sets.as_slice(), &[][..]),
+        ("--set-string", &[][..], overrides.set_strings.as_slice()),
+    ] {
+        let mut probe = Map::new();
+        apply_overrides(&mut probe, sets, set_strings, &[])?;
+        if let Some(value) = probe.get("name") {
+            refuse_rename(name, value, flag)?;
+        }
+    }
+    Ok(())
 }
 
 fn populate_create(
@@ -336,14 +392,10 @@ pub async fn run(invocation: &mut Invocation, plan: AuthSettingsPlan) -> Result<
                 &created,
             )
         }
-        AuthSettingsPlan::Update { args, format } => {
+        AuthSettingsPlan::Update { args, file, format } => {
             let existing = fetch_named(&client, invocation, &args.name).await?;
             let mut obj = to_object(&existing)?;
-            if let Some(path) = args.overrides.file.as_deref() {
-                for (key, value) in read_object_file(path)? {
-                    obj.insert(key, value);
-                }
-            }
+            obj.extend(file.unwrap_or_default());
             apply_common(
                 &mut obj,
                 args.authentication_profile.as_deref(),
@@ -356,7 +408,8 @@ pub async fn run(invocation: &mut Invocation, plan: AuthSettingsPlan) -> Result<
                 &args.overrides.set_strings,
                 &args.overrides.clears,
             )?;
-            // The name is the address: it is always the positional one.
+            // The name is the address: it is always the positional one (a different one
+            // was refused while planning).
             obj.insert("name".into(), Value::String(args.name.clone()));
             strip_id(&mut obj);
             let fallback = Value::Object(obj.clone());
@@ -555,6 +608,28 @@ mod tests {
         let text = not_found("35fb1b16-e94a-48ce-861e-55eb136b6069").message();
         assert!(text.contains("addressed by name"), "{text}");
         assert!(text.contains("Mobile Users"), "{text}");
+    }
+
+    #[test]
+    fn only_the_positional_name_may_be_given_again() {
+        assert!(refuse_rename("corp-sso", &json!("corp-sso"), "--file").is_ok());
+        assert!(refuse_rename("123", &json!(123), "--set").is_ok());
+        for value in [json!("other"), json!(null), json!({"first": "x"}), json!(1)] {
+            let text = refuse_rename("corp-sso", &value, "--file")
+                .unwrap_err()
+                .message();
+            assert!(text.contains("cannot be renamed"), "{text}");
+            assert!(text.contains("Invalid --file:"), "{text}");
+        }
+        let overrides = |sets: &[&str], set_strings: &[&str]| StrataOverridesArgs {
+            sets: sets.iter().map(|s| (*s).to_owned()).collect(),
+            set_strings: set_strings.iter().map(|s| (*s).to_owned()).collect(),
+            ..StrataOverridesArgs::default()
+        };
+        assert!(refuse_override_rename("a", &overrides(&["name=b", "name=a"], &[])).is_ok());
+        assert!(refuse_override_rename("a", &overrides(&["os=Mac"], &["name=a"])).is_ok());
+        assert!(refuse_override_rename("a", &overrides(&[], &["name=b"])).is_err());
+        assert!(refuse_override_rename("a", &overrides(&["name.x=a"], &[])).is_err());
     }
 
     #[test]

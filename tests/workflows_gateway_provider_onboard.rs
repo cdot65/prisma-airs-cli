@@ -70,6 +70,59 @@ fn providers_with(slugs: &[&str]) -> Value {
     list
 }
 
+/// One data-plane provider row of `U(1)`: `slug`, `status` and, unless `None`, the
+/// `integration_id` it belongs to (the key is left out otherwise).
+fn provider_row(slug: &str, integration: Option<&str>, status: &str) -> Value {
+    let mut row = fx::providers()["data"][0].clone();
+    row["id"] = json!(u(1060));
+    row["slug"] = json!(slug);
+    row["name"] = json!(slug);
+    row["status"] = json!(status);
+    let object = row.as_object_mut().unwrap();
+    match integration {
+        Some(id) => object.insert("integration_id".into(), json!(id)),
+        None => object.remove("integration_id"),
+    };
+    row
+}
+
+/// A provider list answer: `total` defaults to the number of rows.
+fn provider_list(rows: Vec<Value>, total: Option<usize>, has_more: bool) -> Value {
+    let mut list = json!({"object": "list", "total": total.unwrap_or(rows.len()), "data": rows});
+    if has_more {
+        list["has_more"] = json!(true);
+    }
+    list
+}
+
+/// Reuse `openai-prod` (the fixture integration `U(INTEGRATION)`) in `Main A` while the
+/// workspace's provider list answers `providers`.
+fn reuse_with_providers(providers: Value) -> Run {
+    let f = Fx::new();
+    f.server.gateway(|data| {
+        data.inventory.insert(Gw::Providers, providers);
+    });
+    let out = f.run(&[
+        "workflows",
+        CMD,
+        "--existing-integration",
+        "openai-prod",
+        "--workspace",
+        "Main A",
+        "--model",
+        MODEL,
+        "--force",
+        "--output",
+        "json",
+    ]);
+    assert_eq!(
+        f.server.gw_requests(Gw::IntegrationWorkspacesSet).len(),
+        1,
+        "the verification runs after the binding was saved"
+    );
+    out
+}
+
 struct Fx {
     sandbox: Sandbox,
     server: FixtureServer,
@@ -404,6 +457,63 @@ fn gateway_provider_onboard_refuses_integration_prefixed_model_ids() {
             out.stderr
         );
     }
+    assert!(f.server.requests().is_empty());
+}
+
+#[test]
+fn gateway_provider_onboard_dry_run_needs_no_credential_off_a_terminal() {
+    // No key flag and no terminal: a dry run reads and plans, and says what a live run
+    // needs; no credential is read or sent.
+    let f = Fx::new();
+    let without_key = |extra: &[&'static str]| -> Vec<&'static str> {
+        create_args("unused", extra)
+            .into_iter()
+            .filter(|arg| *arg != "--key-file" && *arg != "unused")
+            .collect()
+    };
+    let out = f.run(&without_key(&["--dry-run", "--output", "json"]));
+    out.assert_success();
+    assert_eq!(
+        f.routes(),
+        [
+            Route::Gateway(Gw::AdminWorkspaces),
+            Route::Gateway(Gw::CatalogProviders),
+            Route::Gateway(Gw::Integrations),
+            Route::Gateway(Gw::EgressAllowlistList),
+        ]
+    );
+    assert!(f.writes().is_empty());
+    let receipt = out.json();
+    assert_eq!(receipt["status"], "planned");
+    let create = step(&receipt, "create_integration");
+    assert_eq!(create[0]["status"], "planned");
+    assert_eq!(
+        create[0]["detail"],
+        format!(
+            "Create integration '{NAME}' ({SLUG}) on provider openai with custom host {HOST}; no credential was read: a live run needs --key-file <path> or --key-stdin (piped), or a terminal to prompt for it"
+        )
+    );
+
+    // With a key file, the plan does not carry that note.
+    let key = f.key_file();
+    let out = f.run(&create_args(&key, &["--dry-run", "--output", "json"]));
+    out.assert_success();
+    let detail = step(&out.json(), "create_integration")[0]["detail"].clone();
+    assert_eq!(
+        detail,
+        format!("Create integration '{NAME}' ({SLUG}) on provider openai with custom host {HOST}")
+    );
+
+    // A live run without a key flag off a terminal still stops before any request.
+    let f = Fx::new();
+    let out = f.run(&without_key(&["--force", "--output", "json"]));
+    out.assert_code(2);
+    assert!(
+        out.stderr.contains("A provider credential is required to create an integration: run in a terminal to be prompted, or pass --key-file <path> or --key-stdin (piped)"),
+        "{}",
+        out.stderr
+    );
+    assert!(out.stdout.is_empty(), "{}", out.stdout);
     assert!(f.server.requests().is_empty());
 }
 
@@ -1010,6 +1120,140 @@ fn gateway_provider_onboard_partial_failure_prints_the_resume_receipt() {
         "{}",
         out.stderr
     );
+}
+
+#[test]
+fn gateway_provider_onboard_verifies_only_a_live_provider_of_this_integration() {
+    let integration = u(fx::INTEGRATION);
+    let other = u(702);
+    let check = format!("airs gateway providers list --workspace {}", u(1));
+
+    // Verified: the slug of this integration, not archived; a row that names no
+    // integration matches on the slug alone; a clashing row next to it does not matter.
+    for rows in [
+        vec![provider_row("openai-prod", Some(&integration), "active")],
+        vec![provider_row("openai-prod", None, "active")],
+        vec![
+            provider_row("openai-prod", Some(&other), "active"),
+            provider_row("openai-prod", Some(&integration), "active"),
+        ],
+    ] {
+        let out = reuse_with_providers(provider_list(rows.clone(), None, false));
+        out.assert_success();
+        let receipt = out.json();
+        assert_eq!(receipt["status"], "succeeded", "{rows:?}: {receipt}");
+        let verify = step(&receipt, "verify_provider");
+        assert_eq!(verify[0]["status"], "verified", "{rows:?}: {receipt}");
+        assert_eq!(receipt["resumeCommands"], json!([]));
+    }
+
+    // The slug belongs to another integration: not this run's provider.
+    let out = reuse_with_providers(provider_list(
+        vec![provider_row("openai-prod", Some(&other), "active")],
+        None,
+        false,
+    ));
+    out.assert_code(1);
+    let receipt = out.json();
+    assert_eq!(receipt["status"], "failed");
+    let verify = step(&receipt, "verify_provider");
+    assert_eq!(verify[0]["status"], "failed");
+    assert_eq!(
+        verify[0]["detail"],
+        format!(
+            "Provider 'openai-prod' on workspace 'Main A' belongs to integration {other}, not {integration}"
+        )
+    );
+    assert_eq!(receipt["resumeCommands"], json!([check]));
+    assert!(
+        out.stderr.contains(&format!(
+            "Provider 'openai-prod' on workspace 'Main A' ({}) belongs to integration {other}, not {integration}; the integration and its bindings were saved. Check it with '{check}'",
+            u(1)
+        )),
+        "{}",
+        out.stderr
+    );
+    assert!(!out.stderr.contains("not listed"), "{}", out.stderr);
+
+    // This integration's provider is archived.
+    let out = reuse_with_providers(provider_list(
+        vec![provider_row("openai-prod", Some(&integration), "archived")],
+        None,
+        false,
+    ));
+    out.assert_code(1);
+    let receipt = out.json();
+    assert_eq!(receipt["status"], "failed");
+    let verify = step(&receipt, "verify_provider");
+    assert_eq!(verify[0]["status"], "failed");
+    assert_eq!(
+        verify[0]["detail"],
+        "Provider 'openai-prod' on workspace 'Main A' is archived"
+    );
+    assert_eq!(receipt["resumeCommands"], json!([check]));
+    assert!(
+        out.stderr.contains(&format!(
+            "Provider 'openai-prod' on workspace 'Main A' ({}) is archived; the integration and its bindings were saved. Check it with '{check}'",
+            u(1)
+        )),
+        "{}",
+        out.stderr
+    );
+    assert!(!out.stderr.contains("not listed"), "{}", out.stderr);
+}
+
+#[test]
+fn gateway_provider_onboard_never_calls_a_provider_missing_from_a_truncated_list() {
+    let check = format!("airs gateway providers list --workspace {}", u(1));
+    let unrelated = || {
+        vec![provider_row(
+            "openai-ws",
+            Some(&u(fx::INTEGRATION)),
+            "active",
+        )]
+    };
+
+    // `total` above the rows, or `has_more`: the provider may sit beyond the answer, so
+    // the step is not verified, and not reported as missing either.
+    for (answer, of) in [
+        (provider_list(unrelated(), Some(250), false), "1 of 250"),
+        (provider_list(unrelated(), None, true), "1 of more than 1"),
+    ] {
+        let out = reuse_with_providers(answer);
+        out.assert_code(1);
+        let receipt = out.json();
+        assert_eq!(receipt["status"], "failed");
+        let verify = step(&receipt, "verify_provider");
+        assert_eq!(verify[0]["status"], "unknown", "{receipt}");
+        assert_eq!(
+            verify[0]["detail"],
+            format!(
+                "Provider 'openai-prod' could not be confirmed on workspace 'Main A': the service returned {of} providers (the API offers no continuation)"
+            )
+        );
+        assert_eq!(receipt["resumeCommands"], json!([check]));
+        assert!(
+            out.stderr.contains(&format!(
+                "Provider 'openai-prod' could not be confirmed on workspace 'Main A' ({}): the service returned {of} providers and the API offers no continuation; the integration and its bindings were saved. Check it with '{check}'",
+                u(1)
+            )),
+            "{}",
+            out.stderr
+        );
+        assert!(!out.stderr.contains("not listed"), "{}", out.stderr);
+    }
+
+    // A truncated list that does carry the provider verifies it.
+    let mut rows = unrelated();
+    rows.push(provider_row(
+        "openai-prod",
+        Some(&u(fx::INTEGRATION)),
+        "active",
+    ));
+    let out = reuse_with_providers(provider_list(rows, Some(250), true));
+    out.assert_success();
+    let verify = step(&out.json(), "verify_provider")[0].clone();
+    assert_eq!(verify["status"], "verified");
 }
 
 #[test]

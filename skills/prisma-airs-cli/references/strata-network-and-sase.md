@@ -130,7 +130,7 @@ airs strata network ospf-auth-profiles list --folder Texas --output json
 | `bgp-routing` | Tenant-wide SASE BGP routing singleton (`get`, `update`, `reset`) |
 | `internal-dns-servers` | Split internal DNS resolution for Prisma Access users & branches |
 | `locations` | Read-only Prisma Access compute regions & continents |
-| `shared-infrastructure-settings` | Tenant singleton (`get`, `update`, `backup`, `load`; aliases `shared-infra`, `shared-infrastructure`). `update` sends only the six writable fields (subnets, `--infra-bgp-as`, egress URL, connector/application CIDR blocks, at most 100 each); `api_key` is always `[REDACTED]` and never in a backup; `--dry-run` shows `changed` and the `request` body. `load --file` sends one `PUT` only when the file differs from the live settings |
+| `shared-infrastructure-settings` | Tenant singleton (`get`, `update`, `backup`, `load`; aliases `shared-infra`, `shared-infrastructure`). `update` sends only the six writable fields (subnets, `--infra-bgp-as`, egress URL, connector/application CIDR blocks, at most 100 each); `api_key` is always `[REDACTED]` and never in a backup; `--dry-run` shows `changed` and the `request` body, and an invalid value exits `2` even under `--dry-run`. An `update` or `load` that changes nothing sends no `PUT` |
 
 ```bash
 airs strata deployment locations list --continent "North America" --output json
@@ -154,7 +154,7 @@ airs strata deployment shared-infra load --file shared-infra.yaml --dry-run --ou
 
 Folder-scoped services automatically target `folder="Mobile Users"`:
 - **Profiles & Settings:** `agent-profiles` (name-addressed; 4-mode `--passcode-*`/`--uninstall-password-*`), `agent-versions` (read-only), `global-settings` (singleton), `infrastructure-settings` (name-addressed; `list --name <name>`), `tunnel-profiles` (name-addressed)
-- **Authentication:** `auth-settings` (name-addressed only: no `id` routes, a UUID is looked up as a name, `update <name>` cannot rename; ordered with `move <name> --destination top|bottom|before|after [--destination-rule <name>]`)
+- **Authentication:** `auth-settings` (name-addressed only: no `id` routes, a UUID is looked up as a name, `update <name>` cannot rename and exits `2` on a different `name` in `--file`/`--set`; `delete` needs `--force` without a terminal; ordered with `move <name> --destination top|bottom|before|after [--destination-rule <name>]`)
 - **Mobile Users (SASE host):** `locations` (`get`, `update` with `--region`/`--add-region`/`--remove-region`/`--add-location <region>:<location>`/`--remove-location`/`--clear-regions`, `--dry-run`; leaving no location selected needs confirmation or `--force`; `backup` and `load --file [--dry-run] [--force]`, which replaces the regions in one `PUT` only when they differ and gets the same no-location gate) and `enablement` (`get`; `enable` cannot be undone, sends nothing when already enabled, and needs confirmation or `--force`; preview with `--dry-run`)
 - **Forwarding (5):** `forwarding-profiles`, `forwarding-destinations`, `forwarding-proxies`, `forwarding-source-apps`, `forwarding-user-locations`
 

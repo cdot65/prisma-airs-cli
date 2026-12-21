@@ -1164,6 +1164,54 @@ fn shared_infrastructure_settings_get_redacts_the_api_key_in_every_format() {
 }
 
 #[test]
+fn shared_infrastructure_settings_never_print_url_credentials() {
+    let fx = DeploymentFx::start();
+    fx.state.lock().unwrap().shared_infra["egress_ip_notification_url"] =
+        json!("https://user:pa55@hooks.example.com/x");
+
+    for format in ["json", "pretty", "table"] {
+        let got = fx.run(&[
+            "strata",
+            "deployment",
+            "shared-infrastructure-settings",
+            "get",
+            "--output",
+            format,
+        ]);
+        got.assert_success();
+        assert!(!got.stdout.contains("pa55"), "{format}: {}", got.stdout);
+        assert!(!got.stdout.contains("user:"), "{format}: {}", got.stdout);
+        assert!(
+            got.stdout
+                .contains("https://[REDACTED]@hooks.example.com/x"),
+            "{format}: {}",
+            got.stdout
+        );
+        assert!(!got.stderr.contains("pa55"), "{format}: {}", got.stderr);
+    }
+
+    // The dry-run request shows the live URL the same way.
+    let dry = fx.run(&[
+        "strata",
+        "deployment",
+        "shared-infrastructure-settings",
+        "update",
+        "--infra-bgp-as",
+        "65000",
+        "--dry-run",
+        "--output",
+        "json",
+    ]);
+    dry.assert_success();
+    assert!(!dry.stdout.contains("pa55"), "{}", dry.stdout);
+    assert_eq!(
+        dry.json()["request"]["egress_ip_notification_url"],
+        "https://[REDACTED]@hooks.example.com/x"
+    );
+    assert!(fx.state.lock().unwrap().shared_infra_puts.is_empty());
+}
+
+#[test]
 fn shared_infrastructure_settings_update_sends_only_the_writable_fields() {
     let fx = DeploymentFx::start();
 
@@ -1365,6 +1413,80 @@ fn shared_infrastructure_settings_put_is_sent_once_and_failure_exits_1() {
     assert!(failed.stdout.is_empty());
     let store = fx.state.lock().unwrap();
     assert_eq!(store.shared_infra_puts.len(), 1);
+}
+
+#[test]
+fn shared_infrastructure_settings_invalid_payload_exits_2_even_under_dry_run() {
+    let fx = DeploymentFx::start();
+    // The SDK update model wants a string AS number and a list of blocks.
+    let path = fx.sandbox.cwd().join("bad-blocks.json");
+    std::fs::write(
+        &path,
+        serde_json::to_vec(&json!({"connector-connector-blocks": "10.9.0.0/24"})).unwrap(),
+    )
+    .unwrap();
+    let file = path.to_str().unwrap();
+    let cases: [&[&str]; 4] = [
+        &["--set", "infra_bgp_as=65000", "--dry-run"],
+        &["--set", "infra_bgp_as=65000"],
+        &["--file", file, "--dry-run"],
+        &["--file", file],
+    ];
+    for case in cases {
+        let mut args = vec![
+            "strata",
+            "deployment",
+            "shared-infrastructure-settings",
+            "update",
+            "--output",
+            "json",
+        ];
+        args.extend(case.iter().copied());
+        let ran = fx.run(&args);
+        assert_eq!(ran.code, 2, "{args:?}: {}", ran.stderr);
+        assert!(
+            ran.stderr
+                .contains("Invalid shared-infrastructure-settings update payload"),
+            "{args:?}: {}",
+            ran.stderr
+        );
+        assert!(ran.stdout.is_empty(), "{args:?}: {}", ran.stdout);
+    }
+    assert!(fx.state.lock().unwrap().shared_infra_puts.is_empty());
+}
+
+#[test]
+fn shared_infrastructure_settings_update_that_changes_nothing_sends_no_put() {
+    let fx = DeploymentFx::start();
+    let ran = fx.run(&[
+        "strata",
+        "deployment",
+        "shared-infrastructure-settings",
+        "update",
+        "--infra-bgp-as",
+        "65534",
+        "--set-string",
+        "infrastructure_subnet=172.16.0.0/23",
+        "--output",
+        "json",
+    ]);
+    ran.assert_success();
+    assert!(
+        ran.stderr
+            .contains("Shared infrastructure settings already match; nothing was sent"),
+        "{}",
+        ran.stderr
+    );
+    // The current settings are shown as `get` shows them: the API key redacted.
+    let shown = ran.json();
+    assert_eq!(shown["api_key"], "[REDACTED]");
+    assert_eq!(shown["infra_bgp_as"], "65534");
+    assert_eq!(shown["folder"], "Shared");
+    assert!(!ran.stdout.contains(EGRESS_KEY));
+
+    let store = fx.state.lock().unwrap();
+    assert!(store.shared_infra_puts.is_empty());
+    assert_eq!(store.shared_infra_requests, 1, "only the GET is sent");
 }
 
 // ---------------------------------------------------------------------------
