@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "airs-cli"
-version = "9.8.1"
+version = "9.8.2"
 dependencies = [
  "airs-mcp",
  "airs-mcp-client",
@@ -49,7 +49,7 @@ dependencies = [
 
 [[package]]
 name = "airs-history-store"
-version = "9.8.1"
+version = "9.8.2"
 dependencies = [
  "airs-runtime-core",
  "airs-test-harness",
@@ -68,7 +68,7 @@ dependencies = [
 
 [[package]]
 name = "airs-mcp"
-version = "9.8.1"
+version = "9.8.2"
 dependencies = [
  "airs-history-store",
  "airs-runtime-core",
@@ -101,7 +101,7 @@ dependencies = [
 
 [[package]]
 name = "airs-mcp-client"
-version = "9.8.1"
+version = "9.8.2"
 dependencies = [
  "airs-runtime-core",
  "async-trait",
@@ -119,7 +119,7 @@ dependencies = [
 
 [[package]]
 name = "airs-runtime-core"
-version = "9.8.1"
+version = "9.8.2"
 dependencies = [
  "airs-test-harness",
  "futures-util",

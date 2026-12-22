@@ -18,6 +18,7 @@ const sidebars: SidebarsConfig = {
         'getting-started/upgrading-from-typescript',
         'getting-started/configuration',
         'getting-started/output-and-exit-codes',
+        'getting-started/new-prisma-access-tenant',
       ],
     },
     {

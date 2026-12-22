@@ -16,7 +16,7 @@ Every command accepts these flags, before or after the subcommand (the last one 
 | `--quiet` | Suppress status lines, banners and headings. Data and errors still print. |
 | `--debug` | Write redacted API diagnostics to a private JSONL file ([below](#the-debug-log)). Accepted and ignored by `tenant` commands. |
 | `--tenant <name>` | Use this registered tenant for one invocation without changing the selection. Refused by the commands that change tenants, which take the name as an argument. |
-| `-V`, `--version` | Print the bare version, such as `9.8.1`. |
+| `-V`, `--version` | Print the bare version, such as `9.8.2`. |
 | `-h`, `--help` | Print help. Every command's help is also in the [command reference](../reference/commands/index.md). |
 
 A positional value that starts with `-` needs `--` before it

@@ -3,6 +3,16 @@
 Release notes for each version are in [docs/RELEASE-NOTES/](docs/RELEASE-NOTES/). This
 file records the changes to the repository itself.
 
+## 9.8.2 (2026-12-22)
+
+- **A failed wait never leads to a second push, and a guide for new Prisma Access tenants.** Release notes: [9.8.2](docs/RELEASE-NOTES/9.8.2.md). `scm-sdk` stays pinned at `=0.10.0`.
+  - **Commit job ID kept (#22).** `strata commit` and `strata-deploy --commit` share `src/commands/strata/push.rs`, which pushes once and waits as a separate call. Every later failure names the job, and no recovery command pushes again. A finished job whose result is not `OK` exits 1, in `strata jobs wait` too.
+  - **`strata-deploy` checks and resume (#23).** `--description`, `--admin` and `--commit-folder` are checked while planning. The load resume keeps every option.
+  - **Commas in folder and admin names (#24).** Only `\,` and `\\` are escapes now: quotes and brackets no longer hide a comma, and other backslashes are kept. Printed commands escape both.
+  - **`gateway-provider-onboard` keeps global workspace access (#25)** of a reused integration, limits included. `--global-access` changes only on or off. The stored setting is read before any write, and the run stops if it cannot be read or sent back whole.
+  - **New-tenant guide (#26)** on the docs site and in the agent skill (`min-cli-version: "9.8.2"`).
+  - **npm publishing from GitHub Actions (#27).** `.github/workflows/publish.yml` and `scripts/npm-publish.mjs`; `repository.url` names the GitHub mirror.
+
 ## 9.8.1 (2026-12-21)
 
 - **Post-release hardening of the 9.8.0 commands.** Release notes: [9.8.1](docs/RELEASE-NOTES/9.8.1.md). Forgejo issues #18 and #20. `scm-sdk` stays pinned at `=0.10.0`.

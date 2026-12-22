@@ -25,6 +25,9 @@ Optional tenant keys in `~/.config/airs-cli/tenants/<name>.toml` (set via `airs 
 
 Run `airs doctor` to check the `Strata API` probe alongside the AIRS probes.
 
+Starting with an empty Prisma Access tenant? Follow
+[Set up a new Prisma Access tenant](../getting-started/new-prisma-access-tenant.md).
+
 ## Container scoping (fail-closed)
 
 Container-scoped resources require exactly one of `--folder <name>`, `--snippet <name>`, or
