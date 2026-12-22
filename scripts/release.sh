@@ -10,9 +10,9 @@
 # The executable is airs; each tarball, airs-cli-<version>-<target>.tar.gz, also holds
 # the names airs-cli (from 8.0), airs-cli-rs (the 1.x compatibility name) and scm (the
 # Strata Cloud Manager CLI alias) as relative symlinks to it (DESIGN §21.7,
-# scripts/package-release.sh). The crates.io publish, the Homebrew formula and the npm
-# packages follow by hand (docs/RELEASING.md §2, §6 and §7); this script does none of
-# them.
+# scripts/package-release.sh). The crates.io publish, the GitHub release (which
+# publishes npm) and the Homebrew formula follow by hand (docs/RELEASING.md §2, §7 and
+# §6); this script does none of them.
 #
 # -E: the ERR trap also fires inside functions (run, act, check helpers) and
 # subshells, so every failure names the step it stopped in.
@@ -506,8 +506,8 @@ else
   fi
   echo "release $TAG finished"
   if [ "$prerelease" = true ]; then
-    echo "next: cargo publish the two library crates, then airs-cli, in the order docs/RELEASING.md §2 gives (a pre-release gets no Homebrew formula)"
+    echo "next: cargo publish the two library crates, then airs-cli, in the order docs/RELEASING.md §2 gives; then the GitHub release, which publishes npm (§7). A pre-release gets no Homebrew formula"
   else
-    echo "next: cargo publish the two library crates, then airs-cli (docs/RELEASING.md §2 order); then scripts/homebrew-formula.sh $version (§6) and scripts/npm-package.sh $version (§7)"
+    echo "next: cargo publish the two library crates, then airs-cli (docs/RELEASING.md §2 order); then the GitHub release, which publishes npm (§7); then scripts/homebrew-formula.sh $version (§6)"
   fi
 fi

@@ -6,7 +6,7 @@
   "homepage": "https://cdot65.github.io/prisma-airs-cli/",
   "repository": {
     "type": "git",
-    "url": "git+https://git.cdot.io/cdot.io/prisma-airs-cli.git",
+    "url": "git+https://github.com/cdot65/prisma-airs-cli.git",
     "directory": "npm"
   },
   "keywords": [

@@ -1,0 +1,91 @@
+name: Publish to npm
+
+# Runs on the GitHub mirror (cdot65/prisma-airs-cli) when a GitHub release with the
+# signed release archives is published. docs/RELEASING.md §7 is the guide.
+#
+# npm's trusted publisher is tied to this file's name (publish.yml) and to the
+# environment `npm`: renaming either stops publishing. No npm token is stored, and the
+# binaries are never rebuilt. GitHub takes this file and the scripts from the release's
+# tag, so a tag made before they existed cannot be published here.
+on:
+  release:
+    types: [published]
+  # To run again for an existing release: gh workflow run publish.yml --ref <tag> -f tag=<tag>
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release tag, such as v9.9.0
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+env:
+  # The tag is untrusted: scripts read it from the environment, never from an expression.
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  publish:
+    if: github.repository == 'cdot65/prisma-airs-cli'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      # An exact version: a run repeated later must pack the same bytes, and this one
+      # brings npm 11.21.3 (trusted publishing needs 11.5.1, and 11.21.0 for dist-tags).
+      # No registry-url: it would write an .npmrc with a token placeholder.
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+
+      - name: Check the tag, the version and the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease="$(gh release view --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease -- "$TAG")"
+          scripts/npm-publish.mjs check --prerelease "$prerelease" "$TAG"
+
+      - name: Download the release archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/dist" \
+            --pattern SHA256SUMS --pattern "airs-cli-${TAG#v}-*.tar.gz" -- "$TAG"
+
+      - name: Check SHA256SUMS and stage the packages
+        run: scripts/npm-package.sh --dist "$RUNNER_TEMP/dist" --output "$RUNNER_TEMP/npm" "${TAG#v}"
+
+      - name: Publish the platform versions, then the launcher
+        run: scripts/npm-publish.mjs publish --staged "$RUNNER_TEMP/npm" "$TAG"
+
+  # A job of its own: the installed binary runs without the publishing identity.
+  install:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Install from npm and run the commands
+        run: scripts/npm-publish.mjs install "$TAG"

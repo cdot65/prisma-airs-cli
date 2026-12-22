@@ -13,10 +13,11 @@ formula and npm. A release has four parts, in this order:
    `airs-runtime-core`, then `airs-mcp-client`, then `airs-cli` (the CLI pins both at
    its exact version). A published version can only be yanked, so it follows a release
    that succeeded.
-3. **The Homebrew formula** (§6): rendered from the published crate and committed to
+3. **The GitHub release** (§7) for the mirrored tag, with the same tarballs and
+   `SHA256SUMS`. Publishing it starts `.github/workflows/publish.yml`, which publishes
+   the npm packages from those tarballs without a stored token.
+4. **The Homebrew formula** (§6): rendered from the published crate and committed to
    the tap. It builds from the crates.io crate and needs its checksum.
-4. **The npm packages** (§7): staged from the release tarballs by
-   `scripts/npm-package.sh`, then published, platform versions first.
 
 Signing moves to the `jadzia` runner later ([MILESTONES.md](MILESTONES.md),
 "Dependencies and releases"); that runner must first meet the self-hosted runner
@@ -47,7 +48,9 @@ One-time setup on the release Mac:
 | Forgejo token | `security find-generic-password -s airs-cli-forgejo >/dev/null` (without `-w`, so the token is not shown) | Create a token with the `write:repository` scope, then `security add-generic-password -s airs-cli-forgejo -a <user> -w` (it prompts for the token). A token without write scope fails at the draft release, before the tag is pushed. |
 | ssh push access to `origin` | `git ls-remote origin` | |
 | crates.io login | `cargo publish --dry-run -p airs-cli` gets past the upload check | `cargo login` |
-| npm login (§7) | `npm whoami` prints the publishing user (without printing a token) | the publishing token is held at Conjur `data/airs-release-bot/npmjs/token` (FORGEJO.md); put it in a private npm user config (`npm_config_userconfig` pointing at a 0600 file), never on a command line or in the repository |
+| GitHub login (§7) | `gh auth status` shows an account that can write to `cdot65/prisma-airs-cli` | `gh auth login` |
+| npm trusted publisher (§7) | on npmjs.com, §7 "The trusted publisher" | the same section |
+| npm login, only for the manual fallback (§7) | `npm whoami` prints the publishing user (without printing a token) | the publishing token is held at Conjur `data/airs-release-bot/npmjs/token` (FORGEJO.md); put it in a private npm user config (`npm_config_userconfig` pointing at a 0600 file), never on a command line or in the repository |
 | Homebrew and the tap (§6) | `brew --repository cdot65/prisma-airs-cli` prints a path | `brew tap cdot65/prisma-airs-cli`, `brew trust cdot65/prisma-airs-cli` and `gh auth setup-git` (push access to the GitHub tap repository) |
 
 Never pass the token or the app-specific password on a command line, and never run the
@@ -76,10 +79,11 @@ script under `set -x` or `bash -x`.
    replaced, so publish after the Forgejo release succeeded. If publishing fails after
    the tag exists, fix the cause and release the next patch version. The script's last
    line names this step and the next.
-8. Render the Homebrew formula from the published crate, check it and commit it to the
+8. Create the GitHub release with the same tarballs, which publishes the npm packages,
+   and watch the run (§7).
+9. Render the Homebrew formula from the published crate, check it and commit it to the
    tap (§6). A pre-release (`1.1.0-rc.1`) gets no formula: the tap carries stable
    releases only.
-9. Stage and publish the npm packages from the release tarballs (§7).
 
 ## 3. What the script does
 
@@ -96,7 +100,7 @@ Each step is printed before it runs. The script stops at the first error.
 | Package (`scripts/package-release.sh`): `target/dist/<version>/airs-cli-<version>-<target>.tar.gz`, each holding exactly `airs` (0755), `airs-cli`, `airs-cli-rs` and `scm` (relative symlinks to `airs`), `README.md`, `LICENSE` and `NOTICE` (0644), root-owned, and `SHA256SUMS` of the three tarballs. Each tarball is then listed and extracted into `.verify/` to check the entries and their order, the link targets, the modes, the owner and that the files equal their sources; the macOS `./airs --version`, `./airs-cli --version`, `./airs-cli-rs --version` and `./scm --version` must print the version | runs; then `codesign --verify --strict` on the extracted macOS `airs` (the signature survived packaging) | runs, without the signature check (printed); the directory gets a `DRY-RUN` marker because its macOS binary is unsigned |
 | Draft release: create a draft release on Forgejo with the notes (a draft creates no tag and is not public), upload the three tarballs and `SHA256SUMS` (up to three attempts each; an asset already on the draft with the local size counts as uploaded, so a retry never duplicates it), check the asset count | runs | printed only |
 | Tag: `git tag -a v<version>` and `git push origin refs/tags/v<version>` | runs | printed only |
-| Publish: `PATCH` the draft to `draft: false`; the release is named `airs-cli <version>` (so is the tag message), and the last line names the next steps (`cargo publish -p airs-cli`, then `scripts/homebrew-formula.sh <version>`) | runs | printed only |
+| Publish: `PATCH` the draft to `draft: false`; the release is named `airs-cli <version>` (so is the tag message), and the last line names the next steps (the crates.io publish, the GitHub release, then `scripts/homebrew-formula.sh <version>`) | runs | printed only |
 
 Notes:
 
@@ -303,42 +307,164 @@ aliased optional dependencies. Each platform version holds exactly the released 
 the signed, notarised macOS build and the static musl Linux builds from the Forgejo
 release.
 
-**Stage** after the Forgejo release (the tarballs and `SHA256SUMS` in
-`target/dist/<version>/`, or downloaded release assets with `--dist`):
+`.github/workflows/publish.yml` publishes them from GitHub Actions on the mirror,
+`cdot65/prisma-airs-cli`, with npm trusted publishing (OIDC): no npm token is stored, and
+the binaries are never rebuilt. The runner cannot read the Forgejo release and holds no
+Forgejo credential, so the archives reach it as assets of a GitHub release.
+
+### Publishing
+
+A release runs the workflow and scripts of its own tag, so this works only for tags made
+after `publish.yml` was merged. Never create a GitHub release for a `v7.*` tag: those tags
+hold the TypeScript CLI's own `publish.yml`. After the Forgejo release and crates.io:
+
+```sh
+version=<version>
+gh api "repos/cdot65/prisma-airs-cli/git/ref/tags/v$version" --jq .ref    # the mirror has the tag
+gh release create "v$version" --verify-tag --repo cdot65/prisma-airs-cli \
+  --title "airs-cli $version" --notes-file "docs/RELEASE-NOTES/$version.md" \
+  "target/dist/$version/SHA256SUMS" "target/dist/$version/"airs-cli-*.tar.gz
+gh run list --repo cdot65/prisma-airs-cli --workflow publish.yml --limit 1
+gh run watch <run id> --repo cdot65/prisma-airs-cli --exit-status
+```
+
+- Add `--prerelease` for a pre-release (`1.1.0-rc.1`). The workflow stops when the flag
+  and the version disagree.
+- `--verify-tag` makes `gh` stop when the mirror does not have the tag yet; without it
+  `gh` would create a tag on GitHub. Use the files `scripts/release.sh` wrote in
+  `target/dist/<version>/`, or the assets downloaded from the Forgejo release.
+- `gh` uploads the assets to a draft and publishes it last, so the workflow starts with
+  every asset in place. In the web interface, do the same: upload first, then publish.
+
+To rehearse the publish step without publishing, before creating the release (it reads
+the registry and needs no login):
 
 ```sh
 scripts/npm-package.sh --verify-signature <version>     # writes target/npm/<version>/
-cat target/npm/<version>/SHA256SUMS
+scripts/npm-publish.mjs publish --dry-run --staged target/npm/<version> v<version>
 ```
 
-It checks the tarballs against `SHA256SUMS`, stages and packs the four packages, checks
-their contents and never publishes. `tests/npm_package.rs` installs packages staged the
-same way from a loopback registry and runs `airs --version`, `airs-cli --version` and
-`scm --version`.
+The workflow stops at the first problem:
 
-**Publish**, only when every check, review and CI job is green. The dist-tags today are
-`latest` 7.0.1, `next` 7.3.0 and `forgejo-preview` 7.2.1-forgejo.0. With the npm user
-configuration of §1:
+1. `scripts/npm-publish.mjs check`: the tag is `v<semver>`, equals the version in
+   `Cargo.toml` at that tag, and is not older than `latest` (a pre-release: nor than `next`).
+2. `scripts/npm-package.sh`: `SHA256SUMS` lists exactly the three archives and each
+   matches; the four packages are staged and their contents checked.
+3. `scripts/npm-publish.mjs publish`: the three platform versions, then, once the registry
+   shows them, the launcher.
+4. A second job, without the publishing identity, installs the version from npm on Linux
+   x64 and runs `airs`, `airs-cli` and `scm` with `--version`.
 
-1. **The platform versions first**, so the launcher never points at a missing version.
-   npm needs a tag for each publish; use `next`, which step 4 moves anyway, so no new
-   dist-tag is created:
+**What the runner does not check.** `--verify-signature` needs macOS `codesign`, so on the
+Linux runner nothing checks the signature or notarisation of the macOS binary;
+`scripts/release.sh` checked the signature when it packaged the archive. `SHA256SUMS`
+comes from the same GitHub release as the archives: it finds a damaged or incomplete
+upload, not a deliberate replacement by someone who can write to the GitHub repository.
+Anyone with that access can also start this workflow. To narrow it, give the GitHub
+environment `npm` a required reviewer and allow only `v*` tags to deploy to it.
 
-   ```sh
-   cd target/npm/<version>
-   npm publish cdot65-prisma-airs-cli-<version>-darwin-arm64.tgz --tag next
-   npm publish cdot65-prisma-airs-cli-<version>-linux-x64.tgz --tag next
-   npm publish cdot65-prisma-airs-cli-<version>-linux-arm64.tgz --tag next
-   ```
+### Dist-tags
 
-2. **Then the launcher**: `npm publish cdot65-prisma-airs-cli-<version>.tgz --tag latest`.
-3. **`latest`** is now `<version>`: check with `npm view @cdot65/prisma-airs-cli dist-tags`.
-4. **Move `next`** to the same version:
-   `npm dist-tag add @cdot65/prisma-airs-cli@<version> next`.
-5. **Leave `forgejo-preview` alone.**
+| Dist-tag | Names |
+|---|---|
+| `latest` | the newest stable launcher; a pre-release never gets it |
+| `next` | the newest pre-release launcher, or the stable one when that is newer |
+| `platform` | the platform version published last. npm needs a tag for each publish; this one keeps `latest` and `next` from ever naming a version that holds only a binary. Do not install from it |
+| `forgejo-preview` | 7.2.1-forgejo.0; leave it alone |
 
-Never unpublish: a published version is immutable; fix a bad release with the next patch
-version. Verify with `npm install -g @cdot65/prisma-airs-cli` on this Mac and in Linux x64
-and arm64 containers (`airs --version`, `airs-cli --version` and `scm --version` print `<version>`), and
-from an npm 7.x install with `npm i -g @cdot65/prisma-airs-cli@latest` (the `airs-cli`
-command must keep working).
+After a stable release the workflow also moves `next`. Trusted publishing allows
+`npm dist-tag` only when the trusted publisher has **Allow npm dist-tag** selected, which
+is off by default (and needs npm 11.21, which the workflow has). Without it the run still
+succeeds, with a warning; move `next` by hand with an npm login:
+`npm dist-tag add @cdot65/prisma-airs-cli@<version> next`.
+
+### The trusted publisher
+
+npm accepts the workflow only while the package has a matching trusted publisher entry.
+One existed through 7.3.0. **Whether it still exists cannot be checked from the repository
+or the public registry.** Before the first release with this workflow, sign in to npmjs.com
+as a maintainer of `@cdot65/prisma-airs-cli` and open the package's **Settings**, section
+**Trusted publishing**. It must list GitHub Actions with exactly:
+
+| Field | Value |
+|---|---|
+| Organization or user | `cdot65` |
+| Repository | `prisma-airs-cli` |
+| Workflow filename | `publish.yml` |
+| Environment name | `npm` |
+| Allowed actions | `npm publish`; also `npm dist-tag` if the workflow should move `next` |
+
+- npm does not check an entry when it is saved; a mistake shows only at the first publish,
+  as `ENEEDAUTH` in the publish step.
+- An entry cannot be changed: delete it and add a new one. A new entry expires unless a
+  publish succeeds within 2 days, so add it just before a release.
+- npm also compares `repository.url` in each package with the GitHub repository, so
+  `npm/package.json` names `github.com/cdot65/prisma-airs-cli`, not Forgejo.
+- Renaming the workflow file or the environment breaks the match.
+
+Publishes from the workflow carry npm provenance. It proves which GitHub workflow, commit
+and tag published the package, not that the binaries were built there: they come from the
+release Mac.
+
+### After a failure
+
+A published version can never be replaced, and never unpublish one. Nothing changes for
+users until the launcher is published, which is the last publish.
+
+- **Any step failed, and its cause is gone:** run the failed jobs again with
+  `gh run rerun <run id> --failed --repo cdot65/prisma-airs-cli`. Versions already published
+  with the same integrity are skipped and the rest are published.
+- **An asset is missing or damaged:** correct it with
+  `gh release upload v<version> <file> --clobber --repo cdot65/prisma-airs-cli`, then run the
+  failed jobs again.
+- **The run is too old to repeat:** start a new one with
+  `gh workflow run publish.yml --repo cdot65/prisma-airs-cli --ref v<version> -f tag=v<version>`.
+  With `--ref` the provenance names the release's tag.
+- **`ENEEDAUTH`:** the trusted publisher entry is missing or does not match (above). Correct
+  it and run the failed jobs again, or publish by hand.
+- **"already published with other contents or packed by another Node or platform":** npm's
+  integrity covers the compressed bytes, and Node on macOS arm64 compresses the same files
+  to other bytes than Node on Linux x64. So finish a version where it was started: a version
+  started by the workflow is finished by the workflow, or by hand on Linux x64 with the Node
+  version in `publish.yml`. Otherwise release the next patch version.
+- **A newer version is already `latest`:** the older one is refused. Leave it.
+
+### Publishing by hand
+
+The fallback when GitHub Actions or the trusted publisher is not available. It uses the
+npm user configuration of §1 and runs the same checks and order as the workflow:
+
+```sh
+git switch --detach v<version>
+scripts/npm-package.sh --verify-signature <version>
+export npm_config_userconfig=<the 0600 npm user configuration>
+scripts/npm-publish.mjs publish --dry-run --staged target/npm/<version> v<version>
+scripts/npm-publish.mjs publish --staged target/npm/<version> v<version>
+scripts/npm-publish.mjs install v<version>
+```
+
+It can be repeated after a failure on the same machine. If the package's publishing access
+disallows tokens, npm refuses the token of §1. A GitHub release created afterwards starts
+the workflow, which then stops on the different integrity without changing anything.
+
+### Verifying
+
+The workflow's install job covers Linux x64. Also check with
+`npm install -g @cdot65/prisma-airs-cli` on this Mac and in a Linux arm64 container:
+`airs --version`, `airs-cli --version` and `scm --version` print `<version>`.
+`npm view @cdot65/prisma-airs-cli dist-tags` shows the tags. `tests/npm_package.rs` runs the
+staging, the publishing and the install against a loopback registry.
+
+## 8. Possible next step: crates.io trusted publishing (not built)
+
+crates.io has trusted publishing too, so step 7 of §2 could run in GitHub Actions without
+a stored crates.io token. Nothing in this repository does that today. It would need:
+
+- on crates.io, a GitHub trusted publisher in the settings of each of the three crates
+  (`airs-runtime-core`, `airs-mcp-client`, `airs-cli`): repository `cdot65/prisma-airs-cli`,
+  the workflow's file name and, preferably, an environment of its own;
+- a workflow with `id-token: write` that checks out the tag, gets a short-lived token from
+  `rust-lang/crates-io-auth-action` (pinned to a commit) and runs `cargo publish` for the
+  three crates in the order of §2, skipping a version that is already published;
+- a decision on the trigger: the GitHub release now follows the crates.io publish, so
+  either crates.io moves after it or the workflow is started by hand.

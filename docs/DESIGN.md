@@ -17852,8 +17852,8 @@ versions of the same package).
 - **The launcher package** `@cdot65/prisma-airs-cli` (`npm/package.json`, committed with the placeholder version
   `0.0.0`): `bin` `{ "airs": "bin/airs.js", "airs-cli": "bin/airs.js" }`, `optionalDependencies`
   `"@cdot65/prisma-airs-cli-<platform>": "npm:@cdot65/prisma-airs-cli@<version>-<platform>"` for `darwin-arm64`,
-  `linux-x64` and `linux-arm64`, `engines.node >= 18`, `license` Apache-2.0, `repository` `cdot/prisma-airs-cli`,
-  `files` `bin/airs.js`, `lib/launcher.js`, `README.md`, `LICENSE`, `NOTICE`. No install script.
+  `linux-x64` and `linux-arm64`, `engines.node >= 18`, `license` Apache-2.0, `repository` the GitHub mirror
+  `cdot65/prisma-airs-cli` (npm trusted publishing compares it), `files` `bin/airs.js`, `lib/launcher.js`, `README.md`, `LICENSE`, `NOTICE`. No install script.
 - **Platform versions** `<version>-<platform>` of the same package, with `os`/`cpu` set and no `bin`, each holding
   exactly the released binary for its target at `vendor/<target>/airs` (darwin-arm64: the signed, notarised
   `aarch64-apple-darwin` build; linux-x64 and linux-arm64: the static musl builds, which run on glibc and musl
@@ -17873,13 +17873,22 @@ versions of the same package).
   cannot be started prints `airs: cannot run <path>: <error>` and exits 1.
 - **Staging** (`scripts/npm-package.sh [--dist <dir>] [--output <dir>] [--verify-signature] <version>`): checks that
   the dist's `SHA256SUMS` lists exactly the three `airs-cli-<version>-<target>.tar.gz` and that they match it, that
-  each lists exactly the §21.7 entries and holds an executable `airs`; stages each platform version (the binary
-  byte-equal to the tarball's) and the launcher package (version and aliases filled in from the template, which
+  each lists exactly the §21.7 entries and holds an executable `airs` and regular `LICENSE` and
+  `NOTICE` files; stages each platform version (the binary byte-equal to the tarball's) and the launcher package (version and aliases filled in from the template, which
   must name exactly the three platforms) under `<output>/packages/`, runs `npm pack` on each with an empty user
   configuration, checks every packed file list, and writes `<output>/SHA256SUMS` of the four `.tgz`. The defaults
   are `target/dist/<version>` and `target/npm/<version>`; a non-empty output is refused, and a failure removes what
-  the run wrote. It never publishes. Publishing order and dist-tags are RELEASING §7.
+  the run wrote. It never publishes.
+- **Publishing** (`scripts/npm-publish.mjs check|publish|install`, run by `.github/workflows/publish.yml` on the
+  GitHub mirror when a GitHub release is published, with npm trusted publishing): the tag must be `v<semver>`, equal
+  the `Cargo.toml` version and not be older than `latest` (a pre-release: nor than `next`). The platform versions are
+  published first with the dist-tag `platform`, then, once the registry shows them, the launcher with `latest`, or
+  `next` for a pre-release. A version already published with the same integrity is skipped; a different one stops the
+  run before any publish. A stable release then moves `next` when the credential allows it; a refusal is a warning.
+  `--dry-run` publishes nothing. RELEASING §7 is the guide.
 - **Tests.** `npm/test/launcher.test.js` (`node --test`; run by `tests/npm_package.rs::the_launcher_tests_pass`),
+  `npm/test/npm-publish.test.mjs` (`tests/npm_package.rs::the_publish_tests_pass`),
+  `tests/npm_package.rs::the_publish_workflow_keeps_the_trusted_publisher_names`,
   `tests/npm_package.rs::npm_package_refuses_bad_input_and_writes_nothing`, and on macOS
   `tests/npm_package.rs::staging::the_staged_packages_hold_the_release_binaries` and
   `tests/npm_package.rs::staging::an_install_from_the_staged_tarballs_runs_both_names`: tarballs packaged from this

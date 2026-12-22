@@ -19,14 +19,15 @@ required:
   `.github/workflows/deploy-docs.yml` whenever mirrored `main` changes `docs-site/**`
   (or via manual `workflow_dispatch`).
 - **npm publishing** (`@cdot65/prisma-airs-cli`) uses GitHub Actions OIDC trusted
-  publishing on `cdot65/prisma-airs-cli` (or manual authenticated maintainer publishing
-  per `docs/RELEASING.md`). Do not configure long-lived `NPM_TOKEN` secrets in Forgejo.
+  publishing on `cdot65/prisma-airs-cli`: `.github/workflows/publish.yml`, started by a
+  GitHub release with the release archives (or manual authenticated maintainer publishing;
+  both in `docs/RELEASING.md` §7). Do not configure long-lived `NPM_TOKEN` secrets in Forgejo.
 - **No Docker image is built or pushed** for the CLI in CI (no Harbor secrets required).
 
 Package destinations: crates.io (`airs-cli`), npmjs.org (`@cdot65/prisma-airs-cli`, from
 8.0 a launcher for prebuilt binaries), the Homebrew tap `cdot65/homebrew-prisma-airs-cli`
-on GitHub, and Forgejo releases. The npm dist-tags `latest` and `next` move to each Rust
-release; `forgejo-preview` is left alone (`docs/RELEASING.md` §7).
+on GitHub, and Forgejo releases. The npm dist-tags `latest` and `next` move to each stable
+release, `platform` holds the platform versions and `forgejo-preview` is left alone (`docs/RELEASING.md` §7).
 
 Clone the canonical source:
 

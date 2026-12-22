@@ -107,6 +107,11 @@ else
   need sha256sum
   sha256() { sha256sum "$@"; }
 fi
+# GNU tar warns about each macOS attribute header in the tarballs bsdtar wrote.
+tar_quiet=()
+if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+  tar_quiet=(--warning=no-unknown-keyword)
+fi
 if [ "$verify_signature" -eq 1 ]; then
   command -v codesign >/dev/null 2>&1 || die "codesign is required for --verify-signature"
 fi
@@ -164,14 +169,19 @@ for spec in "${PLATFORMS[@]}"; do
   platform="${spec%%=*}"
   target="${spec#*=}"
   tarball="$dist/$PKG-$version-$target.tar.gz"
-  names="$(tar -tzf "$tarball")"
+  names="$(tar ${tar_quiet[@]+"${tar_quiet[@]}"} -tzf "$tarball")"
   [ "$names" = "$expected_entries" ] \
     || die "$(basename "$tarball") lists $(tr '\n' ' ' <<<"$names")instead of ${ENTRIES[*]}"
   extracted="$work/$target"
   mkdir -p "$extracted"
-  tar -xzf "$tarball" -C "$extracted"
+  tar ${tar_quiet[@]+"${tar_quiet[@]}"} -xzf "$tarball" -C "$extracted"
   [ -f "$extracted/airs" ] && [ ! -L "$extracted/airs" ] && [ -x "$extracted/airs" ] \
     || die "$(basename "$tarball"): airs is not an executable regular file"
+  # cp follows links: a linked text would publish a file of this machine.
+  for text in LICENSE NOTICE; do
+    [ -f "$extracted/$text" ] && [ ! -L "$extracted/$text" ] \
+      || die "$(basename "$tarball"): $text is not a regular file"
+  done
 
   dir="$output/packages/$platform"
   mkdir -p "$dir/vendor/$target"

@@ -1,5 +1,6 @@
 //! The npm channel (8.0, DESIGN §21.16): the launcher's own tests (`node --test`), the
-//! argument and input refusals of `scripts/npm-package.sh`, and, on macOS (the release
+//! argument and input refusals of `scripts/npm-package.sh`, `scripts/npm-publish.mjs`
+//! against a loopback registry, the publishing workflow's fixed names, and, on macOS (the release
 //! tarballs are packaged with bsdtar), the staged packages and an install from them
 //! through a loopback registry into a temporary prefix that runs `airs --version` and
 //! `airs-cli --version`. Nothing is published and no request leaves loopback.
@@ -77,17 +78,14 @@ fn usage() -> String {
     stdout
 }
 
-/// The launcher's `node --test` suite (npm/test/launcher.test.js): platform mapping, the
-/// refusals for unsupported platforms and a missing platform package, argument, stream
-/// and exit-code passthrough, signal forwarding and re-raising.
-#[test]
-fn the_launcher_tests_pass() {
-    let dir = sandbox("launcher");
+/// Runs one `node --test` file with a cleared environment and requires it to pass.
+fn node_tests_pass(tag: &str, file: &str, path: &str) {
+    let dir = sandbox(tag);
     let out = Command::new(node())
-        .args(["--test", "npm/test/launcher.test.js"])
+        .args(["--test", file])
         .current_dir(root())
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", path)
         .env("HOME", dir.join("home"))
         .env("TMPDIR", dir.join("tmp"))
         .output()
@@ -103,6 +101,61 @@ fn the_launcher_tests_pass() {
         "{stdout}"
     );
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// The launcher's `node --test` suite (npm/test/launcher.test.js): platform mapping, the
+/// refusals for unsupported platforms and a missing platform package, argument, stream
+/// and exit-code passthrough, signal forwarding and re-raising.
+#[test]
+fn the_launcher_tests_pass() {
+    node_tests_pass("launcher", "npm/test/launcher.test.js", "/usr/bin:/bin");
+}
+
+/// The publishing script's `node --test` suite (npm/test/npm-publish.test.mjs): the real
+/// npm publishes stub packages to a loopback registry. Order and dist-tags, pre-releases,
+/// reruns after a partial failure, the refusals, trusted publishing and the install check.
+#[test]
+fn the_publish_tests_pass() {
+    node_tests_pass("publish", "npm/test/npm-publish.test.mjs", &script_path());
+}
+
+/// npm's trusted publisher is tied to the workflow's file name, its environment and the
+/// GitHub repository, which every package must name; the workflow's actions are pinned to
+/// commits and no script line holds an expression.
+#[test]
+fn the_publish_workflow_keeps_the_trusted_publisher_names() {
+    let read = |file: &str| fs::read_to_string(root().join(file)).unwrap();
+    let workflow = read(".github/workflows/publish.yml");
+    for line in [
+        "    if: github.repository == 'cdot65/prisma-airs-cli'",
+        "    environment: npm",
+        "      id-token: write",
+        "permissions: {}",
+    ] {
+        assert!(workflow.lines().any(|got| got == line), "lacks {line:?}");
+    }
+    for (number, line) in workflow.lines().enumerate() {
+        if let Some((_, action)) = line.split_once("uses: ") {
+            let commit = action.split_once('@').unwrap().1.split(' ').next().unwrap();
+            assert!(
+                commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()),
+                "{action} is not pinned to a commit"
+            );
+        }
+        if line.contains("${{") {
+            let key = line.trim_start().split(':').next().unwrap();
+            assert!(
+                ["TAG", "GH_TOKEN", "ref"].contains(&key),
+                "line {}: an expression outside env and ref: {line}",
+                number + 1
+            );
+        }
+    }
+    let manifest: serde_json::Value = serde_json::from_str(&read("npm/package.json")).unwrap();
+    assert_eq!(
+        manifest["repository"]["url"],
+        "git+https://github.com/cdot65/prisma-airs-cli.git"
+    );
 }
 
 /// Argument errors exit 2 with the usage; a missing dist, a missing `SHA256SUMS`, one

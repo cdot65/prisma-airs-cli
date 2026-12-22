@@ -872,6 +872,16 @@ from node's directory) and never contacts a host other than loopback.
 - `npm_package_refuses_bad_input_and_writes_nothing` (everywhere): the argument
   refusals (exit 2 with the usage) and a missing dist, a missing `SHA256SUMS`, one
   listing other files and one that does not match (exit 1), with nothing written.
+- `the_publish_tests_pass` runs `node --test npm/test/npm-publish.test.mjs` (everywhere;
+  also runnable by hand): stub release archives go through `scripts/npm-package.sh`, and
+  `scripts/npm-publish.mjs` publishes them with the real npm to a loopback registry. It
+  checks the order and dist-tags, pre-releases, `--dry-run`, a rerun after a failure between
+  two publishes, a differing integrity, the refused tags and versions, the trusted
+  publishing exchange (skipped when npm is older than 11.21) and the install check.
+- `the_publish_workflow_keeps_the_trusted_publisher_names` reads
+  `.github/workflows/publish.yml`: the repository, environment and permissions, actions
+  pinned to commits, and no expression inside a script. The workflow itself runs only on
+  GitHub.
 - On macOS (the input tarballs come from `scripts/package-release.sh`, which needs
   bsdtar), the `staging` module packages this build's `airs` and Linux stubs, runs
   `scripts/npm-package.sh` and checks the staged manifests, the binaries, every packed
