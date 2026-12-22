@@ -2,6 +2,7 @@
 //! (step 1), the dry-run plan or the confirmation, the writes (steps 2–5) and the
 //! verification (step 6).
 
+use super::global_access::{self, GlobalAccess};
 use super::plan::{
     GatewayProviderOnboardPlan, IntegrationTarget, KeySource, NewIntegration, ProviderRef,
     bind_body, create_body, egress_body, models_body, usage,
@@ -45,6 +46,8 @@ struct Found {
     egress: Egress,
     /// A reused integration's enabled models and `allow_all_models`.
     current: Option<CurrentModels>,
+    /// A reused integration's global workspace access.
+    access: Option<GlobalAccess>,
 }
 
 enum Egress {
@@ -255,7 +258,10 @@ pub async fn run(
                 .map(|current| current.disable(&plan.models))
         },
         keep_catalog_models: plan.keep_catalog_models,
-        global_access: plan.global_access,
+        global_access: plan
+            .global_access
+            .unwrap_or_else(|| found.access.as_ref().is_some_and(|access| access.enabled)),
+        previous_access: found.access.clone(),
         steps: Vec::new(),
         test_commands: test_commands(invocation, &integration_slug, &plan.models),
         resume_commands: Vec::new(),
@@ -374,7 +380,8 @@ impl Bodies {
     }
 }
 
-/// Step 1, the reads: workspaces, catalog, integration, egress allowlist, models.
+/// Step 1, the reads: workspaces, catalog, integration, egress allowlist, and a reused
+/// integration's models and global workspace access.
 async fn read_everything(
     invocation: &mut Invocation,
     clients: &GatewayClients,
@@ -606,6 +613,10 @@ async fn read_everything(
         ),
         None => None,
     };
+    let access = match &existing {
+        Some((id, slug, _)) => Some(global_access::read(invocation, clients, id, slug).await?),
+        None => None,
+    };
 
     Ok(Found {
         workspaces,
@@ -613,6 +624,7 @@ async fn read_everything(
         existing,
         egress,
         current,
+        access,
     })
 }
 
@@ -771,10 +783,10 @@ fn models_detail(
 fn bind_detail(receipt: &Receipt, slug: &str, done: bool) -> String {
     let names: Vec<String> = receipt.workspaces.iter().map(WorkspaceRow::shown).collect();
     format!(
-        "{} {} with default provider '{slug}'; other bindings preserved; global access {}",
+        "{} {} with default provider '{slug}'; other bindings preserved; {}",
         if done { "Bound to" } else { "Bind to" },
         names.join(", "),
-        if receipt.global_access { "on" } else { "off" }
+        receipt.global_access_phrase(done)
     )
 }
 
@@ -895,9 +907,9 @@ fn confirmation(
     }
     let names: Vec<String> = receipt.workspaces.iter().map(WorkspaceRow::shown).collect();
     changes.push(format!(
-        "bind it to workspace(s) {} with default provider '{slug}' and global access {}",
+        "bind it to workspace(s) {} with default provider '{slug}'; {}",
         names.join(", "),
-        if plan.global_access { "on" } else { "off" }
+        receipt.global_access_phrase(false)
     ));
     format!(
         "Onboard AI Gateway provider integration '{slug}'? This will {}.",
@@ -1098,7 +1110,15 @@ async fn execute(
     let write = Write::IntegrationWorkspacesSet(integration_id.clone());
     let typed = Typed::parse(
         &write,
-        &bind_body(&receipt.workspace_ids(), plan.global_access, &slug),
+        &bind_body(
+            &receipt.workspace_ids(),
+            &found
+                .access
+                .clone()
+                .unwrap_or_default()
+                .body(receipt.global_access),
+            &slug,
+        ),
         Some(tsg),
     )?;
     let target = receipt.workspace_ids().join(", ");

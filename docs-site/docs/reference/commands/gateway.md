@@ -1628,7 +1628,7 @@ Options:
       --force
           Skip confirmation prompt
       --global-access <boolean>
-          Enable or disable access to every workspace
+          Enable or disable the integration for every workspace created in the future: true or false (not sent when omitted)
       --tenant <name>
           Use this registered tenant for one invocation without changing the selection
       --preserve-existing
@@ -1938,7 +1938,7 @@ Arguments:
 Options:
       --force                           Skip confirmation prompt
       --output <format>                 Output format: pretty, table, json
-      --global-access <boolean>         Enable or disable access to every workspace
+      --global-access <boolean>         Enable or disable the integration for every workspace created in the future: true or false (not sent when omitted)
       --quiet                           Suppress status and decorative output (data and errors still print)
       --debug                           Write redacted API diagnostics to a private JSONL file
       --preserve-existing               Preserve bindings not named by this command

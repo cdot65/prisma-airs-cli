@@ -108,7 +108,7 @@ pub struct WorkflowGatewayProviderOnboardArgs {
     /// Only enable the --model ids: leave the other enabled models and allow_all_models as they are
     #[arg(long = "keep-catalog-models")]
     pub keep_catalog_models: bool,
-    /// Give every workspace access to the integration: true or false (default false)
+    /// Enable the integration for every workspace created in the future: true or false (default: false for a new integration, the current setting for --existing-integration)
     #[arg(
         long = "global-access",
         value_name = "boolean",

@@ -1,6 +1,7 @@
 //! The receipt of `airs workflows gateway-provider-onboard` (`pretty`, `table`, `json`)
 //! and the shell commands it prints (test and resume).
 
+use super::global_access::GlobalAccess;
 use super::plan::{GatewayProviderOnboardPlan, KeySource, NewIntegration};
 use crate::commands::Invocation;
 use crate::commands::workflows::{
@@ -48,7 +49,10 @@ pub(super) struct Receipt {
     /// models are read).
     pub(super) disabled_models: Option<Vec<String>>,
     pub(super) keep_catalog_models: bool,
+    /// The setting after the run.
     pub(super) global_access: bool,
+    /// A reused integration's stored setting.
+    pub(super) previous_access: Option<GlobalAccess>,
     pub(super) steps: Vec<StepReceipt>,
     pub(super) test_commands: Vec<String>,
     pub(super) resume_commands: Vec<String>,
@@ -101,6 +105,12 @@ impl Receipt {
             OValue::Bool(self.keep_catalog_models),
         ));
         entries.push(("globalAccess".to_owned(), OValue::Bool(self.global_access)));
+        if let Some(previous) = &self.previous_access {
+            entries.push((
+                "previousGlobalAccess".to_owned(),
+                OValue::Bool(previous.enabled),
+            ));
+        }
         let steps = self
             .steps
             .iter()
@@ -176,6 +186,35 @@ impl Receipt {
                 &ws.id,
                 NOT_RUN.into(),
             );
+        }
+    }
+
+    /// The binding's effect on global access: a reused integration's setting is named as
+    /// kept or as a change.
+    pub(super) fn global_access_phrase(&self, done: bool) -> String {
+        let word = |on: bool| if on { "on" } else { "off" };
+        let to = word(self.global_access);
+        let Some(previous) = &self.previous_access else {
+            return format!("global access {to}");
+        };
+        if previous.enabled == self.global_access {
+            let limits = if previous.limited() {
+                " with its limits"
+            } else {
+                ""
+            };
+            return format!("global access kept {to}{limits}");
+        }
+        let from = word(previous.enabled);
+        let limits = if previous.limited() {
+            ", its limits kept"
+        } else {
+            ""
+        };
+        if done {
+            format!("global access changed from {from} to {to}{limits}")
+        } else {
+            format!("change global access from {from} to {to}{limits}")
         }
     }
 
@@ -295,7 +334,13 @@ pub(super) fn render(
             if raw.get("egressDomain").is_some() {
                 summary.push(("Egress domain", safe_field(&raw, "egressDomain")));
             }
-            summary.push(("Global access", safe_field(&raw, "globalAccess")));
+            let mut access = safe_field(&raw, "globalAccess");
+            if let Some(previous) = &receipt.previous_access
+                && previous.enabled != receipt.global_access
+            {
+                access.push_str(&format!(" (was {})", previous.enabled));
+            }
+            summary.push(("Global access", access));
             if receipt.dry_run {
                 summary.push(("Mode", "dry-run (reads only, nothing changed)".to_owned()));
             }
@@ -400,8 +445,8 @@ fn common_flags(plan: &GatewayProviderOnboardPlan, workspaces: &[WorkspaceRow]) 
     if plan.keep_catalog_models {
         flags.push_str(" --keep-catalog-models");
     }
-    if plan.global_access {
-        flags.push_str(" --global-access true");
+    if let Some(value) = plan.global_access {
+        flags.push_str(&format!(" --global-access {value}"));
     }
     flags
 }
@@ -423,7 +468,8 @@ fn shown_url(url: &str) -> String {
 }
 
 /// Rerun against an integration that exists: past the egress step, unless
-/// `egress_pending` (then `--base-url` is repeated so the step runs again).
+/// `egress_pending` (then `--base-url` is repeated so the step runs again). A run that
+/// creates the integration names the `false` it promised, which a reuse would not assume.
 pub(super) fn resume_existing(
     invocation: &Invocation,
     plan: &GatewayProviderOnboardPlan,
@@ -437,8 +483,13 @@ pub(super) fn resume_existing(
         (None, _) if plan.skip_egress => " --skip-egress-allowlist".to_owned(),
         (None, _) => String::new(),
     };
+    let access = if plan.new_integration().is_some() && plan.global_access.is_none() {
+        " --global-access false"
+    } else {
+        ""
+    };
     format!(
-        "{} workflows {WORKFLOW} --existing-integration {}{egress}{}",
+        "{} workflows {WORKFLOW} --existing-integration {}{egress}{}{access}",
         program(invocation),
         quote(integration),
         common_flags(plan, workspaces)

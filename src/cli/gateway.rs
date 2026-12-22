@@ -1213,7 +1213,7 @@ pub struct GwIntegrationWorkspacesSetArgs {
     /// Skip confirmation prompt
     #[arg(long)]
     pub force: bool,
-    /// Enable or disable access to every workspace
+    /// Enable or disable the integration for every workspace created in the future: true or false (not sent when omitted)
     #[arg(
         long = "global-access",
         value_name = "boolean",
@@ -1340,7 +1340,7 @@ pub struct GwMcpWorkspacesSetArgs {
     /// Skip confirmation prompt
     #[arg(long)]
     pub force: bool,
-    /// Enable or disable access to every workspace
+    /// Enable or disable the integration for every workspace created in the future: true or false (not sent when omitted)
     #[arg(
         long = "global-access",
         value_name = "boolean",

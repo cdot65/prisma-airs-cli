@@ -192,7 +192,7 @@ What the workflow does:
 | 2 | `egress_allowlist` | With `--base-url`, the bare hostname (no scheme, port or path) is added to the egress allowlist only if it is absent. IP literals and invalid hostnames are refused before any request. `--skip-egress-allowlist` skips the step. |
 | 3 | `create_integration` | Creates the integration. The credential comes from `--key-file`, `--key-stdin` or a hidden prompt, never from argv, and is never printed. `--existing-integration <id-or-slug>` reuses one instead. An integration that already has `--slug` stops the run before any write, with a hint to rerun with `--existing-integration <slug>`. |
 | 4 | `set_models` | Enables each raw upstream `--model` id (repeatable). By default it also sets `allow_all_models: false` and disables every other enabled model, so only your models are exposed. `--keep-catalog-models` only enables the targets. `@<slug>/<model>` ids are refused: they are inference references, not model bindings. |
-| 5 | `bind_workspaces` | Binds every workspace with the other bindings preserved and a default workspace provider named after the integration slug. Global access is sent as `false` unless `--global-access true`. |
+| 5 | `bind_workspaces` | Binds every workspace with the other bindings preserved and a default workspace provider named after the integration slug. Global access (the integration is enabled for every workspace created in the future) is off for a new integration unless `--global-access true`. With `--existing-integration` the current setting is read and kept, usage and rate limits included; `--global-access <true\|false>` changes only whether it is on, and the plan, the confirmation and the receipt name the change. If the setting cannot be read or its limits cannot be sent back, nothing is changed. |
 | 6 | `verify_provider` | Checks that each workspace lists the provider: a row with the slug whose `integration_id` is this integration and that is not archived. A same-slug provider of another integration, or an archived one, fails the step with that reason; a row that names no `integration_id` cannot be matched, so the step is `unknown`. When the workspace's provider list comes back truncated (the API offers no continuation), the step is `unknown` instead of claiming the provider is missing. Warns on stderr when the tenant's `gatewayInferenceEndpoint` lacks `/v1`. Prints the test command `airs gateway inference chat --model @<slug>/<raw-model-id> -- "Say hello"` (the workflow makes no inference call itself). |
 
 `--dry-run` performs only the reads and prints the full plan. It reads no credential, so it
@@ -277,10 +277,14 @@ airs gateway integrations models set <integration-id> \
 
 #### 4. Bind the integration to the workspace
 
-Always pass `--global-access false` (unless you intentionally want org-wide access) and
-`--preserve-existing` so existing workspace bindings are kept, plus
+Pass `--preserve-existing` so existing workspace bindings are kept, plus
 `--create-default-provider true --default-provider-slug <slug>` to create the workspace
-provider binding automatically:
+provider binding automatically. `--global-access` decides whether the integration is enabled
+for every workspace created in the future. Pass `--global-access false` for an integration you
+just created. For one that already exists, check its setting first with
+`airs gateway integrations workspaces list <integration-id>`: the flag sends only on or off,
+without the usage or rate limits stored with it, and the setting is not sent when you leave
+the flag out.
 
 ```sh
 airs gateway integrations workspaces set <integration-id> \

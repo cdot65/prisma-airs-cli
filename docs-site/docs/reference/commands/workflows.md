@@ -157,7 +157,7 @@ Options:
       --keep-catalog-models
           Only enable the --model ids: leave the other enabled models and allow_all_models as they are
       --global-access <boolean>
-          Give every workspace access to the integration: true or false (default false)
+          Enable the integration for every workspace created in the future: true or false (default: false for a new integration, the current setting for --existing-integration)
       --force
           Skip the confirmation prompt
       --dry-run

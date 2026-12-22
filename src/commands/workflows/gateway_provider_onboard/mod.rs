@@ -14,7 +14,9 @@
 //!    false` and disable every other enabled model (`PUT /integrations/{id}/models` only
 //!    changes the slugs it lists);
 //! 5. bind the workspaces, preserving other bindings, with a default provider named after
-//!    the integration and global access explicitly off unless `--global-access true`;
+//!    the integration; global access (the integration is enabled for every workspace
+//!    created in the future) is off for a new integration and kept, limits included, for
+//!    a reused one, unless `--global-access` says otherwise;
 //! 6. verify that each workspace's data plane lists the provider: a row with the slug, of
 //!    this integration and not archived; a truncated list leaves the step `unknown`,
 //!    never `failed` as missing.
@@ -25,9 +27,11 @@
 //! retries. A stop after the first write prints the receipt with `resumeCommands`.
 //!
 //! The offline checks ([`plan()`]) live in `plan.rs`, the receipt and the commands it
-//! prints in `render.rs`, and the run itself in `exec.rs`.
+//! prints in `render.rs`, the stored global access in `global_access.rs`, and the run
+//! itself in `exec.rs`.
 
 mod exec;
+mod global_access;
 mod plan;
 mod render;
 

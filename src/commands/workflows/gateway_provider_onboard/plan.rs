@@ -3,7 +3,8 @@
 //! validates against their SDK schemas.
 
 use crate::cli::WorkflowGatewayProviderOnboardArgs;
-use crate::commands::gateway_write_plan::{PROVIDER_PLACEHOLDER, check_base_url};
+pub(super) use crate::commands::gateway_write_plan::PROVIDER_PLACEHOLDER;
+use crate::commands::gateway_write_plan::check_base_url;
 use crate::commands::write_common as wc;
 use crate::debug::DebugPolicy;
 use crate::error::{CliError, InterruptContext};
@@ -71,7 +72,9 @@ pub struct GatewayProviderOnboardPlan {
     /// Raw upstream model ids, deduplicated in order.
     pub models: Vec<String>,
     pub keep_catalog_models: bool,
-    pub global_access: bool,
+    /// `--global-access` (`None`: `false` for a new integration, the stored setting for a
+    /// reused one).
+    pub global_access: Option<bool>,
     pub force: bool,
     pub dry_run: bool,
     pub format: Option<Format>,
@@ -110,8 +113,7 @@ pub fn plan(
         .global_access
         .as_deref()
         .map(|value| body::boolean("--global-access", value))
-        .transpose()?
-        .unwrap_or(false);
+        .transpose()?;
     let egress_host = match &args.base_url {
         Some(url) => {
             let parsed = check_base_url(url)?;
@@ -364,7 +366,11 @@ fn check_bodies(plan: &GatewayProviderOnboardPlan) -> Result<(), CliError> {
     )?;
     Typed::parse(
         &Write::IntegrationWorkspacesSet(PROVIDER_PLACEHOLDER.into()),
-        &bind_body(&[PROVIDER_PLACEHOLDER.into()], plan.global_access, &slug),
+        &bind_body(
+            &[PROVIDER_PLACEHOLDER.into()],
+            &json!({"enabled": plan.global_access.unwrap_or(false)}),
+            &slug,
+        ),
         None,
     )?;
     Ok(())
@@ -422,14 +428,14 @@ pub(super) fn models_body(targets: &[String], disable: &[String], keep: bool) ->
 
 /// `PUT /integrations/{id}/workspaces`: `--workspace-binding <ws>=true
 /// --preserve-existing --create-default-provider true --default-provider-slug <slug>
-/// --global-access <bool>`.
-pub(super) fn bind_body(workspaces: &[String], global: bool, slug: &str) -> Value {
+/// --global-access <bool>`, `global` being the whole `global_workspace_access` object.
+pub(super) fn bind_body(workspaces: &[String], global: &Value, slug: &str) -> Value {
     json!({
         "workspaces": workspaces
             .iter()
             .map(|id| json!({"id": id, "enabled": true}))
             .collect::<Vec<_>>(),
-        "global_workspace_access": {"enabled": global},
+        "global_workspace_access": global,
         "override_existing_workspace_access": false,
         "create_default_provider": true,
         "default_provider_slug": slug,

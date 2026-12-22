@@ -110,7 +110,7 @@ airs workflows gateway-provider-onboard --existing-integration <id-or-slug> \
 
 - `--ai-provider` matches the catalog slug or name case-insensitively (`openai` finds `open-ai`); `--ai-provider-id <uuid>` skips the lookup.
 - `--model` takes raw upstream ids only; `@<slug>/<model>` is refused (exit 2). Every other enabled model is disabled and `allow_all_models` set false unless `--keep-catalog-models`.
-- Global access is sent as false unless `--global-access true`; other workspace bindings are preserved.
+- Global access enables the integration for every workspace created in the future. It is off for a new integration unless `--global-access true`; `--existing-integration` keeps the current setting and its limits unless `--global-access` changes it (named in the plan and receipt), and stops before any write if it cannot be read or sent back (the message names the manual commands). Other workspace bindings are preserved.
 - An existing `--slug` stops before any write: rerun with `--existing-integration <slug>`.
 - `--dry-run` reads no credential, so it needs no `--key-file`/`--key-stdin`; the live run does (or a terminal prompt).
 - Verification accepts only a provider row whose `integration_id` is this integration and that is not archived (a row without one is `unknown`). A step `unknown` with "could not be confirmed … returned N of M providers" means the list was truncated, not that the provider is missing: check with `airs gateway providers list --workspace <id>`.
@@ -139,7 +139,7 @@ Manual sequence (what the workflow runs; use it for a single step):
      > /tmp/integration-models.json
    airs gateway integrations models set <integration-id> --file /tmp/integration-models.json --output json
    ```
-4. **Bind the integration to the workspace** — pass `--global-access false` (keeps `global_workspace_access` explicit so `workspaces list` validates cleanly), `--preserve-existing`, and `--create-default-provider true --default-provider-slug <provider-slug>`:
+4. **Bind the integration to the workspace** — for a new integration pass `--global-access false` (keeps `global_workspace_access` explicit so `workspaces list` validates cleanly); for an existing one leave the flag out unless you mean to change whether workspaces created in the future get the integration (it sends no stored limits). Pass `--preserve-existing`, and `--create-default-provider true --default-provider-slug <provider-slug>`:
    ```bash
    airs gateway integrations workspaces set <integration-id> \
      --global-access false \

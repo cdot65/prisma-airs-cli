@@ -785,6 +785,7 @@ fn gateway_provider_onboard_reuses_an_existing_integration_and_disables_or_keeps
             Route::Gateway(Gw::AdminWorkspaces),
             Route::Gateway(Gw::Integrations),
             Route::Gateway(Gw::IntegrationModels),
+            Route::Gateway(Gw::IntegrationWorkspaces),
             Route::Gateway(Gw::ModelsSet),
             Route::Gateway(Gw::IntegrationWorkspacesSet),
             Route::Gateway(Gw::Providers),
@@ -849,6 +850,7 @@ fn gateway_provider_onboard_reuses_an_existing_integration_and_disables_or_keeps
             Route::Gateway(Gw::AdminWorkspaces),
             Route::Gateway(Gw::IntegrationGet),
             Route::Gateway(Gw::IntegrationModels),
+            Route::Gateway(Gw::IntegrationWorkspaces),
             Route::Gateway(Gw::ModelsSet),
             Route::Gateway(Gw::IntegrationWorkspacesSet),
             Route::Gateway(Gw::Providers),
@@ -1103,7 +1105,7 @@ fn gateway_provider_onboard_partial_failure_prints_the_resume_receipt() {
     assert_eq!(
         receipt["resumeCommands"],
         json!([format!(
-            "airs workflows gateway-provider-onboard --existing-integration {} --skip-egress-allowlist --workspace {} --model {MODEL}",
+            "airs workflows gateway-provider-onboard --existing-integration {} --skip-egress-allowlist --workspace {} --model {MODEL} --global-access false",
             u(fx::INTEGRATION),
             u(1)
         )])
@@ -1466,4 +1468,403 @@ fn gateway_provider_onboard_scm_alias_prints_the_same_receipt() {
     let help = f.run_with(&scm(), &["workflows", "--help"], &RunOptions::new());
     help.assert_success();
     assert!(help.stdout.contains(CMD), "{}", help.stdout);
+}
+
+/// Reuse `openai-prod` in `Main A`, with `extra` flags.
+fn reuse_args<'a>(extra: &[&'a str]) -> Vec<&'a str> {
+    let mut args = vec![
+        "workflows",
+        CMD,
+        "--existing-integration",
+        "openai-prod",
+        "--workspace",
+        "Main A",
+        "--model",
+        MODEL,
+    ];
+    args.extend_from_slice(extra);
+    args
+}
+
+/// A fixture whose reused integration stores `setting` as its global workspace access.
+fn with_global_access(setting: Value) -> Fx {
+    let f = Fx::new();
+    f.server.gateway(|data| {
+        data.inventory.get_mut(&Gw::IntegrationWorkspaces).unwrap()["global_workspace_access"] =
+            setting;
+    });
+    f
+}
+
+fn bind_step(receipt: &Value) -> String {
+    step(receipt, "bind_workspaces")[0]["detail"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// Limits as the service answers them: the writable fields plus some it only reports.
+fn stored_limits() -> (Value, Value) {
+    let read = json!({
+        "enabled": true,
+        "usage_limits": [{"type": "cost", "credit_limit": 25.5, "periodic_reset": "monthly", "periodic_reset_days": null, "current_usage": 3}],
+        "rate_limits": [{"type": "requests", "unit": "rpm", "value": 60, "id": "rl-1"}],
+        "last_updated_at": "2026-01-01T00:00:00Z",
+    });
+    let written = json!({
+        "enabled": true,
+        "usage_limits": [{"type": "cost", "credit_limit": 25.5, "periodic_reset": "monthly", "periodic_reset_days": null}],
+        "rate_limits": [{"type": "requests", "unit": "rpm", "value": 60}],
+    });
+    (read, written)
+}
+
+#[test]
+fn gateway_provider_onboard_keeps_an_existing_integrations_global_access() {
+    let (read, written) = stored_limits();
+    let cases = [
+        (
+            json!({"enabled": false}),
+            json!({"enabled": false}),
+            "global access kept off",
+        ),
+        (
+            json!({"enabled": true, "usage_limits": null, "rate_limits": {}}),
+            json!({"enabled": true, "usage_limits": null}),
+            "global access kept on",
+        ),
+        (read, written, "global access kept on with its limits"),
+    ];
+    for (stored, sent, phrase) in cases {
+        // The flag naming the stored value changes nothing either.
+        let same = stored["enabled"].to_string();
+        for flags in [&[][..], &["--global-access", same.as_str()][..]] {
+            let f = with_global_access(stored.clone());
+            let mut args = reuse_args(&["--force", "--output", "json"]);
+            args.extend_from_slice(flags);
+            let out = f.run(&args);
+            out.assert_success();
+            assert_eq!(
+                f.body(Gw::IntegrationWorkspacesSet)["global_workspace_access"],
+                sent
+            );
+            let receipt = out.json();
+            assert_eq!(receipt["globalAccess"], stored["enabled"]);
+            assert_eq!(receipt["previousGlobalAccess"], stored["enabled"]);
+            let detail = bind_step(&receipt);
+            assert!(detail.ends_with(phrase), "{detail}");
+        }
+    }
+}
+
+#[test]
+fn gateway_provider_onboard_names_a_global_access_change() {
+    let (read, mut written) = stored_limits();
+    written["enabled"] = json!(false);
+    for (stored, flag, sent, from, to, limits) in [
+        (
+            json!({"enabled": false}),
+            "true",
+            json!({"enabled": true}),
+            "off",
+            "on",
+            "",
+        ),
+        (read, "false", written, "on", "off", ", its limits kept"),
+    ] {
+        // Dry run: reads only.
+        let f = with_global_access(stored.clone());
+        let out = f.run(&reuse_args(&[
+            "--global-access",
+            flag,
+            "--dry-run",
+            "--output",
+            "json",
+        ]));
+        out.assert_success();
+        assert!(f.writes().is_empty());
+        let receipt = out.json();
+        assert_eq!(receipt["globalAccess"].to_string(), flag);
+        assert_eq!(receipt["previousGlobalAccess"], stored["enabled"]);
+        let detail = bind_step(&receipt);
+        let change = format!("change global access from {from} to {to}{limits}");
+        assert!(detail.ends_with(&change), "{detail}");
+
+        let out = f.run(&reuse_args(&["--global-access", flag, "--dry-run"]));
+        out.assert_success();
+        assert!(
+            out.stdout
+                .contains(&format!("{flag} (was {})", stored["enabled"])),
+            "{}",
+            out.stdout
+        );
+
+        // The confirmation, then the write and its receipt.
+        let args = reuse_args(&["--global-access", flag, "--output", "json"]);
+        let mut session = spawn_pty(&airs(), &f.sandbox, &args, &RunOptions::new());
+        session.expect(&change);
+        session.expect("(y/N) ");
+        session.send(b"y\n");
+        session.wait().run.assert_success();
+        assert_eq!(
+            f.body(Gw::IntegrationWorkspacesSet)["global_workspace_access"],
+            sent
+        );
+
+        let f = with_global_access(stored.clone());
+        let out = f.run(&reuse_args(&[
+            "--global-access",
+            flag,
+            "--force",
+            "--output",
+            "json",
+        ]));
+        out.assert_success();
+        let detail = bind_step(&out.json());
+        assert!(
+            detail.ends_with(&format!(
+                "global access changed from {from} to {to}{limits}"
+            )),
+            "{detail}"
+        );
+    }
+}
+
+#[test]
+fn gateway_provider_onboard_stops_when_global_access_cannot_be_read_or_kept() {
+    for flags in [&[][..], &["--global-access", "false"][..]] {
+        let mut args = reuse_args(&["--force", "--output", "json"]);
+        args.extend_from_slice(flags);
+
+        // The read is refused.
+        let f = Fx::new();
+        f.server.set_default(
+            Route::Gateway(Gw::IntegrationWorkspaces),
+            Planned::json(403, &json!({"error": "forbidden"})),
+        );
+        let out = f.run(&args);
+        out.assert_code(1);
+        assert!(out.stdout.is_empty(), "{}", out.stdout);
+        assert!(f.writes().is_empty(), "{:?}", f.writes());
+
+        // The answer carries no setting, and the detail does not say it is unset.
+        let f = with_global_access(json!(null));
+        let out = f.run(&args);
+        out.assert_code(1);
+        assert!(
+            out.stderr
+                .contains("global workspace access of integration 'openai-prod' could not be read"),
+            "{}",
+            out.stderr
+        );
+        assert!(f.writes().is_empty(), "{:?}", f.writes());
+
+        // Limits the write request cannot carry.
+        for limits in [
+            json!({"enabled": true, "rate_limits": {"requests": 60}}),
+            json!({"enabled": true, "usage_limits": [{"type": "requests", "credit_limit": 1}]}),
+            json!({"enabled": true, "rate_limits": [
+                {"type": "requests", "unit": "rpm", "value": 1},
+                {"type": "tokens", "unit": "rpm", "value": 2},
+            ]}),
+        ] {
+            let f = with_global_access(limits);
+            let out = f.run(&args);
+            out.assert_code(1);
+            assert!(
+                out.stderr.contains("limits this command cannot send back"),
+                "{}",
+                out.stderr
+            );
+            assert!(f.writes().is_empty(), "{:?}", f.writes());
+        }
+    }
+}
+
+/// Only a `null` setting falls back to the detail: another undecodable part of the answer
+/// must not let a `null` detail turn a stored `on` off.
+#[test]
+fn gateway_provider_onboard_never_reads_another_decode_failure_as_off() {
+    let f = with_global_access(json!({"enabled": true}));
+    f.server.gateway(|data| {
+        data.inventory.get_mut(&Gw::IntegrationWorkspaces).unwrap()["workspaces"][0]["created_at"] =
+            json!(null);
+        data.inventory.get_mut(&Gw::IntegrationGet).unwrap()["global_workspace_access"] =
+            json!(null);
+    });
+    let out = f.run(&reuse_args(&["--force", "--output", "json"]));
+    out.assert_code(1);
+    assert!(
+        out.stderr
+            .contains("could not be read (unexpected value at workspaces.0.created_at)"),
+        "{}",
+        out.stderr
+    );
+    assert!(f.writes().is_empty(), "{:?}", f.writes());
+}
+
+#[test]
+fn gateway_provider_onboard_stops_on_global_access_fields_it_does_not_know() {
+    for (setting, name) in [
+        (
+            json!({"enabled": true, "usage_limits": [
+                {"type": "cost", "credit_limit": 5, "periodic_reset": "monthly", "hard_stop": true},
+            ]}),
+            "(usage_limits.hard_stop)",
+        ),
+        (
+            json!({"enabled": true, "token_limits": [{"value": 5}]}),
+            "(token_limits)",
+        ),
+    ] {
+        for flags in [&["--force"][..], &["--dry-run"][..]] {
+            let f = with_global_access(setting.clone());
+            let out = f.run(&reuse_args(flags));
+            out.assert_code(1);
+            assert!(out.stderr.contains(name), "{}", out.stderr);
+            assert!(f.writes().is_empty(), "{:?}", f.writes());
+        }
+    }
+    // An unknown field without a value drops nothing.
+    let f = with_global_access(json!({"enabled": true, "token_limits": null}));
+    f.run(&reuse_args(&["--force"])).assert_success();
+}
+
+/// The SDK refuses a `null` alert threshold: the message names the place and a way on.
+#[test]
+fn gateway_provider_onboard_names_the_unreadable_limit_and_the_manual_way() {
+    let setting = json!({"enabled": true, "usage_limits": [
+        {"type": "cost", "credit_limit": 5, "alert_threshold": null},
+    ]});
+    let f = with_global_access(setting.clone());
+    f.server.gateway(|data| {
+        data.inventory.get_mut(&Gw::IntegrationGet).unwrap()["global_workspace_access"] = setting;
+    });
+    let out = f.run(&reuse_args(&["--force"]));
+    out.assert_code(1);
+    let id = u(fx::INTEGRATION);
+    for part in [
+        "(unexpected value at global_workspace_access.usage_limits)".to_owned(),
+        format!("airs gateway integrations get {id}"),
+        format!("airs gateway integrations models set {id}"),
+        format!("airs gateway integrations workspaces set {id} --preserve-existing"),
+    ] {
+        assert!(out.stderr.contains(&part), "{part}: {}", out.stderr);
+    }
+    assert!(f.writes().is_empty(), "{:?}", f.writes());
+
+    // Both commands named for this case work on such an integration.
+    f.run(&["gateway", "integrations", "get", &id, "--output", "json"])
+        .assert_success();
+    let binding = format!("{}=true", u(1));
+    f.run(&[
+        "gateway",
+        "integrations",
+        "workspaces",
+        "set",
+        &id,
+        "--preserve-existing",
+        "--create-default-provider",
+        "true",
+        "--default-provider-slug",
+        "openai-prod",
+        "--workspace-binding",
+        &binding,
+        "--force",
+    ])
+    .assert_success();
+    assert!(
+        f.body(Gw::IntegrationWorkspacesSet)
+            .get("global_workspace_access")
+            .is_none()
+    );
+}
+
+/// The rerun after a create keeps the promised `false`, whatever the service stored.
+#[test]
+fn gateway_provider_onboard_resume_after_a_create_keeps_the_promised_global_access() {
+    for route in [
+        Gw::IntegrationCreate,
+        Gw::ModelsSet,
+        Gw::IntegrationWorkspacesSet,
+    ] {
+        for value in ["false", "true"] {
+            let f = Fx::new();
+            let key = f.key_file();
+            f.server.push_once(
+                Route::Gateway(route),
+                Planned::json(500, &json!({"error": "upstream unavailable"})),
+            );
+            let mut args = create_args(&key, &["--force", "--output", "json"]);
+            if value == "true" {
+                args.extend(["--global-access", "true"]);
+            }
+            let out = f.run(&args);
+            out.assert_code(1);
+            let receipt = out.json();
+            let command = receipt["resumeCommands"]
+                .as_array()
+                .unwrap()
+                .last()
+                .unwrap()
+                .as_str()
+                .unwrap();
+            assert!(command.contains(" --existing-integration "), "{command}");
+            assert!(
+                command.ends_with(&format!(" --global-access {value}")),
+                "{command}"
+            );
+        }
+    }
+}
+
+#[test]
+fn gateway_provider_onboard_reads_an_explicit_null_global_access_as_off() {
+    // The service answers `null` until the setting is first written, which the workspaces
+    // answer's schema refuses; the integration detail says so explicitly.
+    for key in [
+        "global_workspace_access",
+        "global_workspace_access_settings",
+    ] {
+        let f = with_global_access(json!(null));
+        f.server.gateway(|data| {
+            data.inventory.get_mut(&Gw::IntegrationGet).unwrap()[key] = json!(null);
+        });
+        let out = f.run(&reuse_args(&["--force", "--output", "json"]));
+        out.assert_success();
+        assert_eq!(
+            f.body(Gw::IntegrationWorkspacesSet)["global_workspace_access"],
+            json!({"enabled": false})
+        );
+        assert!(bind_step(&out.json()).ends_with("global access kept off"));
+    }
+}
+
+#[test]
+fn gateway_provider_onboard_resume_commands_keep_the_global_access_behaviour() {
+    let resume = |flags: &[&'static str]| -> String {
+        let f = with_global_access(json!({"enabled": true}));
+        f.server.push_once(
+            Route::Gateway(Gw::IntegrationWorkspacesSet),
+            Planned::json(500, &json!({"error": "upstream unavailable"})),
+        );
+        let mut args = reuse_args(&["--force", "--output", "json"]);
+        args.extend_from_slice(flags);
+        let out = f.run(&args);
+        out.assert_code(1);
+        out.json()["resumeCommands"][0].as_str().unwrap().to_owned()
+    };
+    let kept = resume(&[]);
+    assert!(!kept.contains("--global-access"), "{kept}");
+    for value in ["true", "false"] {
+        let command = resume(if value == "true" {
+            &["--global-access", "true"]
+        } else {
+            &["--global-access", "false"]
+        });
+        assert!(
+            command.ends_with(&format!(" --global-access {value}")),
+            "{command}"
+        );
+    }
 }

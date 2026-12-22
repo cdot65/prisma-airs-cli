@@ -18483,7 +18483,8 @@ Dry-run success certifies local preparation; execution_requirements remain manda
 `airs workflows gateway-provider-onboard` (visible alias `gateway-model-onboard`; `scm` is
 the same program) composes the manual sequence of the gateway guide ("Onboarding a provider
 integration and model") into one command. It lives in
-`src/commands/workflows/gateway_provider_onboard/` (`plan.rs`, `exec.rs`, `render.rs`) beside `workspace_bootstrap` and
+`src/commands/workflows/gateway_provider_onboard/` (`plan.rs`, `exec.rs`,
+`global_access.rs`, `render.rs`) beside `workspace_bootstrap` and
 `strata_deploy`, and has no TypeScript counterpart.
 
 ### 23.1 Planning (exit 2, nothing sent)
@@ -18502,7 +18503,8 @@ Everything that needs no tenant is checked before the tenant is read, in this or
   which reads no credential (from 9.8.1; 9.8.0 exited 2 off a terminal even then, and the
   planned `create_integration` detail now says that a live run needs `--key-file <path>`,
   `--key-stdin` or a terminal). There is no inline credential flag;
-- `--global-access` (`true`/`false`, default `false`);
+- `--global-access` (`true`/`false`; without it, `false` for a new integration and the stored
+  setting for a reused one, §23.4);
 - `--base-url` as `integrations create` checks it (absolute `http(s)`, accepted by the SDK's
   custom-host helper). Unless `--skip-egress-allowlist`, its host must be a DNS hostname
   (RFC 1123 labels, at least two, 253 characters): an IP literal or an invalid hostname is
@@ -18524,7 +18526,8 @@ Everything that needs no tenant is checked before the tenant is read, in this or
    that already exists stops with exit 1 and a hint to rerun with
    `--existing-integration <slug>`), or the integration detail for a UUID; the egress
    allowlist searched for the host (`page_size=100`; an incomplete answer without the host
-   stops, fail-closed); a reused integration's models.
+   stops, fail-closed); a reused integration's models, then its global workspace access
+   (§23.4).
    The catalog match runs three passes, each stopping at its first match: the slug ASCII
    case-insensitively, the name, then the slug or name folded to `[a-z0-9]` (so `openai`
    finds `open-ai`). Several rows in one pass are ambiguous (exit 1, candidates listed as
@@ -18544,7 +18547,7 @@ Everything that needs no tenant is checked before the tenant is read, in this or
    `allow_all_models: false`. `--keep-catalog-models` sends only the targets and leaves
    `allow_all_models` alone.
    The bindings body is `workspaces: [{id, enabled: true}…]`,
-   `global_workspace_access: {enabled: <--global-access>}`,
+   `global_workspace_access: {enabled: <bool>, …stored limits}` (§23.4),
    `override_existing_workspace_access: false`, `create_default_provider: true`,
    `default_provider_slug: <integration slug>`.
 7. Verification: `GET <data>/providers?workspace_id=<uuid>` per workspace must list a row
@@ -18570,7 +18573,7 @@ The receipt (`pretty`, `table`, `json`) carries `workflow`, `status`
 (`planned|succeeded|failed`), `dryRun`, `tsgId`, `workspaces[{id,slug,name}]`, `providerId`
 and `providerSlug` (new integration), `integrationId` (once known), `integrationSlug`,
 `egressDomain`, `models`, `disabledModels` (omitted while unknown), `keepCatalogModels`,
-`globalAccess`, `steps`, `testCommands` (omitted on failure) and `resumeCommands`.
+`globalAccess`, `previousGlobalAccess` (reused integration), `steps`, `testCommands` (omitted on failure) and `resumeCommands`.
 Steps are `resolve_workspace` (per workspace), `resolve_provider`, `egress_allowlist`,
 `create_integration`, `set_models`, `bind_workspaces` and `verify_provider` (per
 workspace), with the statuses `resolved`, `planned`, `created`, `reused`,
@@ -18586,12 +18589,53 @@ that does not complete renders the receipt with status `failed` and the remainin
 | egress create | the same workflow again (nothing else was sent) |
 | integration create rejected | the creation flags with `--ai-provider-id <uuid>` and `--skip-egress-allowlist` when the egress step is done |
 | integration create outcome unknown | `airs gateway integrations list`, then `--existing-integration <slug>` |
-| models read/write, bindings | `--existing-integration <id> --skip-egress-allowlist` (when `--base-url` was given) with the same workspaces (UUIDs) and models |
+| models read/write, bindings | `--existing-integration <id> --skip-egress-allowlist` (when `--base-url` was given) with the same workspaces (UUIDs) and models, and `--global-access` as §23.4 says |
 | provider not listed / list failed | `airs gateway providers list --workspace <uuid>` per workspace |
 
 Resume commands quote shell-unsafe arguments, repeat `--tenant` when it was given, never
 carry the credential (a key file is repeated by path), and print `<url>` for a base URL
 with credentials, a query or a fragment. Interruptions name the changes already made.
+
+### 23.4 Global workspace access (issue #25)
+
+The API describes `global_workspace_access.enabled` as: the integration will be enabled for
+all workspaces that are created in future. It may carry `usage_limits` and `rate_limits`.
+9.8.0 and 9.8.1 always sent `{enabled: <--global-access, default false>}`, which turned the
+setting off, and could drop its limits, on a reused integration.
+
+- A new integration gets `{enabled: false}`, or `true` with `--global-access true`.
+- A reused integration's setting is read before any write, also under `--dry-run`, from
+  `GET /integrations/{id}/workspaces`, and sent back with its limits. `--global-access`
+  replaces only `enabled`; the limits stay.
+- Only what the write schema accepts is sent: `usage_limits` rows keep `credit_limit`,
+  `type`, `alert_threshold`, `periodic_reset`, `periodic_reset_days` and
+  `next_usage_reset_at`; `rate_limits` rows keep `type`, `unit` and `value`. An empty object
+  (no limits) is omitted, and so are `null` extra fields and the fields that only report
+  (`id`, `current_usage`, `last_reset_at`, `created_at`, `last_updated_at`,
+  `is_threshold_alerts_sent`, `is_exhausted_alerts_sent`). Any other field, in the setting
+  or in a limit row, could define the limit, so it stops the run and is named. Limits the
+  schema still refuses (an object, more than one row, an unknown usage type) stop it too.
+- The live service answers `null` while the setting was never written, which the SDK's
+  workspaces schema refuses. When the SDK names that `null` as what it refused,
+  `GET /integrations/{id}` is read: an explicit `null` there (`global_workspace_access`, or the documented
+  `global_workspace_access_settings`) means off without limits. Anything else, any other decode failure included (a malformed
+  binding row, a `null` `alert_threshold`), is unread.
+- A setting that cannot be read, or whose limits cannot be sent back, stops the run with
+  exit 1 before any write, with or without `--global-access`. The message names the refused
+  place (schema field names only) or the fields, and the manual `integrations models set` and
+  `integrations workspaces set` commands, which do not send the setting.
+- The `bind_workspaces` detail and the confirmation say `global access kept <on|off>`
+  (`with its limits`) or name the change: `change global access from <a> to <b>` in the
+  confirmation and the dry run, `global access changed from <a> to <b>` once bound (`, its
+  limits kept`). The pretty summary shows a change as `<b> (was <a>)`. JSON carries
+  `previousGlobalAccess` beside `globalAccess`.
+- Resume commands repeat `--global-access <value>` when it was given. After a run that
+  creates the integration, a resume with `--existing-integration` carries
+  `--global-access false` otherwise, so it keeps what the first run promised; a run that
+  started with `--existing-integration` leaves the flag out.
+
+`integrations workspaces set` and `mcp integrations workspaces set` still send
+`global_workspace_access` only when `--global-access` (or a body flag) gives it.
 
 ## 24. Strata candidate push and its recovery (9.8.2, issues #22, #23, #24)
 
