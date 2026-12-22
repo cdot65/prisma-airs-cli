@@ -34,13 +34,13 @@ pub enum OperationsCommand {
 
 #[derive(Args, Clone, Debug)]
 pub struct CommitArgs {
-    /// Target folder(s) to push (repeatable or comma-separated)
+    /// Target folder(s) to push (repeatable or comma-separated; write `\,` for a comma inside a name and `\\` for a backslash)
     #[arg(long = "folder", value_name = "folder")]
     pub folders: Vec<String>,
     /// Commit description (1-255 characters)
     #[arg(long, value_name = "text", allow_hyphen_values = true)]
     pub description: String,
-    /// Admin principal(s) whose candidate changes to include (repeatable or comma-separated; defaults to tenant mgmtClientId or "all")
+    /// Admin principal(s) whose candidate changes to include (repeatable or comma-separated; write `\,` for a comma inside a name and `\\` for a backslash; defaults to tenant mgmtClientId or "all")
     #[arg(long = "admin", value_name = "admin")]
     pub admins: Vec<String>,
     /// Wait for the commit job to finish (`status_str == "FIN"`)
@@ -70,7 +70,7 @@ pub enum JobsCommand {
     List(JobsListArgs),
     /// Fetch status for a single job ID
     Get(JobIdArgs),
-    /// Poll a job ID until it finishes (`status_str == "FIN"`)
+    /// Poll a job ID until it finishes (`status_str == "FIN"`); exits 1 when its result is not `OK`
     Wait(JobWaitArgs),
 }
 

@@ -70,6 +70,9 @@ pub struct SignalState {
     /// Whether the first signal was forwarded to the child's group already (exactly once,
     /// whichever thread sees both the signal and the child first).
     forwarded: AtomicBool,
+    /// What the run already did that a lost output must still tell the user
+    /// ([`SignalState::set_output_note`]).
+    output_note: Mutex<Option<String>>,
 }
 
 /// What the command thread is blocked on (DESIGN §2.5).
@@ -155,6 +158,35 @@ impl SignalState {
     pub fn begin_write(&self) -> WriteGuard<'_> {
         self.writing.store(true, Ordering::SeqCst);
         WriteGuard(self)
+    }
+
+    /// What a failure of the final stdout write also reports, whether an I/O error or a
+    /// signal: a change the user must not repeat because its output was lost. A sentence
+    /// without its capital, printable as it is.
+    pub fn set_output_note(&self, note: String) {
+        *self
+            .output_note
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(note);
+    }
+
+    /// The note of [`SignalState::set_output_note`].
+    pub fn output_note(&self) -> Option<String> {
+        self.output_note
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// The interruption of a stdout write, with the output note.
+    pub fn output_incomplete(&self) -> InterruptContext {
+        match self.output_note() {
+            None => InterruptContext::OutputIncomplete,
+            Some(note) => InterruptContext::Context(format!(
+                "{}; {note}",
+                InterruptContext::OutputIncomplete.text()
+            )),
+        }
     }
 
     /// Mark the command thread as blocked on `phase` until the guard drops.
@@ -263,7 +295,7 @@ impl SignalState {
             Ok(_) if self.child().is_some() => Action::ForwardToChild(code),
             Err(_) if self.child().is_some() => Action::KillChild,
             Ok(_) if self.writing.load(Ordering::SeqCst) => {
-                Action::Exit(code, Some(InterruptContext::OutputIncomplete))
+                Action::Exit(code, Some(self.output_incomplete()))
             }
             Ok(_) => match self.phase() {
                 Phase::Prompt => Action::CancelPrompt(code),

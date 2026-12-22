@@ -25,6 +25,10 @@ use crate::cli::WorkflowStrataDeployArgs;
 use crate::clients::{SINGLE_REQUEST_BUDGET, StrataClients};
 use crate::commands::Invocation;
 use crate::commands::strata::network::core::execute_nat_load;
+use crate::commands::strata::push::{
+    self, JobWait, check_description, command_line, parse_admins, parse_names, program_words,
+    push_names, push_option,
+};
 use crate::commands::strata::singleton::SingletonLoad;
 use crate::commands::strata::{
     mobile_auth_settings, mobile_users_bulk, parse_positive_secs, shared_infra,
@@ -33,22 +37,18 @@ use crate::debug::DebugPolicy;
 use crate::error::{CliError, InterruptContext, Operation};
 use crate::gateway::{views, withhold};
 use crate::json::OValue;
-use crate::modelsec::uv::shell_word;
 use crate::output::{self, Format, terminal_safe};
 use crate::render::{pretty, table};
-use crate::store::PROGRAM;
 use crate::strata::bulk::{LoadReport, OnConflict, parse_load_items};
 use crate::strata::container::{
     ContainerScope, apply_container_to_object, container_label, resolve_container,
     validate_explicit_container,
 };
 use crate::strata::crud::execute_load;
-use crate::strata::input::parse_list;
 use crate::strata::rulebase::{execute_rule_load, parse_rulebase};
 use crate::strata::{connect, map_error, read_options, strip_id};
 use scm::prisma_access::PrismaAccessClient;
 use scm::prisma_access::mobile_agent::MOBILE_USERS_FOLDER;
-use scm::strata::JobPollOptions;
 use scm::strata::operations::models::candidate_push::CandidatePushRequestModel;
 use scm::strata::{Container, Rulebase, StrataClient};
 use serde::de::DeserializeOwned;
@@ -359,7 +359,7 @@ impl StrataDeployPlan {
 }
 
 /// `--timeout` / `--poll-interval` defaults when `--wait` is set; `airs strata commit` has
-/// the same ones, so a commit resume names only the values that differ.
+/// the same ones, so a resume that pushes names only the values that differ.
 const DEFAULT_WAIT_TIMEOUT_SECS: u64 = 300;
 const DEFAULT_POLL_INTERVAL_SECS: u64 = 5;
 
@@ -425,12 +425,23 @@ pub fn plan(
         });
     }
 
-    let commit_folders = parse_list(&args.commit_folder);
-    let admins = parse_list(&args.admin);
+    let commit_folders = parse_names(&args.commit_folder);
+    if commit_folders
+        .iter()
+        .any(|f| f.chars().any(char::is_control))
+    {
+        return Err(CliError::usage(
+            "Invalid --commit-folder: folder names cannot contain control characters",
+        ));
+    }
+    let admins = parse_admins(&args.admin)?;
     let description = args
         .description
         .clone()
         .unwrap_or_else(|| "Strata deploy workflow".to_owned());
+    if args.commit {
+        check_description(&description)?;
+    }
 
     Ok(StrataDeployPlan {
         dir: args.dir.clone(),
@@ -1827,62 +1838,49 @@ fn offline_pa_folders(sources: &[DeploySource]) -> Vec<String> {
     }
 }
 
-/// A shell command that resumes the deploy at `remaining`, the sources not loaded yet. Every
-/// word is POSIX-quoted when needed (folder names such as `Mobile Users` hold spaces).
-/// `commit_folders` are passed as `--commit-folder` so the resume pushes the same folders.
-/// A failed push resumes with [`build_commit_resume_command`] instead.
+/// A shell command that resumes the deploy at `remaining`, the sources not loaded yet, with
+/// every option that changes what the rest of the run does. Every word is POSIX-quoted when
+/// needed (folder names such as `Mobile Users` hold spaces). `commit_folders` are passed as
+/// `--commit-folder` so the resume pushes the same folders. The failed source may be partly
+/// loaded, so `--on-conflict error` resumes as `update`; `skip` and `update` are kept.
+/// A push that was not sent resumes with [`build_commit_resume_command`] instead.
 fn build_resume_command(
     plan: &StrataDeployPlan,
     remaining: &[DeploySource],
     commit_folders: &[String],
     tenant: Option<&str>,
 ) -> String {
-    let mut parts = program_words(tenant);
-    parts.extend(["workflows", "strata-deploy"].map(str::to_owned));
+    let mut words = program_words(tenant);
+    words.extend(["workflows", "strata-deploy"].map(str::to_owned));
     for src in remaining {
-        parts.push("--file".to_owned());
-        parts.push(format!("{}={}", src.resource.canonical_slug(), src.path));
+        let file = format!("{}={}", src.resource.canonical_slug(), src.path);
+        push_option(&mut words, "--file", &file);
     }
-    if let Some(ref c) = plan.container {
-        match c {
-            Container::Folder(f) => {
-                parts.push("--folder".to_owned());
-                parts.push(f.clone());
-            }
-            Container::Snippet(s) => {
-                parts.push("--snippet".to_owned());
-                parts.push(s.clone());
-            }
-            Container::Device(d) => {
-                parts.push("--device".to_owned());
-                parts.push(d.clone());
-            }
-            _ => {}
-        }
+    match &plan.container {
+        Some(Container::Folder(f)) => push_option(&mut words, "--folder", f),
+        Some(Container::Snippet(s)) => push_option(&mut words, "--snippet", s),
+        Some(Container::Device(d)) => push_option(&mut words, "--device", d),
+        _ => {}
     }
-    parts.push("--on-conflict".to_owned());
-    parts.push("update".to_owned());
+    if plan.position != Rulebase::Pre {
+        push_option(&mut words, "--position", plan.position.as_str());
+    }
+    let on_conflict = match plan.on_conflict {
+        OnConflict::Skip => "skip",
+        OnConflict::Error | OnConflict::Update => "update",
+    };
+    push_option(&mut words, "--on-conflict", on_conflict);
     if plan.commit {
-        parts.push("--commit".to_owned());
-        for f in commit_folders {
-            parts.push("--commit-folder".to_owned());
-            parts.push(f.clone());
-        }
-        if plan.wait {
-            parts.push("--wait".to_owned());
-        }
+        words.push("--commit".to_owned());
+        push_names(&mut words, "--commit-folder", commit_folders);
+        push_commit_options(&mut words, plan);
     }
-    command_line(&parts)
+    command_line(&words)
 }
 
-/// The shell command that retries a failed push. Every resource is written by then, so only
-/// the push is left: `airs strata commit` with the folders the failed push carried
-/// (`commit_folders`) and the same description. `--admin` carries only the admins the user
-/// passed: without one, `airs strata commit` falls back to the tenant's `mgmtClientId`,
-/// else `all`, exactly as this workflow does (`commands::strata::operations::run`). With
-/// `--wait`, a `--timeout` / `--poll-interval` that differs from the defaults both commands
-/// share carries over. Every word is POSIX-quoted. `strata commit` splits `--folder` and
-/// `--admin` on commas, so a name holding one does not round-trip.
+/// The shell command that repeats a push that was not accepted. Every resource is written by
+/// then, so only the push is left: `airs strata commit` with the folders the failed push
+/// carried (`commit_folders`).
 fn build_commit_resume_command(
     plan: &StrataDeployPlan,
     commit_folders: &[String],
@@ -1890,57 +1888,29 @@ fn build_commit_resume_command(
 ) -> String {
     let mut words = program_words(tenant);
     words.extend(["strata", "commit"].map(str::to_owned));
-    for folder in commit_folders {
-        push_option(&mut words, "--folder", folder);
-    }
-    push_option(&mut words, "--description", &plan.description);
-    for admin in &plan.admins {
-        push_option(&mut words, "--admin", admin);
-    }
+    push_names(&mut words, "--folder", commit_folders);
+    push_commit_options(&mut words, plan);
+    command_line(&words)
+}
+
+/// The push options `strata-deploy --commit` and `strata commit` share. `--admin` carries
+/// only the admins the user passed: without one, both commands fall back to the tenant's
+/// `mgmtClientId`, else `all`. With `--wait`, a `--timeout` / `--poll-interval` that differs
+/// from the defaults both commands share carries over.
+fn push_commit_options(words: &mut Vec<String>, plan: &StrataDeployPlan) {
+    push_option(words, "--description", &plan.description);
+    push_names(words, "--admin", &plan.admins);
     if plan.wait {
         words.push("--wait".to_owned());
         let timeout = plan.timeout.as_secs();
         if timeout != DEFAULT_WAIT_TIMEOUT_SECS {
-            push_option(&mut words, "--timeout", &timeout.to_string());
+            push_option(words, "--timeout", &timeout.to_string());
         }
         let poll_interval = plan.poll_interval.as_secs();
         if poll_interval != DEFAULT_POLL_INTERVAL_SECS {
-            push_option(&mut words, "--poll-interval", &poll_interval.to_string());
+            push_option(words, "--poll-interval", &poll_interval.to_string());
         }
     }
-    command_line(&words)
-}
-
-/// `flag value` as two words, or `flag=value` as one when the value starts with `-` (clap
-/// would take a separate `-…` word for a flag).
-fn push_option(words: &mut Vec<String>, flag: &str, value: &str) {
-    if value.starts_with('-') {
-        words.push(format!("{flag}={value}"));
-    } else {
-        words.push(flag.to_owned());
-        words.push(value.to_owned());
-    }
-}
-
-/// The first words of every recovery or hint command: `airs`, then `--tenant <name>` when
-/// the run's tenant is known (the resolved tenant once it is loaded, else an explicit
-/// `--tenant`). A command pasted later must reach the tenant this run used, whatever tenant
-/// `airs tenant switch` has made active since.
-fn program_words(tenant: Option<&str>) -> Vec<String> {
-    let mut words = vec![PROGRAM.to_owned()];
-    if let Some(name) = tenant {
-        push_option(&mut words, "--tenant", name);
-    }
-    words
-}
-
-/// `words` as one POSIX shell command line (each word quoted when it needs to be).
-fn command_line(words: &[String]) -> String {
-    words
-        .iter()
-        .map(|word| shell_word(word))
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 /// Execute a validated `strata-deploy` workflow.
@@ -2167,8 +2137,7 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
                     )],
                 };
                 render_deploy_receipt(invocation, &receipt, fmt)?;
-                invocation.output.commit_data()?;
-                return Err(err);
+                return Err(invocation.output.commit_failed(err));
             }
         }
     }
@@ -2190,98 +2159,79 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
             .admin(effective_admins)
             .build()
             .map_err(|_| CliError::usage("Invalid commit request parameters"))?;
-        let opts = read_options()?;
-        if plan.wait {
-            let poll = JobPollOptions::new()
-                .timeout(plan.timeout)
-                .poll_interval(plan.poll_interval);
-            match strata.commit_and_wait(&req, &poll, Some(&opts)).await {
-                Ok((commit_resp, final_job)) => {
-                    let jid = commit_resp.job_id.clone();
-                    commit_job_id = Some(jid.clone());
+        let wait = plan.wait.then_some(JobWait {
+            timeout: plan.timeout,
+            poll_interval: plan.poll_interval,
+        });
+        let step = if plan.wait {
+            "commit_and_wait"
+        } else {
+            "commit"
+        };
+        match push::push(invocation, strata, &req, wait, &conn.tenant).await {
+            Ok((commit_resp, final_job)) => {
+                let jid = commit_resp.job_id;
+                let detail = if plan.wait {
                     let first_job = final_job.as_ref().and_then(|resp| resp.data.first());
                     let job_status = first_job.map(|j| j.status_str.as_str()).unwrap_or("FIN");
                     let job_result = first_job.map(|j| j.result_str.as_str()).unwrap_or("OK");
-                    steps.push(StepReceipt {
-                        step: "commit_and_wait",
-                        status: StepStatus::Committed,
-                        target: commit_folders.join(", "),
-                        detail: format!(
-                            "Job {jid} finished (status={job_status}, result={job_result})"
-                        ),
-                    });
-                }
-                Err(e) => {
-                    let err = map_error(invocation, &e, Operation::Write, plan.timeout);
-                    steps.push(StepReceipt {
-                        step: "commit_and_wait",
-                        status: StepStatus::Failed,
-                        target: commit_folders.join(", "),
-                        detail: error_summary(&err),
-                    });
-                    let receipt = StrataDeployReceipt {
-                        status: WorkflowStatus::Failed,
-                        dry_run: false,
-                        container: resolved_container.as_ref().map(container_label),
-                        position: plan.position.as_str().to_owned(),
-                        commit_folders: commit_folders.clone(),
-                        commit_job_id: None,
-                        steps,
-                        resume_commands: vec![build_commit_resume_command(
-                            &plan,
-                            &commit_folders,
-                            tenant.as_deref(),
-                        )],
-                    };
-                    render_deploy_receipt(invocation, &receipt, fmt)?;
-                    invocation.output.commit_data()?;
-                    return Err(err);
-                }
+                    format!("Job {jid} finished (status={job_status}, result={job_result})")
+                } else {
+                    format!(
+                        "Enqueued commit job {jid} (run `{}` to monitor)",
+                        push::wait_command(&conn.tenant, &jid, None)
+                    )
+                };
+                steps.push(StepReceipt {
+                    step,
+                    status: StepStatus::Committed,
+                    target: commit_folders.join(", "),
+                    detail,
+                });
+                commit_job_id = Some(jid);
             }
-        } else {
-            match strata.commit(&req, Some(&opts)).await {
-                Ok(commit_resp) => {
-                    let jid = commit_resp.job_id.clone();
-                    commit_job_id = Some(jid.clone());
-                    steps.push(StepReceipt {
-                        step: "commit",
-                        status: StepStatus::Committed,
-                        target: commit_folders.join(", "),
-                        detail: {
-                            let mut wait = program_words(tenant.as_deref());
-                            wait.extend(["strata", "jobs", "wait"].map(str::to_owned));
-                            wait.push(jid.clone());
-                            format!(
-                                "Enqueued commit job {jid} (run `{}` to monitor)",
-                                command_line(&wait)
-                            )
-                        },
-                    });
+            Err(failure) => {
+                let retry = build_commit_resume_command(&plan, &commit_folders, tenant.as_deref());
+                let mut err = failure.error;
+                match &mut err {
+                    // Nothing is written to stdout after a signal: the error says it all.
+                    CliError::Interrupted(InterruptContext::NothingChanged) => {
+                        let text = format!(
+                            "every resource was written, but nothing was pushed. Push with `{retry}`."
+                        );
+                        return Err(CliError::Interrupted(InterruptContext::Context(
+                            terminal_safe(&text).into_owned(),
+                        )));
+                    }
+                    CliError::Interrupted(_) => return Err(err),
+                    // Outcome unknown: the push command is only for a job list without it.
+                    CliError::Operational(error)
+                        if failure.recovery.is_some() && failure.job_id.is_none() =>
+                    {
+                        error
+                            .details
+                            .push(format!("If there is no such job, push with `{retry}`."));
+                    }
+                    _ => {}
                 }
-                Err(e) => {
-                    let err = map_error(invocation, &e, Operation::Write, SINGLE_REQUEST_BUDGET);
-                    steps.push(StepReceipt {
-                        step: "commit",
-                        status: StepStatus::Failed,
-                        target: commit_folders.join(", "),
-                        detail: error_summary(&err),
-                    });
-                    let resume =
-                        build_commit_resume_command(&plan, &commit_folders, tenant.as_deref());
-                    let receipt = StrataDeployReceipt {
-                        status: WorkflowStatus::Failed,
-                        dry_run: false,
-                        container: resolved_container.as_ref().map(container_label),
-                        position: plan.position.as_str().to_owned(),
-                        commit_folders,
-                        commit_job_id: None,
-                        steps,
-                        resume_commands: vec![resume],
-                    };
-                    render_deploy_receipt(invocation, &receipt, fmt)?;
-                    invocation.output.commit_data()?;
-                    return Err(err);
-                }
+                steps.push(StepReceipt {
+                    step,
+                    status: StepStatus::Failed,
+                    target: commit_folders.join(", "),
+                    detail: push_error_summary(&err),
+                });
+                let receipt = StrataDeployReceipt {
+                    status: WorkflowStatus::Failed,
+                    dry_run: false,
+                    container: resolved_container.as_ref().map(container_label),
+                    position: plan.position.as_str().to_owned(),
+                    commit_folders,
+                    commit_job_id: failure.job_id,
+                    steps,
+                    resume_commands: vec![failure.recovery.unwrap_or(retry)],
+                };
+                render_deploy_receipt(invocation, &receipt, fmt)?;
+                return Err(invocation.output.commit_failed(err));
             }
         }
     } else {
@@ -2306,6 +2256,18 @@ pub async fn run(invocation: &mut Invocation, plan: StrataDeployPlan) -> Result<
     render_deploy_receipt(invocation, &receipt, fmt)
 }
 
+/// [`error_summary`] and the detail lines, which say what became of the push.
+fn push_error_summary(err: &CliError) -> String {
+    let mut text = error_summary(err);
+    if let CliError::Operational(failure) = err {
+        for line in &failure.details {
+            text.push_str(if text.ends_with('.') { " " } else { ". " });
+            text.push_str(line);
+        }
+    }
+    text
+}
+
 fn error_summary(err: &CliError) -> String {
     match err {
         CliError::Usage(msg) => msg.clone(),
@@ -2318,6 +2280,7 @@ fn error_summary(err: &CliError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::PROGRAM;
 
     fn plan(commit: bool, commit_folders: &[&str]) -> StrataDeployPlan {
         StrataDeployPlan {
@@ -2416,7 +2379,7 @@ mod tests {
         assert_eq!(
             build_resume_command(&p, &remaining, &folders(&["Shared", "Mobile Users"]), None),
             format!(
-                "{PROGRAM} workflows strata-deploy --file mobile-users-locations=bundle/locations.yaml --folder 'Remote Networks' --on-conflict update --commit --commit-folder Shared --commit-folder 'Mobile Users'"
+                "{PROGRAM} workflows strata-deploy --file mobile-users-locations=bundle/locations.yaml --folder 'Remote Networks' --on-conflict update --commit --commit-folder Shared --commit-folder 'Mobile Users' --description d"
             )
         );
     }
@@ -2559,11 +2522,13 @@ mod tests {
             folders(&["Mobile Users", "Remote Networks"]),
             folders(&["Texas"]),
             folders(&["-edge", "Shared"]),
+            folders(&["Austin, TX", r"a\,b\", "O'Brien, [x"]),
         ];
         let admin_sets = [
             Vec::new(),
             folders(&["ops@example.com"]),
             folders(&["ops@example.com", "Sec Ops", "-svc"]),
+            folders(&["Ops, Sec", r"CORP\ops"]),
         ];
         let waits = [
             (false, 300, 5),
@@ -2605,6 +2570,61 @@ mod tests {
         }
     }
 
+    /// The plan `airs workflows strata-deploy` makes of `line`.
+    fn parsed_deploy(cli: &mut clap::Command, line: &str) -> StrataDeployPlan {
+        use crate::cli::{Cli, TopCommand, WorkflowsCommand};
+        use clap::FromArgMatches;
+
+        let words = posix_words(line).unwrap_or_else(|err| panic!("{err}"));
+        let matches = cli
+            .try_get_matches_from_mut(&words)
+            .unwrap_or_else(|err| panic!("{line}: {err}"));
+        let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|err| panic!("{line}: {err}"));
+        let Some(TopCommand::Workflows(group)) = cli.command else {
+            panic!("not `workflows`: {line}");
+        };
+        let Some(WorkflowsCommand::StrataDeploy(args)) = group.command else {
+            panic!("not `strata-deploy`: {line}");
+        };
+        super::plan(&args, None).unwrap_or_else(|err| panic!("{line}: {}", err.message()))
+    }
+
+    #[test]
+    fn deploy_resume_commands_parse_back_into_the_same_plan() {
+        let remaining = vec![DeploySource {
+            resource: DeployResource::SecurityRules,
+            path: "my bundle/rules.yaml".to_owned(),
+        }];
+        let mut full = plan(true, &["Austin, TX", r"a\b", "-edge"]);
+        full.explicit_files = remaining.clone();
+        full.container = Some(Container::Folder("-Texas, West".to_owned()));
+        full.position = Rulebase::Post;
+        full.on_conflict = OnConflict::Skip;
+        full.description = "-Ops' wave, 2".to_owned();
+        full.admins = folders(&["Ops, Sec", "ops@example.com"]);
+        full.wait = true;
+        full.timeout = Duration::from_secs(60);
+        full.poll_interval = Duration::from_secs(1);
+
+        // Defaults, and no push: the push options stay out.
+        let mut plain = plan(false, &[]);
+        plain.explicit_files = remaining.clone();
+        plain.container = Some(Container::Snippet("web".to_owned()));
+        plain.on_conflict = OnConflict::Update;
+        plain.description = "Strata deploy workflow".to_owned();
+
+        let mut cli = crate::cli::command();
+        for expected in [full, plain] {
+            let line = build_resume_command(
+                &expected,
+                &remaining,
+                &expected.commit_folders,
+                Some("prod"),
+            );
+            assert_eq!(parsed_deploy(&mut cli, &line), expected, "{line}");
+        }
+    }
+
     #[test]
     fn recovery_commands_name_the_tenant_the_run_used() {
         let mobile = folders(&["Mobile Users"]);
@@ -2624,7 +2644,7 @@ mod tests {
         assert_eq!(
             build_resume_command(&p, &remaining, &mobile, Some("prod-east")),
             format!(
-                "{PROGRAM} --tenant prod-east workflows strata-deploy --file mobile-users-locations=bundle/locations.yaml --on-conflict update --commit --commit-folder 'Mobile Users'"
+                "{PROGRAM} --tenant prod-east workflows strata-deploy --file mobile-users-locations=bundle/locations.yaml --on-conflict update --commit --commit-folder 'Mobile Users' --description Deploy"
             )
         );
         assert_eq!(

@@ -2,7 +2,7 @@
 //! `airs strata commit` / `airs strata jobs`): candidate push commits, job status/wait,
 //! local-config XML downloads, and live device operational queries.
 
-use airs_test_harness::{Cli, Run, RunOptions, Sandbox, run};
+use airs_test_harness::{Cli, Run, RunOptions, Sandbox, run, spawn};
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
@@ -12,6 +12,7 @@ use axum::{
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 const TSG: &str = "100";
 const TOKEN: &str = "mock-strata-ops-token-100";
@@ -26,8 +27,30 @@ fn scm_bin() -> Cli {
     Cli::rust(env!("CARGO_BIN_EXE_scm"))
 }
 
+/// A failure planned for the push or for its job.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Fault {
+    #[default]
+    None,
+    PushStatus(u16),
+    PushDropped,
+    PushNotAccepted,
+    PushWithoutJobId,
+    /// 200 without the required fields.
+    PushUnreadable,
+    /// Never answered.
+    PushHangs,
+    /// Accepted, with a message larger than a pipe buffer.
+    PushLongMessage,
+    JobRuns,
+    JobDropped,
+    JobFails,
+}
+
 #[derive(Default)]
 struct OpsState {
+    fault: Fault,
+    pushes: usize,
     job_polls: HashMap<String, u32>,
     device_job_polls: HashMap<String, u32>,
     last_commit: Option<Value>,
@@ -58,11 +81,23 @@ async fn commit_handler(
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
     check_auth(&headers)?;
-    state.lock().unwrap().last_commit = Some(body);
+    let fault = {
+        let mut s = state.lock().unwrap();
+        s.last_commit = Some(body);
+        s.pushes += 1;
+        s.fault
+    };
+    match fault {
+        Fault::PushStatus(code) => return Err(StatusCode::from_u16(code).unwrap()),
+        Fault::PushDropped => panic!("planned: the push connection drops"),
+        Fault::PushUnreadable => return Ok(Json(json!({"message": "Commit job enqueued"}))),
+        Fault::PushHangs => std::future::pending::<()>().await,
+        _ => {}
+    }
     Ok(Json(json!({
-        "success": true,
-        "job_id": "9001",
-        "message": "Commit job enqueued"
+        "success": fault != Fault::PushNotAccepted,
+        "job_id": if fault == Fault::PushWithoutJobId { "" } else { "9001" },
+        "message": if fault == Fault::PushLongMessage { "m".repeat(300_000) } else { "Commit job enqueued".to_owned() }
     })))
 }
 
@@ -115,7 +150,14 @@ async fn job_get_handler(
     let mut s = state.lock().unwrap();
     let count = s.job_polls.entry(job_id.clone()).or_insert(0);
     *count += 1;
-    let status_str = if *count >= 2 || job_id == "9001-done" {
+    let count = *count;
+    let fault = s.fault;
+    drop(s);
+    assert!(
+        fault != Fault::JobDropped,
+        "planned: the job connection drops"
+    );
+    let status_str = if fault != Fault::JobRuns && (count >= 2 || job_id == "9001-done") {
         "FIN"
     } else {
         "ACT"
@@ -137,7 +179,7 @@ async fn job_get_handler(
             "status_str": status_str,
             "job_result": "2",
             "result_i": "2",
-            "result_str": "OK",
+            "result_str": if fault == Fault::JobFails { "FAIL" } else { "OK" },
             "percent": percent,
             "uname": "ops@example.com",
             "start_ts": "2026-12-19 10:00:00"
@@ -394,6 +436,281 @@ fn commit_and_jobs_shortcuts_and_polling() {
     ]);
     job_wait.assert_success();
     assert_eq!(job_wait.json()["data"][0]["status_str"], "FIN");
+}
+
+/// `strata commit … --wait` in `Texas`, bounded by `timeout` seconds.
+fn commit_wait(timeout: &str) -> Vec<&str> {
+    vec![
+        "strata",
+        "commit",
+        "--folder",
+        "Texas",
+        "--description",
+        "Deploy",
+        "--wait",
+        "--timeout",
+        timeout,
+        "--poll-interval",
+        "1",
+    ]
+}
+
+#[test]
+fn commit_wait_failures_name_the_job_and_push_once() {
+    let wait = "airs --tenant prod strata jobs wait 9001 --timeout 2 --poll-interval 1";
+    for fault in [Fault::JobRuns, Fault::JobDropped] {
+        let fx = OpsFx::start();
+        fx.state.lock().unwrap().fault = fault;
+        let failed = fx.run(&commit_wait("2"));
+        failed.assert_code(1);
+        assert_eq!(failed.stdout, "");
+        assert!(
+            failed.stderr.contains(&format!(
+                "    The push was accepted as commit job 9001; do not push again. Wait for it with `{wait}`.\n"
+            )),
+            "{}",
+            failed.stderr
+        );
+        // The printed command runs, and does not push.
+        fx.state.lock().unwrap().fault = Fault::None;
+        let words: Vec<&str> = wait.split(' ').skip(1).collect();
+        fx.run(&words).assert_success();
+        assert_eq!(fx.state.lock().unwrap().pushes, 1);
+    }
+}
+
+#[test]
+fn commit_wait_reports_a_failed_job() {
+    let fx = OpsFx::start();
+    fx.state.lock().unwrap().fault = Fault::JobFails;
+    let failed = fx.run(&commit_wait("10"));
+    failed.assert_code(1);
+    assert_eq!(failed.stdout, "");
+    assert_eq!(
+        failed.stderr,
+        "\n  ✗ Error: Commit job 9001 finished with result 'FAIL'\n    The push was accepted, but its job did not succeed; waiting again does not help. See the job with `airs --tenant prod strata jobs get 9001`, and correct the cause before pushing again.\n\n"
+    );
+    assert_eq!(fx.state.lock().unwrap().pushes, 1);
+}
+
+#[test]
+fn commit_with_an_unclear_outcome_names_the_job_list() {
+    let look = "Look for its job with `airs --tenant prod strata jobs list` before pushing again.";
+    for (fault, outcome) in [
+        (
+            Fault::PushStatus(500),
+            "The push may have been accepted (outcome unknown).",
+        ),
+        (
+            Fault::PushDropped,
+            "The push may have been accepted (outcome unknown).",
+        ),
+        (
+            Fault::PushNotAccepted,
+            "The push was answered with success=false.",
+        ),
+        (Fault::PushWithoutJobId, "The push was accepted."),
+        (
+            Fault::PushUnreadable,
+            "The push was accepted, but its job ID could not be read.",
+        ),
+    ] {
+        for wait in [false, true] {
+            let fx = OpsFx::start();
+            fx.state.lock().unwrap().fault = fault;
+            let mut args = commit_wait("2");
+            if !wait {
+                args.truncate(6);
+            }
+            let failed = fx.run(&args);
+            failed.assert_code(1);
+            assert_eq!(failed.stdout, "");
+            assert!(
+                failed.stderr.contains(&format!("{outcome} {look}")),
+                "{}",
+                failed.stderr
+            );
+            // Running the same command again would push again.
+            assert!(!failed.stderr.contains("Re-run"), "{}", failed.stderr);
+            assert_eq!(
+                failed.stderr.contains("\n    HTTP 500\n"),
+                fault == Fault::PushStatus(500),
+                "{}",
+                failed.stderr
+            );
+            assert_eq!(fx.state.lock().unwrap().pushes, 1);
+        }
+    }
+
+    // A refused push changed nothing: no job to look for.
+    let fx = OpsFx::start();
+    fx.state.lock().unwrap().fault = Fault::PushStatus(400);
+    let refused = fx.run(&commit_wait("2"));
+    refused.assert_code(1);
+    assert!(!refused.stderr.contains("The push"), "{}", refused.stderr);
+    assert!(
+        refused.stderr.contains("Re-run with --debug"),
+        "{}",
+        refused.stderr
+    );
+}
+
+/// The exit code of a script that continues a timed-out wait must show a failed job.
+#[test]
+fn jobs_wait_prints_a_failed_job_and_exits_1() {
+    let fx = OpsFx::start();
+    let wait = [
+        "strata",
+        "jobs",
+        "wait",
+        "9001",
+        "--timeout",
+        "10",
+        "--poll-interval",
+        "1",
+        "--output",
+        "json",
+    ];
+    fx.state.lock().unwrap().fault = Fault::JobFails;
+    let failed = fx.run(&wait);
+    failed.assert_code(1);
+    assert_eq!(failed.json()["data"][0]["result_str"], "FAIL");
+    assert_eq!(
+        failed.stderr,
+        "\n  ✗ Error: Job 9001 finished with result 'FAIL'\n\n"
+    );
+    // `jobs get` only reads the job.
+    fx.run(&["strata", "jobs", "get", "9001"]).assert_success();
+}
+
+/// Waits until `ready` holds for the fixture state.
+fn wait_until(fx: &OpsFx, ready: impl Fn(&OpsState) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !ready(&fx.state.lock().unwrap()) {
+        assert!(Instant::now() < deadline, "the run never got there");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_signal_during_the_push_names_the_job_list() {
+    for (signal, code) in [("INT", 130), ("TERM", 143)] {
+        let fx = OpsFx::start();
+        fx.state.lock().unwrap().fault = Fault::PushHangs;
+        let running = spawn(
+            &airs(),
+            &fx.sandbox,
+            &commit_wait("60"),
+            &RunOptions::new().expect_signal(),
+        );
+        wait_until(&fx, |state| state.pushes == 1);
+        running.send_signal(signal);
+        let out = running.wait();
+        out.assert_code(code);
+        assert_eq!(out.stdout, "");
+        assert_eq!(
+            out.stderr,
+            "\n  ✗ Error: Interrupted; the push may have been accepted (outcome unknown). Look for its job with `airs --tenant prod strata jobs list` before pushing again.\n\n"
+        );
+        assert_eq!(fx.state.lock().unwrap().pushes, 1);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_commit_whose_output_is_lost_still_names_the_job() {
+    for (wait, bounds) in [(true, " --timeout 10 --poll-interval 1"), (false, "")] {
+        let fx = OpsFx::start();
+        let mut args = commit_wait("10");
+        if !wait {
+            args.truncate(6);
+        }
+        let lost = run(
+            &airs(),
+            &fx.sandbox,
+            &args,
+            &RunOptions::new().full_stdout(),
+        );
+        lost.assert_code(1);
+        assert_eq!(
+            lost.stderr,
+            format!(
+                "\n  ✗ Error: AISEC_SDK_ERROR:Output could not be written to stdout\n    The push was accepted as commit job 9001; do not push again. Wait for it with `airs --tenant prod strata jobs wait 9001{bounds}`.\n\n"
+            )
+        );
+        assert_eq!(fx.state.lock().unwrap().pushes, 1);
+    }
+}
+
+#[test]
+fn a_signal_while_the_commit_output_is_written_names_the_job() {
+    let fx = OpsFx::start();
+    fx.state.lock().unwrap().fault = Fault::PushLongMessage;
+    let mut args = commit_wait("10");
+    args.truncate(6);
+    let running = spawn(
+        &airs(),
+        &fx.sandbox,
+        &args,
+        &RunOptions::new().stall_stdout(),
+    );
+    wait_until(&fx, |state| state.pushes == 1);
+    // The answer is printed within milliseconds, into a pipe that nobody reads.
+    std::thread::sleep(Duration::from_millis(1500));
+    running.send_signal("TERM");
+    let out = running.wait();
+    out.assert_code(143);
+    assert_eq!(
+        out.stderr,
+        "\n  ✗ Error: Interrupted; the output was not completely written; the push was accepted as commit job 9001; do not push again. Wait for it with `airs --tenant prod strata jobs wait 9001`.\n\n"
+    );
+}
+
+#[test]
+fn a_signal_during_the_commit_wait_names_the_job() {
+    for (signal, code) in [("INT", 130), ("TERM", 143)] {
+        let fx = OpsFx::start();
+        fx.state.lock().unwrap().fault = Fault::JobRuns;
+        let running = spawn(
+            &airs(),
+            &fx.sandbox,
+            &commit_wait("60"),
+            &RunOptions::new().expect_signal(),
+        );
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while fx.state.lock().unwrap().job_polls.is_empty() {
+            assert!(Instant::now() < deadline, "the wait never started");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        running.send_signal(signal);
+        let out = running.wait();
+        out.assert_code(code);
+        assert_eq!(out.stdout, "");
+        assert_eq!(
+            out.stderr,
+            "\n  ✗ Error: Interrupted; the push was accepted as commit job 9001; do not push again. Wait for it with `airs --tenant prod strata jobs wait 9001 --timeout 60 --poll-interval 1`.\n\n"
+        );
+        assert_eq!(fx.state.lock().unwrap().pushes, 1);
+    }
+}
+
+#[test]
+fn commit_names_may_hold_an_escaped_comma() {
+    let fx = OpsFx::start();
+    let pushed = fx.run(&[
+        "strata",
+        "commit",
+        "--folder",
+        r"Austin\, TX,Dallas",
+        "--admin",
+        r"Ops\, Sec,CORP\ops",
+        "--description",
+        "Deploy",
+    ]);
+    pushed.assert_success();
+    let last = fx.state.lock().unwrap().last_commit.clone().unwrap();
+    assert_eq!(last["folders"], json!(["Austin, TX", "Dallas"]));
+    assert_eq!(last["admin"], json!(["Ops, Sec", r"CORP\ops"]));
 }
 
 #[test]

@@ -4,7 +4,7 @@
 //! local exit-2 argument validation, and the Prisma Access tier (`shared-infrastructure-settings`,
 //! `auth-settings`, `mobile-users-locations`, Forgejo #11).
 
-use airs_test_harness::{Cli, Run, RunOptions, Sandbox, run};
+use airs_test_harness::{Cli, Run, RunOptions, Sandbox, run, spawn};
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
@@ -14,6 +14,7 @@ use axum::{
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 const TSG: &str = "100";
 const TOKEN: &str = "mock-strata-deploy-workflow-token-100";
@@ -25,6 +26,32 @@ fn airs() -> Cli {
 
 fn scm_bin() -> Cli {
     Cli::rust(env!("CARGO_BIN_EXE_scm"))
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Push {
+    Accepted,
+    /// This status: 4xx refuses the push, 5xx leaves its outcome unknown.
+    Status(u16),
+    /// The connection is closed without an answer.
+    Dropped,
+    /// `success: false`.
+    NotAccepted,
+    /// 200 without the required fields.
+    Unreadable,
+    /// Never answered.
+    Hangs,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Job {
+    Succeeds,
+    Fails,
+    /// Never finishes.
+    Runs,
+    Status(u16),
+    /// The connection is closed without an answer.
+    Dropped,
 }
 
 struct Store {
@@ -41,10 +68,10 @@ struct Store {
     mu_locations_puts: Vec<Value>,
     mu_locations_fail_put: bool,
     mu_enabled: bool,
-    /// `candidate:push` answers 500 (the body is still recorded in `commits`).
-    commit_fail: bool,
-    /// `GET jobs/{id}` answers 500.
-    job_fail: bool,
+    /// How `candidate:push` answers (the body is always recorded in `commits`).
+    push: Push,
+    /// How `GET jobs/{id}` answers.
+    job: Job,
 }
 
 impl Default for Store {
@@ -72,8 +99,8 @@ impl Default for Store {
             mu_locations_puts: Vec::new(),
             mu_locations_fail_put: false,
             mu_enabled: true,
-            commit_fail: false,
-            job_fail: false,
+            push: Push::Accepted,
+            job: Job::Succeeds,
         }
     }
 }
@@ -304,15 +331,22 @@ async fn candidate_push(
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
     check_auth(&headers)?;
-    let mut store = state.lock().unwrap();
-    store.requests += 1;
-    store.log.push("POST candidate:push".into());
-    store.commits.push(body);
-    if store.commit_fail {
-        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    let push = {
+        let mut store = state.lock().unwrap();
+        store.requests += 1;
+        store.log.push("POST candidate:push".into());
+        store.commits.push(body);
+        store.push
+    };
+    match push {
+        Push::Status(code) => return Err(StatusCode::from_u16(code).unwrap()),
+        Push::Dropped => panic!("planned: the push connection drops"),
+        Push::Unreadable => return Ok(Json(json!({"message": "Commit enqueued"}))),
+        Push::Hangs => std::future::pending::<()>().await,
+        Push::Accepted | Push::NotAccepted => {}
     }
     Ok(Json(json!({
-        "success": true,
+        "success": push == Push::Accepted,
         "job_id": "4201",
         "message": "Commit enqueued"
     })))
@@ -327,8 +361,12 @@ async fn get_job(
     let mut store = state.lock().unwrap();
     store.requests += 1;
     store.log.push(format!("GET jobs/{job_id}"));
-    if store.job_fail {
-        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    let job = store.job;
+    drop(store);
+    match job {
+        Job::Status(code) => return Err(StatusCode::from_u16(code).unwrap()),
+        Job::Dropped => panic!("planned: the job connection drops"),
+        Job::Succeeds | Job::Fails | Job::Runs => {}
     }
     Ok(Json(json!({
         "data": [{
@@ -343,10 +381,10 @@ async fn get_job(
             "type_str": "CommitAndPush",
             "job_status": "2",
             "status_i": "2",
-            "status_str": "FIN",
+            "status_str": if job == Job::Runs { "ACT" } else { "FIN" },
             "job_result": "2",
             "result_i": "2",
-            "result_str": "OK",
+            "result_str": if job == Job::Fails { "FAIL" } else { "OK" },
             "percent": "100",
             "uname": "cid-100",
             "start_ts": "2026-12-19 15:00:00"
@@ -1153,7 +1191,7 @@ fn run_resume(fx: &WorkflowFx, resume: &str) -> Run {
 #[test]
 fn strata_deploy_failed_push_resumes_with_a_runnable_strata_commit() {
     let fx = WorkflowFx::start();
-    fx.state.lock().unwrap().commit_fail = true;
+    fx.state.lock().unwrap().push = Push::Status(400);
     let dir = write_files(
         &fx,
         "push-fails",
@@ -1187,7 +1225,7 @@ fn strata_deploy_failed_push_resumes_with_a_runnable_strata_commit() {
     );
 
     // The resume pushes the same request the failed push sent, and writes nothing else.
-    fx.state.lock().unwrap().commit_fail = false;
+    fx.state.lock().unwrap().push = Push::Accepted;
     let resumed = run_resume(&fx, receipt["resumeCommands"][0].as_str().unwrap());
     resumed.assert_success();
     assert_eq!(resumed.json()["job_id"], "4201", "{}", resumed.stdout);
@@ -1199,17 +1237,11 @@ fn strata_deploy_failed_push_resumes_with_a_runnable_strata_commit() {
     assert_eq!(store.mu_locations_puts.len(), 1);
 }
 
-#[test]
-fn strata_deploy_failed_commit_wait_resumes_with_a_runnable_strata_commit_wait() {
-    let fx = WorkflowFx::start();
-    fx.state.lock().unwrap().job_fail = true;
-    let dir = write_files(
-        &fx,
-        "wait-fails",
-        &[("tags.yaml", "tags:\n  - name: prod\n    color: Blue\n")],
-    );
+const TAGS_FILE: &str = "tags:\n  - name: prod\n    color: Blue\n";
 
-    let failed = fx.run(&[
+/// A deploy of one tag to `Remote Networks`, pushed with `--wait`.
+fn push_and_wait_args(dir: &std::path::Path) -> Vec<String> {
+    [
         "workflows",
         "strata-deploy",
         "--dir",
@@ -1223,27 +1255,35 @@ fn strata_deploy_failed_commit_wait_resumes_with_a_runnable_strata_commit_wait()
         "ops@example.com",
         "--wait",
         "--timeout",
-        "60",
+        "2",
         "--poll-interval",
         "1",
         "--output",
         "json",
-    ]);
+    ]
+    .map(str::to_owned)
+    .to_vec()
+}
+
+const REPUSH: &str = "airs --tenant prod strata commit --folder 'Remote Networks' --description 'Ops'\\'' wave' --admin ops@example.com --wait --timeout 2 --poll-interval 1";
+const WAIT: &str = "airs --tenant prod strata jobs wait 4201 --timeout 2 --poll-interval 1";
+
+#[test]
+fn strata_deploy_refused_push_with_wait_resumes_with_a_runnable_strata_commit_wait() {
+    let fx = WorkflowFx::start();
+    fx.state.lock().unwrap().push = Push::Status(400);
+    let dir = write_files(&fx, "push-refused", &[("tags.yaml", TAGS_FILE)]);
+    let args = push_and_wait_args(&dir);
+    let failed = fx.run(&args.iter().map(String::as_str).collect::<Vec<_>>());
     failed.assert_code(1);
     let receipt = failed.json();
-    assert_eq!(receipt["status"], "failed");
     assert_eq!(
         step_targets(&receipt, "commit_and_wait"),
         vec!["Remote Networks"]
     );
-    assert_eq!(
-        receipt["resumeCommands"],
-        json!([
-            "airs --tenant prod strata commit --folder 'Remote Networks' --description 'Ops'\\'' wave' --admin ops@example.com --wait --timeout 60 --poll-interval 1"
-        ])
-    );
+    assert_eq!(receipt["resumeCommands"], json!([REPUSH]));
 
-    fx.state.lock().unwrap().job_fail = false;
+    fx.state.lock().unwrap().push = Push::Accepted;
     let resumed = run_resume(&fx, receipt["resumeCommands"][0].as_str().unwrap());
     resumed.assert_success();
     assert_eq!(resumed.json()["job"]["data"][0]["status_str"], "FIN");
@@ -1255,6 +1295,285 @@ fn strata_deploy_failed_commit_wait_resumes_with_a_runnable_strata_commit_wait()
 }
 
 // ---------------------------------------------------------------------------
+// An accepted push is never repeated, and its job is always named (Forgejo #22)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn strata_deploy_failed_wait_names_the_job_and_never_pushes_again() {
+    for job in [Job::Runs, Job::Dropped, Job::Status(500)] {
+        let fx = WorkflowFx::start();
+        fx.state.lock().unwrap().job = job;
+        let dir = write_files(&fx, "wait-fails", &[("tags.yaml", TAGS_FILE)]);
+        let args = push_and_wait_args(&dir);
+        let failed = fx.run(&args.iter().map(String::as_str).collect::<Vec<_>>());
+        failed.assert_code(1);
+        let receipt = failed.json();
+        assert_eq!(receipt["status"], "failed");
+        assert_eq!(receipt["commitJobId"], "4201");
+        assert_eq!(receipt["resumeCommands"], json!([WAIT]));
+        let note = format!(
+            "The push was accepted as commit job 4201; do not push again. Wait for it with `{WAIT}`."
+        );
+        assert!(failed.stderr.contains(&note), "{}", failed.stderr);
+        assert!(receipt["steps"].to_string().contains(&note), "{receipt}");
+        assert!(!failed.stderr.contains("Re-run"), "{}", failed.stderr);
+
+        // The resume waits for the same job and pushes nothing.
+        fx.state.lock().unwrap().job = Job::Succeeds;
+        let resumed = run_resume(&fx, WAIT);
+        resumed.assert_success();
+        assert_eq!(resumed.json()["data"][0]["id"], "4201");
+        assert_eq!(fx.state.lock().unwrap().commits.len(), 1);
+    }
+}
+
+#[test]
+fn strata_deploy_failed_job_is_reported_and_neither_waits_nor_pushes_again() {
+    let fx = WorkflowFx::start();
+    fx.state.lock().unwrap().job = Job::Fails;
+    let dir = write_files(&fx, "job-fails", &[("tags.yaml", TAGS_FILE)]);
+    let args = push_and_wait_args(&dir);
+    let failed = fx.run(&args.iter().map(String::as_str).collect::<Vec<_>>());
+    failed.assert_code(1);
+    let receipt = failed.json();
+    assert_eq!(receipt["status"], "failed");
+    assert_eq!(receipt["commitJobId"], "4201");
+    assert_eq!(
+        receipt["resumeCommands"],
+        json!(["airs --tenant prod strata jobs get 4201"])
+    );
+    assert!(
+        failed
+            .stderr
+            .contains("Commit job 4201 finished with result 'FAIL'")
+            && failed.stderr.contains("waiting again does not help"),
+        "{}",
+        failed.stderr
+    );
+    run_resume(&fx, receipt["resumeCommands"][0].as_str().unwrap()).assert_success();
+    assert_eq!(fx.state.lock().unwrap().commits.len(), 1);
+}
+
+#[test]
+fn strata_deploy_unknown_push_outcome_looks_at_the_jobs_first() {
+    for push in [
+        Push::Status(500),
+        Push::Dropped,
+        Push::NotAccepted,
+        Push::Unreadable,
+    ] {
+        let fx = WorkflowFx::start();
+        fx.state.lock().unwrap().push = push;
+        let dir = write_files(&fx, "push-unknown", &[("tags.yaml", TAGS_FILE)]);
+        let args = push_and_wait_args(&dir);
+        let failed = fx.run(&args.iter().map(String::as_str).collect::<Vec<_>>());
+        failed.assert_code(1);
+        let receipt = failed.json();
+        assert!(receipt.get("commitJobId").is_none(), "{receipt}");
+        assert_eq!(
+            receipt["resumeCommands"],
+            json!(["airs --tenant prod strata jobs list"])
+        );
+        for text in [
+            "Look for its job with `airs --tenant prod strata jobs list` before pushing again."
+                .to_owned(),
+            format!("If there is no such job, push with `{REPUSH}`."),
+        ] {
+            assert!(failed.stderr.contains(&text), "{}", failed.stderr);
+        }
+        assert!(!failed.stderr.contains("Re-run"), "{}", failed.stderr);
+        assert_eq!(fx.state.lock().unwrap().commits.len(), 1);
+    }
+}
+
+#[test]
+fn strata_deploy_signal_during_the_push_names_the_job_list() {
+    for (signal, code) in [("INT", 130), ("TERM", 143)] {
+        let fx = WorkflowFx::start();
+        fx.state.lock().unwrap().push = Push::Hangs;
+        let dir = write_files(&fx, "push-signal", &[("tags.yaml", TAGS_FILE)]);
+        let args = push_and_wait_args(&dir);
+        let running = spawn(
+            &airs(),
+            &fx.sandbox,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+            &RunOptions::new().expect_signal(),
+        );
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while fx.state.lock().unwrap().commits.is_empty() {
+            assert!(Instant::now() < deadline, "the push never started");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        running.send_signal(signal);
+        let out = running.wait();
+        out.assert_code(code);
+        assert_eq!(out.stdout, "");
+        assert_eq!(
+            out.stderr,
+            "\n  ✗ Error: Interrupted; the push may have been accepted (outcome unknown). Look for its job with `airs --tenant prod strata jobs list` before pushing again.\n\n"
+        );
+        assert_eq!(fx.state.lock().unwrap().commits.len(), 1);
+    }
+}
+
+/// A receipt that cannot be written never hides the job or the first failure.
+#[cfg(target_os = "linux")]
+#[test]
+fn strata_deploy_names_the_job_when_the_receipt_is_lost() {
+    let lost = "AISEC_SDK_ERROR:Output could not be written to stdout";
+    for job in [Job::Runs, Job::Succeeds] {
+        let fx = WorkflowFx::start();
+        fx.state.lock().unwrap().job = job;
+        let dir = write_files(&fx, "receipt-lost", &[("tags.yaml", TAGS_FILE)]);
+        let args = push_and_wait_args(&dir);
+        let failed = run(
+            &airs(),
+            &fx.sandbox,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+            &RunOptions::new().full_stdout(),
+        );
+        failed.assert_code(1);
+        let note = format!(
+            "    The push was accepted as commit job 4201; do not push again. Wait for it with `{WAIT}`.\n"
+        );
+        let expected = if job == Job::Runs {
+            format!("\n  ✗ Error: AISEC_SDK_ERROR:Request timed out after 2s\n{note}    {lost}\n\n")
+        } else {
+            format!("\n  ✗ Error: {lost}\n{note}\n")
+        };
+        assert_eq!(failed.stderr, expected);
+        assert_eq!(fx.state.lock().unwrap().commits.len(), 1);
+    }
+}
+
+#[test]
+fn strata_deploy_signal_during_the_wait_names_the_job() {
+    for (signal, code) in [("INT", 130), ("TERM", 143)] {
+        let fx = WorkflowFx::start();
+        fx.state.lock().unwrap().job = Job::Runs;
+        let dir = write_files(&fx, "wait-signal", &[("tags.yaml", TAGS_FILE)]);
+        let mut args = push_and_wait_args(&dir);
+        let timeout = args.iter().position(|arg| arg == "--timeout").unwrap() + 1;
+        args[timeout] = "60".to_owned();
+        let running = spawn(
+            &airs(),
+            &fx.sandbox,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+            &RunOptions::new().expect_signal(),
+        );
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !fx
+            .state
+            .lock()
+            .unwrap()
+            .log
+            .contains(&"GET jobs/4201".to_owned())
+        {
+            assert!(Instant::now() < deadline, "the wait never started");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        running.send_signal(signal);
+        let out = running.wait();
+        out.assert_code(code);
+        assert_eq!(out.stdout, "");
+        assert_eq!(
+            out.stderr,
+            "\n  ✗ Error: Interrupted; the push was accepted as commit job 4201; do not push again. Wait for it with `airs --tenant prod strata jobs wait 4201 --timeout 60 --poll-interval 1`.\n\n"
+        );
+        assert_eq!(fx.state.lock().unwrap().commits.len(), 1);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The push options are checked first and survive a resume (Forgejo #23, #24)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn strata_deploy_checks_the_push_options_before_any_request() {
+    let fx = WorkflowFx::start();
+    let dir = write_files(&fx, "bad-push", &[("tags.yaml", TAGS_FILE)]);
+    let long = "x".repeat(256);
+    for (flag, value) in [
+        ("--description", ""),
+        ("--description", long.as_str()),
+        ("--description", "a\nb"),
+        ("--admin", "a\nb"),
+        ("--commit-folder", "a\nb"),
+    ] {
+        for dry_run in [false, true] {
+            let mut args = vec![
+                "workflows",
+                "strata-deploy",
+                "--dir",
+                dir.to_str().unwrap(),
+                "--folder",
+                "Texas",
+                "--commit",
+                flag,
+                value,
+            ];
+            if dry_run {
+                args.push("--dry-run");
+            }
+            let refused = fx.run(&args);
+            refused.assert_code(2);
+            assert!(
+                refused.stderr.contains(&format!("Invalid {flag}: ")),
+                "{}",
+                refused.stderr
+            );
+        }
+    }
+    assert_eq!(fx.state.lock().unwrap().requests, 0);
+}
+
+#[test]
+fn strata_deploy_resume_after_a_failed_load_keeps_every_option() {
+    let fx = WorkflowFx::start();
+    fx.state.lock().unwrap().mu_locations_fail_put = true;
+    let dir = write_files(&fx, "all-options", &[("locations.yaml", LOCATIONS_FILE)]);
+    let failed = fx.run(&[
+        "workflows",
+        "strata-deploy",
+        "--dir",
+        dir.to_str().unwrap(),
+        "--position",
+        "post",
+        "--commit",
+        "--commit-folder",
+        r"Austin\, TX,Dallas",
+        "--description",
+        "wave 2",
+        "--admin",
+        r"Ops\, Sec",
+        "--wait",
+        "--timeout",
+        "60",
+        "--poll-interval",
+        "1",
+        "--output",
+        "json",
+    ]);
+    failed.assert_code(1);
+    let receipt = failed.json();
+    let resume = receipt["resumeCommands"][0].as_str().unwrap();
+    assert!(
+        resume.ends_with(
+            r"--position post --on-conflict update --commit --commit-folder 'Austin\, TX' --commit-folder Dallas --description 'wave 2' --admin 'Ops\, Sec' --wait --timeout 60 --poll-interval 1"
+        ),
+        "{resume}"
+    );
+
+    fx.state.lock().unwrap().mu_locations_fail_put = false;
+    run_resume(&fx, resume).assert_success();
+    let store = fx.state.lock().unwrap();
+    assert_eq!(store.commits.len(), 1);
+    assert_eq!(store.commits[0]["folders"], json!(["Austin, TX", "Dallas"]));
+    assert_eq!(store.commits[0]["admin"], json!(["Ops, Sec"]));
+    assert_eq!(store.commits[0]["description"], "wave 2");
+}
+
+// ---------------------------------------------------------------------------
 // Recovery commands keep the tenant the run used (9.8.1 review, Forgejo #20)
 // ---------------------------------------------------------------------------
 
@@ -1262,7 +1581,7 @@ fn strata_deploy_failed_commit_wait_resumes_with_a_runnable_strata_commit_wait()
 fn strata_deploy_recovery_commands_keep_the_explicit_tenant() {
     let fx = WorkflowFx::start();
     let (dev, _dev_server) = fx.add_active_dev_tenant();
-    fx.state.lock().unwrap().commit_fail = true;
+    fx.state.lock().unwrap().push = Push::Status(400);
     let dir = write_files(
         &fx,
         "two-tenants",
@@ -1298,7 +1617,7 @@ fn strata_deploy_recovery_commands_keep_the_explicit_tenant() {
 
     // Pasted as printed (with `dev` still active), the resume pushes `prod` again and
     // never reaches `dev`.
-    fx.state.lock().unwrap().commit_fail = false;
+    fx.state.lock().unwrap().push = Push::Accepted;
     let resumed = run_resume(&fx, receipt["resumeCommands"][0].as_str().unwrap());
     resumed.assert_success();
     assert_eq!(fx.state.lock().unwrap().commits.len(), 2);

@@ -2,6 +2,7 @@
 //! `airs strata jobs` shortcuts): candidate push commits, job polling, local config XML
 //! downloads, and live device operational queries.
 
+use super::push::{self, JobWait};
 use super::{parse_positive_secs, validate_ref};
 use crate::cli::{
     CommitArgs, DeviceDispatchArgs, DeviceJobStatusArgs, DeviceOpsCommand, JobsCommand,
@@ -99,35 +100,14 @@ pub enum OperationsPlan {
 }
 
 pub fn plan_commit(args: &CommitArgs, output: Option<Format>) -> Result<OperationsPlan, CliError> {
-    let folders = parse_list(&args.folders);
-    if folders.is_empty()
-        || folders
-            .iter()
-            .any(|f| f.trim().is_empty() || f.chars().any(char::is_control))
-    {
+    let folders = push::parse_names(&args.folders);
+    if folders.is_empty() || folders.iter().any(|f| f.chars().any(char::is_control)) {
         return Err(CliError::usage(
             "At least one non-empty --folder is required for `strata commit`",
         ));
     }
-    let desc_len = args.description.chars().count();
-    if args.description.trim().is_empty()
-        || desc_len == 0
-        || desc_len > 255
-        || args.description.chars().any(char::is_control)
-    {
-        return Err(CliError::usage(
-            "Invalid --description: commit description must be 1-255 characters without control characters",
-        ));
-    }
-    let admins = parse_list(&args.admins);
-    if admins
-        .iter()
-        .any(|a| a.trim().is_empty() || a.chars().any(char::is_control))
-    {
-        return Err(CliError::usage(
-            "Invalid --admin: admin principal must be non-empty without control characters",
-        ));
-    }
+    push::check_description(&args.description)?;
+    let admins = push::parse_admins(&args.admins)?;
     let timeout = parse_positive_secs("--timeout", args.timeout.as_deref(), 300)?;
     let poll_interval = parse_positive_secs("--poll-interval", args.poll_interval.as_deref(), 5)?;
     Ok(OperationsPlan::Commit {
@@ -322,17 +302,15 @@ pub async fn run(invocation: &mut Invocation, plan: OperationsPlan) -> Result<()
                 .admin(effective_admins)
                 .build()
                 .map_err(|_| CliError::usage("Invalid commit request parameters"))?;
-            let opts = read_options()?;
-            if wait {
-                let poll = JobPollOptions::new()
-                    .timeout(timeout)
-                    .poll_interval(poll_interval);
-                let (commit_resp, final_job) = conn
-                    .clients
-                    .strata
-                    .commit_and_wait(&req, &poll, Some(&opts))
+            let wait = wait.then_some(JobWait {
+                timeout,
+                poll_interval,
+            });
+            let (commit_resp, final_job) =
+                push::push(invocation, &conn.clients.strata, &req, wait, &conn.tenant)
                     .await
-                    .map_err(|e| map_error(invocation, &e, Operation::Write, timeout))?;
+                    .map_err(|failure| failure.error)?;
+            if wait.is_some() {
                 let combined = serde_json::json!({
                     "commit": commit_resp,
                     "job": final_job,
@@ -345,14 +323,6 @@ pub async fn run(invocation: &mut Invocation, plan: OperationsPlan) -> Result<()
                     &combined,
                 )
             } else {
-                let commit_resp = conn
-                    .clients
-                    .strata
-                    .commit(&req, Some(&opts))
-                    .await
-                    .map_err(|e| {
-                        map_error(invocation, &e, Operation::Write, SINGLE_REQUEST_BUDGET)
-                    })?;
                 render_item(
                     &mut invocation.output,
                     format,
@@ -433,7 +403,16 @@ pub async fn run(invocation: &mut Invocation, plan: OperationsPlan) -> Result<()
                 "Strata Operations — Job Finished",
                 &job_id,
                 &status,
+            )?;
+            // The job is printed either way. A script that continues an interrupted
+            // `commit --wait` with this command must not take a failed job for a success.
+            push::check_result(
+                invocation,
+                "Job",
+                invocation.secrets.scrub(&job_id),
+                &status,
             )
+            .map_err(|error| invocation.output.commit_failed(error))
         }
         OperationsPlan::LocalConfigList { device, output } => {
             let format = output::resolve_tenant_default(output, default_output);

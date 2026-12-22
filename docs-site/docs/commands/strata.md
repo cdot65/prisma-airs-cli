@@ -62,6 +62,16 @@ airs strata operations local-config download --device 001234567890 --config-vers
 airs strata operations device route-table --device 001234567890 --wait --output json
 ```
 
+`commit --wait` pushes once and then waits for the job. If the wait fails or is interrupted, the
+push is not lost: the error names the job and the `airs --tenant <name> strata jobs wait <job-id>`
+command that continues the wait, so do not push again. A job that finishes with a result other than
+`OK` exits `1`, in `commit --wait` and in `jobs wait`, which prints the job first (`jobs get` only shows
+a job and exits `0`). If it is unknown whether the push was accepted, the error names
+`airs --tenant <name> strata jobs list`: look there before you push again.
+
+`--folder` and `--admin` separate names at a comma. Write `\,` for a comma inside a name and `\\` for
+a backslash: `--folder 'Austin\, TX,Dallas'` names two folders.
+
 ### Objects (`airs strata objects`)
 
 Manage all 19 Strata Cloud Manager object types with full ad-hoc flags, read-modify-write list
@@ -251,14 +261,18 @@ read-only field). These join the `--folder` folder without duplicates. An explic
 before any write and asks for `--commit-folder`. A failed run's `resumeCommands` start at the
 failed key and pass the derived folders as `--commit-folder`. Every recovery command names the run's
 tenant (`airs --tenant <name> …`), so it reaches that tenant even after `airs tenant switch`.
-When only the push fails, every resource is already written, so the resume command is
-`airs --tenant <name> strata commit` with the same folders and description, the `--admin` values you passed, and with `--wait` any non-default
-`--timeout`/`--poll-interval`, each word quoted for a POSIX shell:
+It also keeps `--position`, `--description`, `--admin`, `--wait` and the timeouts of the failed run.
+When Strata refuses the push, every resource is already written, so the resume command is
+`airs --tenant <name> strata commit` with the same folders and description, the `--admin` values you
+passed, and with `--wait` any non-default `--timeout`/`--poll-interval`, each word quoted for a POSIX
+shell. When the push was accepted but the wait failed, `commitJobId` holds the job and the resume
+command is `airs --tenant <name> strata jobs wait <job-id>`. When the outcome of the push is unknown,
+it is `airs --tenant <name> strata jobs list`:
 
 ```sh
 airs workflows strata-deploy --dir ./prisma-access --commit --wait --output json
 airs workflows strata-deploy --file shared-infra=shared-infra.yaml --file locations=locations.yaml --dry-run --output json
-# resume printed when only the push failed (tenant prod):
+# resume printed when Strata refused the push (tenant prod):
 airs --tenant prod strata commit --folder Shared --folder 'Mobile Users' --description 'Deploy Prisma Access' --wait
 ```
 

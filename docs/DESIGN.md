@@ -169,7 +169,9 @@ error never needs a selected tenant, never causes an HTTP request and never writ
   the `HTTP <status>` line, and only that line: it appears exactly when the block has an
   `HTTP <status>` line and `--debug` is off. Under `--debug` it is omitted, because the
   notice already named the log (D69). The Rust-only detail lines (`Request ID: …`,
-  `Outcome unknown: …`) come after it.
+  `Outcome unknown: …`) come after it. Exception: a Strata push that was, or may have been,
+  accepted (§24) prints its `HTTP <status>` as a detail line without the hint, because
+  running the same command again would push again.
 - Usage error (exit 2) found by our own validation: `"\n  ✗ <message>\n\n"` on stderr.
 - clap parse errors and help: clap's standard rendering (help → stdout exit 0;
   errors → stderr exit 2). Running a command group with no subcommand prints that
@@ -214,6 +216,7 @@ error never needs a selected tenant, never causes an HTTP request and never writ
   without an app name prints the apps that succeeded and exits 1 when one failed, `runtime sessions list --all`
   prints its first items and exits 1 at its item or page cap, `runtime report` follows the environment
   report's rule, and `runtime profiles restore` prints its result and exits 1 when it did not complete (§18).
+  `strata jobs wait` prints the finished job and exits 1 when its result is not `OK` (§24).
 
 ### 2.3 Global flags
 
@@ -18589,3 +18592,55 @@ that does not complete renders the receipt with status `failed` and the remainin
 Resume commands quote shell-unsafe arguments, repeat `--tenant` when it was given, never
 carry the credential (a key file is repeated by path), and print `<url>` for a base URL
 with credentials, a query or a fragment. Interruptions name the changes already made.
+
+## 24. Strata candidate push and its recovery (9.8.2, issues #22, #23, #24)
+
+`airs strata commit` and `airs workflows strata-deploy --commit` share
+`src/commands/strata/push.rs`. The command behaviour is in
+[STRATA_CLI_DESIGN.md](STRATA_CLI_DESIGN.md) §4.6 and §4.7; this section fixes the texts.
+
+**Checks (exit 2, before the tenant is read, `--dry-run` included).** With `--commit`,
+`strata-deploy` checks `--description` as `strata commit` does: `Invalid --description:
+commit description must be 1-255 characters without control characters`. A control
+character in `--admin` is refused by both (`Invalid --admin: admin principal must be
+non-empty without control characters`), and in `--commit-folder` by `strata-deploy`
+(`Invalid --commit-folder: folder names cannot contain control characters`).
+
+**One push, then the wait.** The push is one `POST …/candidate:push`, never repeated by the
+CLI. `--wait` then polls the job (the SDK's `commit_and_wait` is these two calls). A failure
+prints its §6 message and one detail line, exits 1 and leaves the stdout of `strata commit`
+empty. `<airs>` is `airs --tenant <name>`:
+
+| Failure | Detail line | Recovery command |
+|---------|-------------|------------------|
+| push refused (3xx, 4xx) or not sent | none | the same push |
+| push outcome unknown (5xx, connection lost, timeout) | ``The push may have been accepted (outcome unknown). Look for its job with `<airs> strata jobs list` before pushing again.`` | `<airs> strata jobs list` |
+| 2xx that cannot be read | `The push was accepted, but its job ID could not be read. Look for …` | `<airs> strata jobs list` |
+| `success: false` (`Strata did not accept the push: <message>`) | `The push was answered with success=false. Look for …` | `<airs> strata jobs list` |
+| no job ID (`Strata returned no job ID for the push`) | `The push was accepted. Look for …` | `<airs> strata jobs list` |
+| the wait failed (timeout, connection, HTTP error) | ``The push was accepted as commit job <id>; do not push again. Wait for it with `<airs> strata jobs wait <id> --timeout <s> --poll-interval <s>`.`` | that `jobs wait` command |
+| the job finished with a result other than `OK` (`Commit job <id> finished with result '<result>'`) | ``The push was accepted, but its job did not succeed; waiting again does not help. See the job with `<airs> strata jobs get <id>`, and correct the cause before pushing again.`` | `<airs> strata jobs get <id>` |
+
+An `HTTP <status>` line of these failures has no `Re-run with --debug` hint, except for a
+refused push: the same command would push again.
+
+**Lost output.** When stdout cannot be written (§2.2), the failure keeps the job. After a
+successful push, `Output could not be written to stdout` is followed by the detail line of
+the wait row above. After a failed step of `strata-deploy`, the step's own failure is
+reported and the output failure is its last detail line. A signal during the final write
+reports `the output was not completely written; the push was accepted as commit job <id>; …`.
+
+**`strata jobs wait`** prints the finished job and exits 1 with `Job <id> finished with
+result '<result>'` when the result is not `OK` (any job type), so that the printed recovery
+command never makes a failed commit look like a success. `strata jobs get` exits 0.
+
+**Interruption (130 / 143).** Once the push is accepted the context is the wait line above,
+starting `the push was accepted as commit job <id>; …`. While the push is in flight it is
+`the push may have been accepted (outcome unknown). Look for …`. Before it is sent,
+`strata commit` reports `nothing was changed` and `strata-deploy` reports ``every resource was
+written, but nothing was pushed. Push with `<command>`.``
+
+**Names with a comma.** `--folder` and `--admin` of `strata commit`, and `--commit-folder`
+and `--admin` of `strata-deploy`, separate names at a comma. `\,` is a comma inside a name
+and `\\` a backslash; every other character is itself (a quote or bracket does not hide a
+comma, and `CORP\ops` needs no escape). Printed commands escape both.

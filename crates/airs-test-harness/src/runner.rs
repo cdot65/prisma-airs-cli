@@ -71,6 +71,8 @@ pub struct RunOptions {
     /// Do not read stdout until the child has exited (a stalled reader: once the pipe
     /// buffer is full the child's writes block).
     pub stall_stdout: bool,
+    /// Give the child `/dev/full` as stdout (see [`RunOptions::full_stdout`]).
+    pub full_stdout: bool,
     /// Do not read stderr until [`Running::release_stderr`] or [`Running::wait`] (a
     /// stalled reader: once the pipe buffer is full the child's stderr writes block, so a
     /// signal can be sent while the child is between two known steps).
@@ -112,6 +114,7 @@ impl Default for RunOptions {
             extra_secrets: Vec::new(),
             stdout_limit: None,
             stall_stdout: false,
+            full_stdout: false,
             stall_stderr: false,
             fill_stderr: false,
             check_unchanged: true,
@@ -167,6 +170,12 @@ impl RunOptions {
     /// Never reads stdout while the child runs (see [`RunOptions::stall_stdout`]).
     pub fn stall_stdout(mut self) -> Self {
         self.stall_stdout = true;
+        self
+    }
+
+    /// Gives the child `/dev/full` as stdout, so every write fails with `ENOSPC` (Linux).
+    pub fn full_stdout(mut self) -> Self {
+        self.full_stdout = true;
         self
     }
 
@@ -577,7 +586,12 @@ pub(crate) fn spawn_with(
         .env_clear()
         .envs(&env)
         .current_dir(sandbox.cwd())
-        .stdout(Stdio::piped());
+        .stdout(if options.full_stdout {
+            let full = std::fs::OpenOptions::new().write(true).open("/dev/full");
+            Stdio::from(full.expect("/dev/full"))
+        } else {
+            Stdio::piped()
+        });
     match terminal {
         Some(Terminal {
             stdin,

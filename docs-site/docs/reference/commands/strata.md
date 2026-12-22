@@ -46,11 +46,11 @@ Push candidate configuration changes to Strata Cloud Manager (shortcut for `stra
 Usage: airs strata commit [OPTIONS] --description <text>
 
 Options:
-      --folder <folder>       Target folder(s) to push (repeatable or comma-separated)
+      --folder <folder>       Target folder(s) to push (repeatable or comma-separated; write `\,` for a comma inside a name and `\\` for a backslash)
       --output <format>       Output format: pretty, table, json
       --description <text>    Commit description (1-255 characters)
       --quiet                 Suppress status and decorative output (data and errors still print)
-      --admin <admin>         Admin principal(s) whose candidate changes to include (repeatable or comma-separated; defaults to tenant mgmtClientId or "all")
+      --admin <admin>         Admin principal(s) whose candidate changes to include (repeatable or comma-separated; write `\,` for a comma inside a name and `\\` for a backslash; defaults to tenant mgmtClientId or "all")
       --debug                 Write redacted API diagnostics to a private JSONL file
       --tenant <name>         Use this registered tenant for one invocation without changing the selection
       --wait                  Wait for the commit job to finish (`status_str == "FIN"`)
@@ -69,7 +69,7 @@ Usage: airs strata jobs [OPTIONS] [COMMAND]
 Commands:
   list  List configuration jobs
   get   Fetch status for a single job ID
-  wait  Poll a job ID until it finishes (`status_str == "FIN"`)
+  wait  Poll a job ID until it finishes (`status_str == "FIN"`); exits 1 when its result is not `OK`
   help  Print this message or the help of the given subcommand(s)
 
 Options:
@@ -119,7 +119,7 @@ Options:
 ### airs strata jobs wait
 
 ```text
-Poll a job ID until it finishes (`status_str == "FIN"`)
+Poll a job ID until it finishes (`status_str == "FIN"`); exits 1 when its result is not `OK`
 
 Usage: airs strata jobs wait [OPTIONS] <job-id>
 
@@ -1114,11 +1114,11 @@ Push candidate configuration changes to Strata Cloud Manager
 Usage: airs strata operations commit [OPTIONS] --description <text>
 
 Options:
-      --folder <folder>       Target folder(s) to push (repeatable or comma-separated)
+      --folder <folder>       Target folder(s) to push (repeatable or comma-separated; write `\,` for a comma inside a name and `\\` for a backslash)
       --output <format>       Output format: pretty, table, json
       --description <text>    Commit description (1-255 characters)
       --quiet                 Suppress status and decorative output (data and errors still print)
-      --admin <admin>         Admin principal(s) whose candidate changes to include (repeatable or comma-separated; defaults to tenant mgmtClientId or "all")
+      --admin <admin>         Admin principal(s) whose candidate changes to include (repeatable or comma-separated; write `\,` for a comma inside a name and `\\` for a backslash; defaults to tenant mgmtClientId or "all")
       --debug                 Write redacted API diagnostics to a private JSONL file
       --tenant <name>         Use this registered tenant for one invocation without changing the selection
       --wait                  Wait for the commit job to finish (`status_str == "FIN"`)
@@ -1137,7 +1137,7 @@ Usage: airs strata operations jobs [OPTIONS] [COMMAND]
 Commands:
   list  List configuration jobs
   get   Fetch status for a single job ID
-  wait  Poll a job ID until it finishes (`status_str == "FIN"`)
+  wait  Poll a job ID until it finishes (`status_str == "FIN"`); exits 1 when its result is not `OK`
   help  Print this message or the help of the given subcommand(s)
 
 Options:
@@ -1187,7 +1187,7 @@ Options:
 #### airs strata operations jobs wait
 
 ```text
-Poll a job ID until it finishes (`status_str == "FIN"`)
+Poll a job ID until it finishes (`status_str == "FIN"`); exits 1 when its result is not `OK`
 
 Usage: airs strata operations jobs wait [OPTIONS] <job-id>
 

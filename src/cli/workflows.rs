@@ -142,13 +142,13 @@ pub struct WorkflowStrataDeployArgs {
     /// Push candidate configuration after loading resources
     #[arg(long)]
     pub commit: bool,
-    /// Folder(s) to commit, replacing the derived ones (`--folder` / `strataDefaultFolder`, plus `Mobile Users` and the shared infrastructure settings folder for Prisma Access keys; repeatable)
+    /// Folder(s) to commit, replacing the derived ones (`--folder` / `strataDefaultFolder`, plus `Mobile Users` and the shared infrastructure settings folder for Prisma Access keys; repeatable or comma-separated; write `\,` for a comma inside a name and `\\` for a backslash)
     #[arg(long, value_name = "folder")]
     pub commit_folder: Vec<String>,
-    /// Commit description (used with `--commit`)
+    /// Commit description (1-255 characters; used with `--commit`)
     #[arg(long, value_name = "text")]
     pub description: Option<String>,
-    /// Admin email(s) to commit (used with `--commit`, repeatable)
+    /// Admin email(s) to commit (used with `--commit`; repeatable or comma-separated; write `\,` for a comma inside a name and `\\` for a backslash)
     #[arg(long, value_name = "email")]
     pub admin: Vec<String>,
     /// Wait for the commit job to finish (requires `--commit`)

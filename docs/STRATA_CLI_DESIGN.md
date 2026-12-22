@@ -6,6 +6,7 @@
 - **Amended (9.8.0, `scm-sdk` 0.10.0, Forgejo `cdot.io/prisma-airs-cli#5`):** 96 services. Adds `deployment shared-infrastructure-settings`, `mobile-agent locations` and `mobile-agent enablement`, and makes `mobile-agent auth-settings` name-addressed (no `/{id}` routes).
 - **Amended (9.8.0, Forgejo `cdot.io/prisma-airs-cli#11`):** `backup`/`load` for the `shared-infrastructure-settings` and `mobile-agent locations` singletons (§4.5), and a Prisma Access tier in `workflows strata-deploy` (§4.6).
 - **Amended (9.8.1, Forgejo `cdot.io/prisma-airs-cli#18`):** the singleton `update` checks its request against the SDK model before `--dry-run` and before any prompt, `shared-infrastructure-settings update` sends no `PUT` when nothing changes, `auth-settings` refuses a rename and gates `delete` while planning, a failed `strata-deploy` push resumes with `airs strata commit` (§4.6), and printed URL userinfo is redacted.
+- **Amended (9.8.2, Forgejo `cdot.io/prisma-airs-cli#22`, `#23`, `#24`):** a push and the wait for its job are separate steps, so every failure after an accepted push names the job and never pushes again; `strata-deploy` checks the push options first and keeps every option in its resume; `\,` is a comma inside a folder or admin name (§4.6, §4.7).
 
 ---
 
@@ -188,9 +189,20 @@ In all four modes, secret values are **always redacted** in `--debug` JSONL logs
   - the `folder` that a live read of the shared infrastructure settings reports (a read-only field), read before any write.
 
   The list keeps that order and drops duplicates. If no folder can be derived, the run exits `2` before any write and asks for `--commit-folder`. Folder names are never guessed.
-- **Resume.** A failed run's `resumeCommands` start at the failed key. When the bundle has Prisma Access keys, they pass the derived commit folders as `--commit-folder`. Every word is POSIX-quoted when it needs to be (for example `'Mobile Users'`).
+- **Resume.** A failed run's `resumeCommands` start at the failed key. When the bundle has Prisma Access keys, they pass the derived commit folders as `--commit-folder`. Every word is POSIX-quoted when it needs to be (for example `'Mobile Users'`). From 9.8.2 they also carry every option that changes what the rest of the run does: `--position` (when `post`), `--description`, `--admin`, `--wait`, and a non-default `--timeout`/`--poll-interval`. `--on-conflict skip` and `update` are kept; `error` resumes as `update`, because the failed file may be partly loaded.
+- **Push options (9.8.2).** With `--commit`, `--description`, `--admin` and `--commit-folder` are checked while planning (exit `2`, `--dry-run` too), before the tenant is read.
 - **Tenant (9.8.1).** Every recovery or hint command the workflow prints (load and push resumes, the `strata jobs wait` hint, the Mobile Users enablement and locations-load hints) starts `airs --tenant <name>`: the tenant the run loaded, or an explicit `--tenant` on the offline paths. A command pasted later then reaches that tenant whatever `airs tenant switch` has made active.
-- **Push failures (9.8.1).** When only the push fails (`commit`, or `commit_and_wait`), every resource is already written, so the one resume command is `airs --tenant <name> strata commit` with the folders the push carried, the `--description`, the `--admin` values the user passed (without one, `strata commit` applies the same `mgmtClientId`-else-`all` default) and, with `--wait`, `--wait` plus any `--timeout`/`--poll-interval` that differs from the 300 s / 5 s defaults. A value that starts with `-` is written `--flag=value`. 9.8.0 printed a `strata-deploy` without `--file`/`--dir` (exit `2`) for the push and Rust debug quoting for the wait. A folder or admin name holding a comma cannot round-trip, because `strata commit` splits those lists on commas.
+- **Push failures (9.8.1, changed in 9.8.2).** The receipt's one `resumeCommands` entry depends on what became of the push:
+  - **Refused or not sent:** every resource is already written, so it is `airs --tenant <name> strata commit` with the folders the push carried, the `--description`, the `--admin` values the user passed (without one, `strata commit` applies the same `mgmtClientId`-else-`all` default) and, with `--wait`, `--wait` plus any `--timeout`/`--poll-interval` that differs from the 300 s / 5 s defaults. A value that starts with `-` is written `--flag=value`.
+  - **Accepted, but the wait failed:** `commitJobId` holds the job, and the entry is `airs --tenant <name> strata jobs wait <id> --timeout <s> --poll-interval <s>` with the values used. It never pushes again.
+  - **The job finished without `OK`:** `commitJobId` holds the job, and the entry is `airs --tenant <name> strata jobs get <id>`.
+  - **Outcome unknown:** the entry is `airs --tenant <name> strata jobs list`. The step detail and stderr add ``If there is no such job, push with `<strata commit …>`.``
+
+### 4.7 Candidate push: job ID, wait and names (9.8.2)
+- `strata commit --wait` and `strata-deploy --commit --wait` push once, then wait for the job. The job ID is known as soon as the push is accepted, and every later failure names it, an interruption included. The texts are in [DESIGN.md](DESIGN.md) §24.
+- A finished job is a success only when its result is `OK`; any other result exits `1` (before 9.8.2 it exited `0`). `strata jobs wait` applies the same rule: it prints the finished job and exits `1` when the result is not `OK` (before 9.8.2 it exited `0`). `strata jobs get` prints a job whatever its result and exits `0`.
+- An answer with `success: false` or without a job ID exits `1`, with or without `--wait`.
+- Folder and admin names separate at a comma; `\,` is a comma inside a name and `\\` a backslash. Printed commands escape both, so they name the same folders and admins.
 
 ---
 
@@ -233,7 +245,7 @@ Add a 10th check to `airs doctor` / `scm doctor`:
 | `variables` | `variable` | `folder` | `strata.variables()` |
 
 ### `strata operations` + Direct `strata commit` / `strata jobs` (Wave 1)
-- `scm strata commit` / `scm strata operations commit` — `--folder <name>` (repeatable), `--description <text>`, `--admin <email>` (repeatable), `--wait`, `--timeout <secs>`
+- `scm strata commit` / `scm strata operations commit` — `--folder <name>` (repeatable), `--description <text>`, `--admin <email>` (repeatable), `--wait`, `--timeout <secs>`, `--poll-interval <secs>` (§4.7)
 - `scm strata jobs <list|get|wait>` / `scm strata operations jobs <list|get|wait>`
 - `scm strata operations local-config <list|download>` (`--device <serial>`, `--version <n>`, `--output-file <path>`)
 - `scm strata operations device <route-table|fib-table|dns-proxy|interfaces|rules|bgp-policy-export|logging-service-status|job-status>` (`--device <serial>` 1–5 serials, `--wait`, `--timeout`)
@@ -344,3 +356,4 @@ Add a 10th check to `airs doctor` / `scm doctor`:
 | **9.8.0** | `scm-sdk` 0.10.0: `deployment shared-infrastructure-settings`, `mobile-agent locations`, `mobile-agent enablement`, name-addressed `auth-settings`. | Forgejo `cdot.io/prisma-airs-cli#5` |
 | **9.8.0** | `backup`/`load` for the `shared-infrastructure-settings` and `mobile-agent locations` singletons (§4.5), and the Prisma Access tier of `workflows strata-deploy` (§4.6). `enablement` stays out: it is a one-way action. | Forgejo `cdot.io/prisma-airs-cli#11` |
 | **9.8.1** | Post-release hardening: SDK-model checks before `--dry-run` and prompts, no-op `PUT` skipped, `auth-settings` rename refusal and plan-time `delete` gate, runnable `strata commit` resume for a failed push, tenant-pinned recovery commands, URL userinfo redaction. | Forgejo `cdot.io/prisma-airs-cli#18`, `#20` |
+| **9.8.2** | The commit job ID survives a failed wait and nothing is pushed twice, push options checked before any write and kept in the resume, commas in folder and admin names (§4.6, §4.7). | Forgejo `cdot.io/prisma-airs-cli#22`, `#23`, `#24` |

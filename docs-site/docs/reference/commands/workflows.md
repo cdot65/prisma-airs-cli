@@ -91,11 +91,11 @@ Options:
       --commit
           Push candidate configuration after loading resources
       --commit-folder <folder>
-          Folder(s) to commit, replacing the derived ones (`--folder` / `strataDefaultFolder`, plus `Mobile Users` and the shared infrastructure settings folder for Prisma Access keys; repeatable)
+          Folder(s) to commit, replacing the derived ones (`--folder` / `strataDefaultFolder`, plus `Mobile Users` and the shared infrastructure settings folder for Prisma Access keys; repeatable or comma-separated; write `\,` for a comma inside a name and `\\` for a backslash)
       --description <text>
-          Commit description (used with `--commit`)
+          Commit description (1-255 characters; used with `--commit`)
       --admin <email>
-          Admin email(s) to commit (used with `--commit`, repeatable)
+          Admin email(s) to commit (used with `--commit`; repeatable or comma-separated; write `\,` for a comma inside a name and `\\` for a backslash)
       --wait
           Wait for the commit job to finish (requires `--commit`)
       --timeout <secs>

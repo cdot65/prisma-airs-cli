@@ -259,17 +259,44 @@ impl Output {
     /// [`Output::commit`] as the command's result (§2.5): a closed pipe is success (Node's
     /// console ignores EPIPE); a signal before or during the write is the interruption
     /// with `the output was not completely written`; any other failure is the stdout
-    /// write failure. The final write and a command that prints its rows before reporting
-    /// a failure line (D319, D210's partial dashboard) both go through it, so that line
-    /// follows only rows that were written.
+    /// write failure. Both carry the run's [`SignalState::set_output_note`]. The final write
+    /// and a command that prints its rows before reporting a failure line (D319, D210's
+    /// partial dashboard) both go through it, so that line follows only rows that were
+    /// written.
     pub fn commit_data(&mut self) -> Result<(), CliError> {
         match self.commit() {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
-            Err(_) if self.pending_signal().is_some() => Err(CliError::Interrupted(
-                crate::error::InterruptContext::OutputIncomplete,
-            )),
-            Err(_) => Err(stdout_write_failed()),
+            Err(_) => Err(match &self.signals {
+                Some(signals) if signals.code().is_some() => {
+                    CliError::Interrupted(signals.output_incomplete())
+                }
+                signals => {
+                    let note = signals.as_ref().and_then(|signals| signals.output_note());
+                    let mut error = stdout_write_failed();
+                    if let (CliError::Operational(failure), Some(mut note)) = (&mut error, note) {
+                        if let Some(first) = note.get_mut(..1) {
+                            first.make_ascii_uppercase();
+                        }
+                        failure.details.push(note);
+                    }
+                    error
+                }
+            }),
+        }
+    }
+
+    /// Write the data of a command that failed with `error` (a receipt, a finished job) and
+    /// return the failure to report: `error`, with a detail line when the data could not be
+    /// written, or the interruption of the write.
+    pub fn commit_failed(&mut self, error: CliError) -> CliError {
+        match (self.commit_data(), error) {
+            (Err(interrupted @ CliError::Interrupted(_)), _) => interrupted,
+            (Err(lost), CliError::Operational(mut failure)) => {
+                failure.details.push(lost.message());
+                CliError::Operational(failure)
+            }
+            (_, error) => error,
         }
     }
 

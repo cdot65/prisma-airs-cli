@@ -79,6 +79,11 @@ airs strata operations device rules --device 001234567890 --wait --output json
 airs strata operations device bgp-policy-export --device 001234567890 --wait --output json
 ```
 
+A failed or interrupted `strata commit --wait` names the job when the push was accepted: continue with
+the printed `strata jobs wait` command and never push again. `strata jobs wait` prints the finished
+job and exits `1` when its result is not `OK`; `strata jobs get` only shows a job, so check
+`result_str` in its output. Write `\,` for a comma inside a `--folder` or `--admin` name.
+
 ## 3. Configuration Objects (`airs strata objects`, all 19 services)
 
 | Category | Services |
@@ -223,9 +228,10 @@ load after `auth-profiles` and need no `--folder` when the bundle holds only the
   `airs strata mobile-agent enablement enable`.
 - `--commit` adds `Mobile Users` and the folder the shared infrastructure settings report. When
   no folder can be derived, the run exits `2`; pass `--commit-folder <name>`.
-- When only the push fails, every resource is written: the receipt's `resumeCommands` hold one
-  `airs --tenant <name> strata commit --folder … --description …` command; run it as printed
-  (every recovery command names the tenant the run used).
+- After a failed push or wait, run the receipt's `resumeCommands` entry as printed (every recovery
+  command names the tenant the run used). It is `strata commit …` only when the push was refused.
+  When `commitJobId` is set the push was accepted: never push again; the entry waits for that job, or
+  shows it when it failed. When it is `strata jobs list`, look for the job before pushing again.
 
 ```bash
 airs strata deployment shared-infra backup --file shared-infra.yaml
