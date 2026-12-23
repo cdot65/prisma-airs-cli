@@ -64,6 +64,7 @@ pub mod strata;
 pub mod subscription;
 pub mod supplychain;
 pub mod supplychain_report;
+pub mod supplychain_skills;
 pub mod tenancy;
 pub mod tenant;
 pub mod tenant_scanners;
@@ -117,6 +118,9 @@ pub struct Invocation {
     pub redteam_workspace: Option<String>,
     /// Optional runtime management workspace identifier (`--workspace <id>`, sent as `x-workspace-id`).
     pub runtime_workspace: Option<String>,
+    /// Set by `supplychain skills|groups|overrides` (DESIGN §25): the workspace of its
+    /// requests and the tenant its printed commands name. `None` for `model-security`.
+    pub supply_chain: Option<modelsec_supply_chain::SupplyChainScope>,
 }
 
 impl Invocation {
@@ -146,6 +150,7 @@ impl Invocation {
             retained: Vec::new(),
             redteam_workspace: None,
             runtime_workspace: None,
+            supply_chain: None,
         }
     }
 

@@ -4,15 +4,16 @@
 //! only for loopback hosts). Credentials come only from the tenant file and are
 //! checked locally before any request, so configuration mistakes cost zero requests.
 //!
-//! A client with a plain-http (loopback) endpoint uses [`DirectTransport`], which never
+//! A client with a plain-http (loopback) endpoint uses [`HardenedTransport`], which never
 //! goes through a proxy: http is admitted only because the traffic stays on the host,
 //! and a proxy would carry the cleartext credentials off it.
 
-use crate::debug::{DebugLog, DebugTransport};
+use crate::debug::{DebugLog, DebugTransport, TOKEN_OPERATION};
 use crate::error::{self, CliError, Operation, Phase, Plane, SdkContext, SecretSet};
 use crate::tenant::config::{TenantConfig, js_trim};
 use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
+use reqwest::header::HeaderValue;
 use scm::airs::management::ManagementClient;
 use scm::airs::scan::Scanner;
 use scm::auth::{AuthContext, Authentication, OAuthProvider, TokenLease, TokenProvider};
@@ -225,7 +226,7 @@ impl Transport for ObservedTransport {
     }
 }
 
-/// The SDK's `ReqwestTransport` (which honours proxy settings), or [`DirectTransport`]
+/// The SDK's `ReqwestTransport` (which honours proxy settings), or [`HardenedTransport`]
 /// when any of the client's endpoints is plain http; wrapped by the debug transport
 /// (a pass-through without `debug`, DESIGN §2.9) and observed by `last`.
 fn transport(
@@ -233,17 +234,32 @@ fn transport(
     last: &LastStatus,
     debug: Option<&DebugLog>,
 ) -> Result<Arc<dyn Transport>, SetupError> {
+    scoped_transport(endpoints, last, debug, None)
+}
+
+/// [`transport`] that also sends `x-workspace-id: <workspace>` on every API request (never
+/// on the token request). The SDK's own transport cannot add a header, so with a workspace
+/// the CLI's hardened client sends https too, with the proxy settings the SDK honours.
+fn scoped_transport(
+    endpoints: &[&Endpoint],
+    last: &LastStatus,
+    debug: Option<&DebugLog>,
+    workspace: Option<&HeaderValue>,
+) -> Result<Arc<dyn Transport>, SetupError> {
     let failed = || SetupError::sdk("AISEC_SDK_ERROR:The HTTP transport could not be initialised");
-    let inner: Arc<dyn Transport> = if endpoints
+    let loopback = endpoints
         .iter()
-        .any(|endpoint| endpoint.url().scheme() == "http")
-    {
-        Arc::new(DirectTransport::new().ok_or_else(failed)?)
+        .any(|endpoint| endpoint.url().scheme() == "http");
+    let inner: Arc<dyn Transport> = if loopback || workspace.is_some() {
+        Arc::new(HardenedTransport {
+            client: hardened_client(loopback).ok_or_else(failed)?,
+            workspace: workspace.cloned(),
+        })
     } else {
         Arc::new(ReqwestTransport::new().map_err(|_| failed())?)
     };
     Ok(Arc::new(ObservedTransport {
-        inner: DebugTransport::wrap(inner, debug),
+        inner: DebugTransport::wrap(inner, debug, workspace.map(|_| WORKSPACE_HEADER)),
         last: last.clone(),
     }))
 }
@@ -251,46 +267,54 @@ fn transport(
 /// The SDK's own user agent (`PAN-AIRS/<scm-sdk version>-rust-sdk`).
 const SDK_USER_AGENT: &str = scm::constants::USER_AGENT;
 
-/// `ReqwestTransport` with the SDK's hardening (no redirects, no retries, bounded
-/// headers, gzip only) that never uses a proxy: environment and system proxies are
-/// ignored. Used only for admitted plain-http (loopback) endpoints.
-struct DirectTransport {
+/// The header that selects a workspace.
+const WORKSPACE_HEADER: &str = "x-workspace-id";
+
+/// A `reqwest` client with the hardening of the SDK's `ReqwestTransport` (no redirects, no
+/// retries, bounded headers, gzip only). `direct` ignores environment and system proxies:
+/// for plain-http (loopback) endpoints, whose cleartext must stay on the host.
+pub fn hardened_client(direct: bool) -> Option<reqwest::Client> {
+    let builder = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .connect_timeout(Duration::from_secs(10))
+        .pool_max_idle_per_host(32)
+        .pool_idle_timeout(Duration::from_secs(90))
+        .http1_max_headers(128)
+        .http2_max_header_list_size(16 * 1024)
+        .no_brotli()
+        .no_deflate()
+        .no_zstd()
+        .gzip(true)
+        .referer(false)
+        .user_agent(SDK_USER_AGENT);
+    let builder = if direct { builder.no_proxy() } else { builder };
+    builder.build().ok()
+}
+
+/// The CLI's own transport on [`hardened_client`]: for admitted plain-http (loopback)
+/// endpoints, and for every client with a workspace header.
+struct HardenedTransport {
     client: reqwest::Client,
+    workspace: Option<HeaderValue>,
 }
 
-impl DirectTransport {
-    fn new() -> Option<Self> {
-        reqwest::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .connect_timeout(Duration::from_secs(10))
-            .pool_max_idle_per_host(32)
-            .pool_idle_timeout(Duration::from_secs(90))
-            .http1_max_headers(128)
-            .http2_max_header_list_size(16 * 1024)
-            .no_brotli()
-            .no_deflate()
-            .no_zstd()
-            .gzip(true)
-            .referer(false)
-            .user_agent(SDK_USER_AGENT)
-            .build()
-            .ok()
-            .map(|client| Self { client })
-    }
-}
-
-impl Transport for DirectTransport {
+impl Transport for HardenedTransport {
     fn send<'a>(
         &'a self,
         request: TransportRequest,
     ) -> BoxFuture<'a, scm::Result<TransportResponse>> {
         Box::pin(async move {
+            let mut headers = request.headers().clone();
+            if let Some(workspace) = &self.workspace
+                && request.operation() != TOKEN_OPERATION
+            {
+                headers.insert(WORKSPACE_HEADER, workspace.clone());
+            }
             let response = self
                 .client
                 .request(request.method().clone(), request.url().clone())
-                .headers(request.headers().clone())
+                .headers(headers)
                 .body(request.body().clone())
                 .send()
                 .await
@@ -454,7 +478,7 @@ impl ManagementClients {
             session,
             secrets,
             debug,
-            (&last_status, budget),
+            (&last_status, budget, None),
         )?;
         let failed =
             || SetupError::sdk("AISEC_SDK_ERROR:The management client could not be configured");
@@ -553,7 +577,7 @@ fn oauth_parts(
         session,
         secrets,
         debug,
-        (last_status, None),
+        (last_status, None, None),
     )
 }
 fn oauth_parts_bounded(
@@ -563,9 +587,13 @@ fn oauth_parts_bounded(
     session: &Session,
     secrets: &SecretSet,
     debug: Option<&DebugLog>,
-    observed: (&LastStatus, Option<&Arc<crate::read_budget::ReadBudget>>),
+    observed: (
+        &LastStatus,
+        Option<&Arc<crate::read_budget::ReadBudget>>,
+        Option<&HeaderValue>,
+    ),
 ) -> Result<OAuthParts, SetupError> {
-    let (last_status, budget) = observed;
+    let (last_status, budget, workspace) = observed;
     let tsg = config.effective_str("mgmtTsgId").unwrap_or_default();
     if tsg.is_empty() || tsg.len() > 32 || !tsg.bytes().all(|b| b.is_ascii_digit()) {
         return Err(SetupError::config(
@@ -590,7 +618,7 @@ fn oauth_parts_bounded(
         .map_err(|_| invalid_secret())?;
     let mut endpoints: Vec<&Endpoint> = apis.iter().collect();
     endpoints.push(issuer);
-    let transport = transport(&endpoints, last_status, debug)?;
+    let transport = scoped_transport(&endpoints, last_status, debug, workspace)?;
     let transport = budget.map_or_else(|| transport.clone(), |b| b.wrap(transport.clone()));
     let mut admitted: Vec<Endpoint> = apis.to_vec();
     admitted.push(issuer.clone());
@@ -815,6 +843,23 @@ impl ModelSecurityClients {
         secrets: &SecretSet,
         debug: Option<&DebugLog>,
     ) -> Result<Self, SetupError> {
+        Self::build_scoped(config, session, secrets, debug, None)
+    }
+
+    /// [`ModelSecurityClients::build`] for one workspace: its scope name is sent as
+    /// `x-workspace-id` on every API request (the SDK's Model Security clients cannot send
+    /// the header; everything else, the SDK's validation included, is the same).
+    pub fn build_scoped(
+        config: &TenantConfig,
+        session: &Session,
+        secrets: &SecretSet,
+        debug: Option<&DebugLog>,
+        workspace: Option<&str>,
+    ) -> Result<Self, SetupError> {
+        let workspace = workspace
+            .map(HeaderValue::from_str)
+            .transpose()
+            .map_err(|_| SetupError::sdk("AISEC_USER_REQUEST_PAYLOAD_ERROR:Invalid workspace"))?;
         let data = admit(
             "modelSecDataEndpoint",
             config.effective_str("modelSecDataEndpoint"),
@@ -834,14 +879,14 @@ impl ModelSecurityClients {
             provider,
             transport,
             policy,
-        } = oauth_parts(
+        } = oauth_parts_bounded(
             config,
             &issuer,
             &[data.clone(), management.clone()],
             session,
             secrets,
             debug,
-            &LastStatus::default(),
+            (&LastStatus::default(), None, workspace.as_ref()),
         )?;
         let failed =
             || SetupError::sdk("AISEC_SDK_ERROR:The model security client could not be configured");
@@ -2312,6 +2357,12 @@ mod tests {
             base(clients.model_security.management_client()),
             "http://127.0.0.1:1/aims/mgmt"
         );
+        // A workspace needs the CLI's own https transport (issue #32).
+        let scoped = |workspace: &str| {
+            ModelSecurityClients::build_scoped(&defaults, &session, &secrets, None, Some(workspace))
+        };
+        assert!(scoped("workspace_default").is_ok());
+        assert!(scoped("two\nlines").is_err());
         for key in ["modelSecDataEndpoint", "modelSecMgmtEndpoint"] {
             let bad = config(&format!(
                 r#"{{"mgmtClientId":"c","mgmtClientSecret":"s","mgmtTsgId":"1","{key}":"http://ms.example.test/x"}}"#

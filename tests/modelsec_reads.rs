@@ -1522,7 +1522,8 @@ mod checks {
             "{}",
             root.stdout
         );
-        // Every command of the three steps, in TypeScript's sorted order (§17.2).
+        // Every command of the three steps, in TypeScript's sorted order (§17.2);
+        // the supply chain groups are hidden since they moved to `supplychain` (§25.1).
         let help = f.ms(&["--help"]).stdout;
         let names: Vec<&str> = help
             .lines()
@@ -1535,9 +1536,6 @@ mod checks {
         assert_eq!(
             names,
             [
-                "artifact-overrides",
-                "artifact-scans",
-                "artifacts",
                 "groups",
                 "install",
                 "labels",
@@ -1546,7 +1544,6 @@ mod checks {
                 "rule-instances",
                 "rules",
                 "scans",
-                "supply-chain-groups",
             ],
             "{help}"
         );

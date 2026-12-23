@@ -700,11 +700,16 @@ impl Invocation {
         let context = self.load_tenant()?;
         let default_output = context.config.default_output().map(str::to_owned);
         crate::tenant::config::require_management(&context.config, Some(context.name()))?;
-        let clients = ModelSecurityClients::build(
+        let workspace = self.supply_chain.as_mut().and_then(|scope| {
+            scope.tenant = Some(context.name().to_owned());
+            scope.workspace.as_deref()
+        });
+        let clients = ModelSecurityClients::build_scoped(
             &context.config,
             &self.session,
             &self.secrets,
             self.debug.as_ref(),
+            workspace,
         )?;
         let budget = if options.is_some() {
             WALK_BUDGET

@@ -7,9 +7,7 @@ sidebar_position: 6
 
 `airs model-security` covers AI Model Security: security groups, rules and rule
 instances, scans and their evaluations, violations and files, models and versions,
-labels, supply chain artifact scanning (`artifact-scans`, `artifacts`,
-`supply-chain-groups` / `scsg`, `artifact-overrides`), the PyPI index for the
-model-security client, and `install`.
+labels, the PyPI index for the model-security client, and `install`.
 
 ## Reads
 
@@ -64,29 +62,18 @@ takes `name`, `source_type`, `description` and `rule_configurations`, a rule-ins
 content is ever echoed in a message. `--description ''` clears a description. The
 written record prints in the chosen `--output` on stdout, the `✓` line on stderr.
 
-## Supply chain artifact scanning
+## Supply chain commands moved
 
-```sh
-airs model-security artifact-scans list --artifact-type MODEL --all
-airs model-security artifact-scans get <scanUuid> --output json
-airs model-security artifact-scans create --config scan.json
-airs model-security artifact-scans lookup --fingerprint <sha256> --scsg-uuid <scsgUuid>
-airs model-security artifact-scans upload-url --output json
-airs model-security artifact-scans evaluations <scanUuid> --result FAILED
-airs model-security artifact-scans violations <scanUuid>
-airs model-security artifacts list --artifact-type DATASET --all
-airs model-security artifacts get <artifactUuid>
-airs model-security supply-chain-groups list                  # alias: scsg
-airs model-security scsg create --name "Prod Supply Chain"
-airs model-security scsg rule-instances list <scsgUuid>
-airs model-security scsg rule-instances update <scsgUuid> --config bulk-patch.json
-airs model-security artifact-overrides list --artifact-type MODEL
-airs model-security artifact-overrides create --config override.json
-airs model-security artifact-overrides delete <overrideUuid> --force
-```
+Skill scanning is under [`airs supplychain`](./supplychain.md) since 9.9.0. The old commands
+work unchanged through 9.x but are hidden from help, and 10.0 removes them.
 
-All supply chain lists support `--limit`, `--offset`, `--all`, and `--max`. Deletes require
-confirmation on a terminal and `--force` in non-interactive runs.
+| Old | New |
+|-----|-----|
+| `model-security artifact-scans …` | `supplychain skills …` |
+| `model-security artifact-scans create`, `upload-url` | `supplychain skills scan <zip>` |
+| `model-security artifacts …` | `supplychain skills inventory …` |
+| `model-security supply-chain-groups …` (`scsg`) | `supplychain groups …` |
+| `model-security artifact-overrides …` | `supplychain overrides …` |
 
 ## PyPI access and install
 

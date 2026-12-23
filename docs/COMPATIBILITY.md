@@ -1885,6 +1885,33 @@ DESIGN §23. Each row is covered by loopback tests only.
 
 Unit coverage: `src/commands/workflows/gateway_provider_onboard/tests.rs::hostnames_are_dns_names`, `src/commands/workflows/gateway_provider_onboard/tests.rs::hosts_come_from_the_url_without_port_or_path`, `src/commands/workflows/gateway_provider_onboard/tests.rs::model_bodies_disable_only_what_is_enabled`, `src/commands/workflows/gateway_provider_onboard/tests.rs::arguments_are_shell_quoted_when_needed`, `src/gateway/provider.rs::tests::find_matches_slug_then_name_then_folded_text`, `src/gateway/resolve.rs::tests::find_row_returns_the_row_by_ref_then_unique_name`, `src/commands/workflows/gateway_provider_onboard/tests.rs::a_provider_matches_on_slug_integration_and_status`.
 
+## 16. Supply chain security under `supplychain` (9.9.0, issue #32)
+
+| Behaviour (DESIGN §25) | Tests |
+|---|---|
+| (§25.2) Every shared command sends the old command's requests plus the header, and prints the same bytes; the old commands send no header | `tests/supplychain_skills.rs::the_shared_commands_match_the_old_ones_in_json`, `tests/supplychain_skills.rs::the_shared_commands_match_the_old_ones_in_pretty`, `tests/supplychain_skills.rs::the_shared_commands_match_the_old_ones_in_table` |
+| (§25.1) Every page of a walk and the 401 replay carry the header | `tests/supplychain_skills.rs::every_page_and_every_replay_carries_the_workspace` |
+| (§25.1) `--workspace` with the telemetry commands, or malformed, exits 2 with no request | `tests/supplychain_skills.rs::the_workspace_is_never_silently_ignored` |
+| (§25.1) Help lists the flag only where it works and hides the moved groups | `tests/supplychain_skills.rs::help_shows_the_new_home` |
+| (§25.2) Hints name the surface, the tenant and the workspace | `tests/supplychain_skills.rs::hints_name_the_surface_the_command_was_typed_on` |
+| (§25.2) `skills inventory list` defaults to `SKILL` | `tests/supplychain_skills.rs::the_inventory_defaults_to_skills` |
+| (§25.3) The whole flow: group, slot, upload, create, poll, verdict; `--group` and `--name` | `tests/supplychain_skills.rs::a_scan_uploads_creates_and_prints_the_verdict`, `tests/supplychain_skills.rs::a_given_group_and_name_are_used_without_listing_groups` |
+| (§25.3) No group is guessed | `tests/supplychain_skills.rs::an_ambiguous_group_is_an_error_that_lists_them`, `tests/supplychain_skills.rs::a_group_without_skill_rules_is_not_a_default` |
+| (§25.2) A skill group is created from the documented config | `tests/supplychain_skills.rs::a_skill_group_is_created_from_a_config` |
+| (§25.3) `--dry-run` sends nothing; usage and file errors send nothing | `tests/supplychain_skills.rs::a_dry_run_sends_nothing`, `tests/supplychain_skills.rs::usage_and_file_errors_send_nothing` |
+| (§25.3) The scan ID is printed before the upload | `tests/supplychain_skills.rs::the_scan_id_is_printed_before_anything_is_submitted` |
+| (§25.4) Each upload failure starts no scan, is not retried and leaks nothing | `tests/supplychain_skills.rs::a_failed_upload_starts_no_scan` |
+| (§25.4) An unsafe URL or header is refused | `tests/supplychain_skills.rs::an_unsafe_upload_slot_is_refused` |
+| (§25.4) The API log has neither the signed URL nor the workspace's name | `tests/supplychain_skills.rs::the_debug_log_holds_no_signed_url` |
+| (§25.3) An unknown create outcome is settled by reading the scan ID, never by a second create | `tests/supplychain_skills.rs::an_unknown_create_outcome_is_resolved_by_reading_the_scan`, `tests/supplychain_skills.rs::an_unresolved_create_outcome_is_a_failure_that_names_the_scan`, `tests/supplychain_skills.rs::a_rejected_create_is_an_error` |
+| (§25.3) The verdict is printed and `BLOCKED` fails only with `--fail-on-block` | `tests/supplychain_skills.rs::a_blocked_verdict_is_printed_and_fails_only_when_asked` |
+| (§25.3) A failed, undecided, timed-out or unreadable scan exits 1 | `tests/supplychain_skills.rs::no_verdict_never_looks_like_a_pass`, `tests/supplychain_skills.rs::a_timeout_prints_the_running_scan_and_fails`, `tests/supplychain_skills.rs::the_timeout_bounds_every_read`, `tests/supplychain_skills.rs::a_failed_poll_is_a_failure`, `tests/supplychain_skills.rs::a_fourth_failed_poll_in_a_row_is_a_failure`, `tests/supplychain_skills.rs::another_scans_answer_is_not_this_scans_verdict` |
+| (§25.3) A batch takes the worst verdict | `tests/supplychain_skills.rs::a_batch_takes_the_worst_verdict` |
+| (§25.3) The wait polls until the verdict, past reads that fail for a moment; a final create answer and `--no-wait` need no read | `tests/supplychain_skills.rs::a_verdict_in_the_create_answer_is_used`, `tests/supplychain_skills.rs::the_wait_polls_until_the_verdict`, `tests/supplychain_skills.rs::no_wait_prints_the_submitted_scan` |
+| (§25.3) An interruption, or lost output, says whether a scan exists | `tests/supplychain_skills.rs::an_interruption_says_whether_a_scan_was_started`, `tests/supplychain_skills.rs::lost_output_names_the_scan` |
+
+Unit coverage: `src/supplychain/upload.rs::tests::checksums`, `src/supplychain/upload.rs::tests::a_target_is_https_or_this_host_for_a_loopback_tenant`, `src/supplychain/upload.rs::tests::a_url_with_a_credential_is_refused`, `src/supplychain/upload.rs::tests::only_the_signature_is_registered`, `src/supplychain/upload.rs::tests::headers_that_carry_credentials_or_framing_are_refused`, `src/commands/supplychain_skills.rs::tests::a_verdict_is_final_only_with_a_final_status`.
+
 ## Gateway reliability source additions
 
 The CLI9.1.0 candidate adopts published scm-sdk0.2.6 with an exact registry pin.

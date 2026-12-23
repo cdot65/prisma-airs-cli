@@ -82,13 +82,14 @@ airs workflows gateway-provider-onboard --workspace <ws> --ai-provider openai --
 airs redteam --workspace <id> targets list --output json
 airs redteam --workspace <id> scan --name "audit" --target <uuid> --type STATIC --output json
 
-# Model Security & supply chain
+# Model Security
 airs model-security scans list --output json
-airs model-security scsg list --output json
-airs model-security artifact-scans list --output json
-airs model-security artifact-overrides list --output json
 
-# Experimental AI Supply Chain telemetry & optional MCP client
+# Skill scanning & supply chain security (workspace-scoped via --workspace <scopeName>), telemetry & optional MCP client
+airs supplychain skills scan ./my-skill.zip --fail-on-block --output json
+airs supplychain --workspace workspace_default skills list --output json
+airs supplychain groups list --output json
+airs supplychain overrides list --output json
 airs supplychain scans list --output json
 airs mcp status --output json
 

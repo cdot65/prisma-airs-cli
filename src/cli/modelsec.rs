@@ -13,11 +13,16 @@ pub struct ModelSecGroup {
 
 #[derive(Subcommand)]
 pub enum ModelSecCommand {
-    /// Manage supply chain artifact trust overrides
+    // The four supply chain groups moved to `airs supplychain` in 9.9.0 (DESIGN §25); they
+    // work unchanged, hidden, until 10.0.
+    /// Manage supply chain artifact trust overrides (deprecated: use 'airs supplychain overrides'; removed in 10.0)
+    #[command(hide = true)]
     ArtifactOverrides(MsArtifactOverridesGroup),
-    /// Manage supply chain artifact scans
+    /// Manage supply chain artifact scans (deprecated: use 'airs supplychain skills'; removed in 10.0)
+    #[command(hide = true)]
     ArtifactScans(MsArtifactScansGroup),
-    /// Browse scanned supply chain artifacts (read-only)
+    /// Browse scanned supply chain artifacts (deprecated: use 'airs supplychain skills inventory'; removed in 10.0)
+    #[command(hide = true)]
     Artifacts(MsArtifactsGroup),
     /// Manage security groups
     Groups(MsGroupsGroup),
@@ -35,8 +40,8 @@ pub enum ModelSecCommand {
     Rules(MsRulesGroup),
     /// Model security scan operations
     Scans(MsScansGroup),
-    /// Manage supply chain security groups and their rule instances
-    #[command(visible_alias = "scsg")]
+    /// Manage supply chain security groups and their rule instances (deprecated: use 'airs supplychain groups'; removed in 10.0)
+    #[command(visible_alias = "scsg", hide = true)]
     SupplyChainGroups(MsSupplyChainGroupsGroup),
 }
 
@@ -629,7 +634,7 @@ pub struct MsArtifactScanListArgs {
 
 #[derive(Args, Clone)]
 pub struct MsArtifactScanLookupArgs {
-    /// Channel (e.g. UI, API, CLI)
+    /// How the scan was started: UI, SDK, CI_CD, API (a label; default: API)
     #[arg(long, value_name = "channel", allow_hyphen_values = true)]
     pub channel: Option<String>,
     /// JSON request file (mutually exclusive with lookup flags)
@@ -740,6 +745,7 @@ pub struct MsSupplyChainGroupsGroup {
 #[derive(Subcommand)]
 pub enum MsSupplyChainGroupsCommand {
     /// Create a supply chain security group
+    #[command(after_help = SCSG_CREATE_NOTE)]
     Create(MsScsgCreateArgs),
     /// Delete a supply chain security group
     #[command(visible_alias = "rm")]
@@ -785,6 +791,10 @@ pub struct MsScsgCreateArgs {
     #[arg(long, value_name = "name", allow_hyphen_values = true)]
     pub name: Option<String>,
 }
+
+const SCSG_CREATE_NOTE: &str =
+    "The API requires a child group, which only --config can give. For skills:
+  {\"name\": \"Agent skills\", \"skill_security_groups\": [{\"source_type\": \"LOCAL\"}]}";
 
 #[derive(Args, Clone)]
 pub struct MsScsgUpdateArgs {
@@ -919,7 +929,7 @@ pub struct MsArtifactOverrideCreateArgs {
         allow_hyphen_values = true
     )]
     pub artifact_name: Option<String>,
-    /// Artifact type (e.g. SKILL, MODEL)
+    /// Artifact type: SKILL
     #[arg(
         long = "artifact-type",
         value_name = "type",
@@ -929,7 +939,7 @@ pub struct MsArtifactOverrideCreateArgs {
     /// JSON request file (mutually exclusive with override flags)
     #[arg(long, value_name = "file", allow_hyphen_values = true, value_parser = clap::value_parser!(OsString))]
     pub config: Option<OsString>,
-    /// Override decision (e.g. ALLOW, BLOCK)
+    /// Override decision: ALLOW
     #[arg(long, value_name = "decision", allow_hyphen_values = true)]
     pub decision: Option<String>,
     /// SHA-256 artifact content fingerprint

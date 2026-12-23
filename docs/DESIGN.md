@@ -171,7 +171,8 @@ error never needs a selected tenant, never causes an HTTP request and never writ
   notice already named the log (D69). The Rust-only detail lines (`Request ID: …`,
   `Outcome unknown: …`) come after it. Exception: a Strata push that was, or may have been,
   accepted (§24) prints its `HTTP <status>` as a detail line without the hint, because
-  running the same command again would push again.
+  running the same command again would push again. A skill scan that was, or may have been,
+  started (§25) does the same: the same command would scan again.
 - Usage error (exit 2) found by our own validation: `"\n  ✗ <message>\n\n"` on stderr.
 - clap parse errors and help: clap's standard rendering (help → stdout exit 0;
   errors → stderr exit 2). Running a command group with no subcommand prints that
@@ -217,6 +218,8 @@ error never needs a selected tenant, never causes an HTTP request and never writ
   prints its first items and exits 1 at its item or page cap, `runtime report` follows the environment
   report's rule, and `runtime profiles restore` prints its result and exits 1 when it did not complete (§18).
   `strata jobs wait` prints the finished job and exits 1 when its result is not `OK` (§24).
+  `supplychain skills scan` prints the scan and exits 1 when it has no verdict, and with
+  `--fail-on-block` when the verdict is `BLOCKED` (§25).
 
 ### 2.3 Global flags
 
@@ -4453,6 +4456,8 @@ src/commands/supplychain.rs  the planning (every §20.3 check before the tenant)
                        Invocation::connect_supplychain and the four reads (§20.5–§20.8)
 src/commands/supplychain_report.rs  the report's reader (three sources, the G63 re-read, a budget per source) and
                        collection (§20.9); its destination, publishing and exit stages are commands/report_command.rs
+src/commands/supplychain_skills.rs  (9.9.0, §25) `supplychain skills scan`: the flags, the flow and the verdict
+src/supplychain/upload.rs  (9.9.0, §25.4) the CRC32C checksum, the checks of a signed upload URL and the one PUT
 src/report/supplychain.rs  the collector: the source wrapper, the page loop, labels, the window filter, leaf rows,
                        findings, health, LIMITATIONS (§20.9) over the aggregate-only rows ScanRow, RuleRow and
                        Stats (the reader maps the SDK models into them, so no name, URL, fingerprint, device
@@ -8802,7 +8807,7 @@ ran again on it.
 this CLI reads are `gateway inference chat|responses --stream` (§19.14), which already
 consume `create_chat_completion_stream` and `create_response_stream`; the CLI keeps only
 rendering, secret withholding and interruption. No command parses SSE or another streamed
-format by hand (`DirectTransport` hands the SDK raw body chunks; `model-security install
+format by hand (`HardenedTransport` hands the SDK raw body chunks; `model-security install
 --fetch-uv` reads a download, not an event stream), so nothing moved.
 
 **Cumulative migrations.** The CLI adopted 0.2.3 in 1.0 (§15.24: the Vertex AI, N8N and
@@ -16176,7 +16181,8 @@ options, `cli::sc_order`, choice 81), and the changes below. A group without a s
 `ls` (TS); there is no other alias and no `rm` (nothing is named `delete`, TS). Pinned leaf by leaf against the
 reference by `help_texts_match_typescript` (the TypeScript side run under `agentguard`).
 
-The root line is `supplychain  AI Supply Chain agent and skill scan telemetry (experimental, OAuth)` (TS). The leaves:
+The root line is `supplychain  AI Supply Chain agent and skill scan telemetry (experimental, OAuth)` (TS; since 9.9.0 `AI Supply Chain Security: skill scans, security groups, overrides and
+scan telemetry`, §25). The leaves:
 
 | Leaf | Arguments and options (TS help; defaults) | Change |
 |---|---|---|
@@ -18688,3 +18694,121 @@ written, but nothing was pushed. Push with `<command>`.``
 and `--admin` of `strata-deploy`, separate names at a comma. `\,` is a comma inside a name
 and `\\` a backslash; every other character is itself (a quote or bracket does not hide a
 comma, and `CORP\ops` needs no escape). Printed commands escape both.
+
+## 25. Supply chain security under `supplychain` (9.9.0, issue #32)
+
+Skill scanning, its security groups and its overrides moved from `airs model-security` to
+`airs supplychain`, which can name a workspace.
+
+### 25.1 Commands and `--workspace`
+
+| Command | Same as (hidden, removed in 10.0) |
+|---------|-----------------------------------|
+| `supplychain skills scan <zip>` | none (§25.3) |
+| `supplychain skills list\|ls`, `get`, `evaluations`, `violations`, `lookup` | `model-security artifact-scans …` |
+| `supplychain skills inventory list\|ls`, `get` | `model-security artifacts …` |
+| `supplychain groups …`, with `rule-instances` | `model-security supply-chain-groups …` (`scsg`) |
+| `supplychain overrides …` | `model-security artifact-overrides …` |
+
+`supplychain --workspace <scopeName>` (any position) is 1–256 printable ASCII characters
+without spaces, as `redteam --workspace`. It is the workspace's scope name, such as
+`workspace_default`. It is sent as `x-workspace-id` on every API request of these commands,
+pages, retries, the 401 replay and the polls included, and never on the token request or the
+upload. Without it no header is sent, as before. The CLI cannot tell whether the service
+honoured the name, and the header has not been tested against a live non-default workspace.
+
+`supplychain scans`, `stats`, `rules` and `report` use the telemetry API (§20), which has no
+workspaces. `--workspace` with them, or with their bare group, exits 2 before the tenant is
+read: `--workspace is not supported by 'supplychain <command>'; the scan telemetry API has no
+workspaces`. Their help does not list the flag.
+
+`artifact-scans create` and `upload-url` have no new name: `skills scan` replaces them.
+
+### 25.2 Shared commands
+
+The old and new commands build the same `SupplyChainPlan` and run the same code. Requests,
+stdout and exit codes are the same, except for:
+
+- the header, when `--workspace` is given;
+- the commands in hint lines, which name the surface that was typed. The new ones are
+  shell-quoted and start `airs --tenant <name> supplychain [--workspace <scope>]`;
+- `skills inventory list`, which defaults `--artifact-type` to `SKILL` (the only type the API
+  has). `artifacts list` still requires it.
+
+The SDK's Model Security clients cannot send the header. `ModelSecurityClients::build_scoped`
+adds it in the transport under the SDK, so the SDK still validates every UUID, query, body and
+answer. With a workspace, https requests go through the CLI's own reqwest client, with the
+SDK's hardening (no redirects, no retries, bounded headers) and the same proxy settings.
+Without one the transport is unchanged. The API log shows the header's name with the value `***`.
+
+### 25.3 `supplychain skills scan <zip>`
+
+| Flag | Meaning |
+|------|---------|
+| `--group <uuid>` | the security group; default: the only group with state `ACTIVE` that is not a tombstone and has skill rules |
+| `--name <name>` | 1–256 characters; default: the file name without `.zip` |
+| `--timeout <seconds>` | the wait for the verdict, 1–3600, default 600 |
+| `--no-wait` | stop after the scan is created; not with `--timeout` or `--fail-on-block` (exit 2) |
+| `--fail-on-block` | exit 1 when the verdict is `BLOCKED` |
+| `--dry-run` | check the file as in step 1 and print the plan; the tenant is not read and nothing is sent |
+
+1. Read the archive once: a regular file of at most 100 MiB that starts with a ZIP local file
+   header (else exit 1). What was read is what is checked and uploaded.
+2. Load the tenant and fetch the token. Without `--group`, list every group; none or several
+   active ones is an error that lists the choices. A group whose `total_skill_rule_count` is 0
+   has model rules only and is no choice; a group without the count is one.
+3. `POST /v1/artifact-scans/upload-url`, then `Scan ID: <uuid>` on stderr (a status line,
+   hidden by `--quiet`). Every later error message names the ID; a failure that leaves no scan
+   says `No scan was started. The unused scan ID is <uuid>.`
+4. Upload (§25.4).
+5. `POST /v1/artifact-scans` with `artifact_type: SKILL`, `channel: API`, the group and the
+   checksum. It is sent once; only a 401, which processed nothing, is replayed. When the
+   outcome is unknown (5xx, lost connection, timeout) or the answer cannot be read, the CLI
+   reads the scan ID up to 3 times, 2 seconds apart. A scan that is found is followed. One
+   that is not is `Outcome unknown: the scan may have been started.` with the command to
+   check it (exit 1). There is never a second create or a second upload.
+6. Unless the create answer already holds a final verdict, read the scan at once and every 5
+   seconds until it does. `--timeout` bounds the reads too, their SDK retries included: a read
+   gets the time that is left, at least 2 seconds (so one more read decides at the deadline)
+   and at most 60. A read that fails with a 5xx, 429, 404 (not visible yet), lost connection or
+   timeout is repeated at the next interval; the fourth in a row ends the wait. Any other
+   failure, or an answer with another scan's ID, ends it at once.
+
+**Verdict.** The scan record is printed with a `verdict` field in front, in every format and
+with `--quiet`, before any failure is reported:
+
+| `verdict` | When | Exit |
+|-----------|------|------|
+| `ALLOWED` | status `PARTIALLY_COMPLETED` or `COMPLETED` with outcome `ALLOWED` | 0 |
+| `BLOCKED` | the same with outcome `BLOCKED` | 0, or 1 with `--fail-on-block` |
+| `PENDING` | not final: the timeout, failed reads, or `--no-wait` | 1; 0 with `--no-wait` |
+| `NONE` | `FAILED`; `COMPLETED` without an outcome, or with `ERROR` or an unknown one | 1 |
+
+The API calls the verdict final at `PARTIALLY_COMPLETED`; the scan can reach `COMPLETED`
+minutes later. `PARTIALLY_COMPLETED` with any outcome but `ALLOWED` or `BLOCKED` is still
+`PENDING`. An archive with several skills is a batch (`batch_summary`): `BLOCKED` when one
+skill is, `ALLOWED` only when every skill is and none failed, else `NONE`. A batch with a
+failed skill always exits 1. `skills get` prints the record without `verdict` (§25.2), so the
+`--no-wait` hint, printed only for `PENDING`, says which fields to read.
+
+**Interruption (130 / 143).** Before the create: `no scan was started`. While it is in flight:
+`scan <id> may have been started; check it with '…'`. Afterwards: `scan <id> was started and
+goes on without this command; check it with '…'`. A verdict that cannot be written to stdout
+keeps the last line.
+
+### 25.4 The upload
+
+One `PUT` by the CLI's own client, outside the SDK: no OAuth token, no workspace header, no
+redirect, no retry, 10 minutes in all. The answer's `upload_headers` are sent as given, except
+`Host`: the live service lists it, the client writes it itself, and one that names another host
+than the URL's is refused. The
+URL must be https without user information. An http URL on `127.0.0.1` or `[::1]` is accepted
+only when the tenant's own data endpoint is plain http on this host (§5).
+Headers that carry credentials or frame the request (`Authorization`, `Cookie`,
+`Transfer-Encoding`, …), or a value with one of the run's secrets, are refused. So is a URL
+that holds one of them, as it is or percent-encoded.
+
+The signed URL is a secret. It is never printed, its signature is registered with the
+`SecretSet`, and the upload is not in the API log. A failure names only its class (`the
+storage service answered HTTP 403`), followed by `No scan was started.` (exit 1).
+`model-security artifact-scans upload-url` still prints its URL: that is its purpose.

@@ -161,6 +161,7 @@ impl State {
                 Some(bytes) => Planned::raw(200, "application/gzip", bytes.clone()),
                 None => Planned::empty_json(404),
             },
+            Route::SkillUpload => Planned::status(200),
             Route::Unknown => Planned::empty_json(404),
         }
     }

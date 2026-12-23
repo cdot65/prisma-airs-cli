@@ -5,11 +5,101 @@ sidebar_position: 8
 
 # `airs supplychain`
 
-`airs supplychain` (the TypeScript CLI's `agentguard`) reads AI Supply Chain agent and
-skill scan telemetry: scans and their findings, statistics, rules and the environment
-report.
+`airs supplychain` scans agent skills and manages what decides their verdict: security
+groups, rules and trust overrides. It also reads agent and skill scan telemetry.
 
-## Scans, statistics, rules and the report
+## Scan a skill
+
+```sh
+airs supplychain skills scan ./my-skill.zip --dry-run        # check file type and size, print the plan
+airs supplychain skills scan ./my-skill.zip                  # upload, scan, wait for the verdict
+airs supplychain skills scan ./my-skill.zip --fail-on-block --output json   # for CI
+```
+
+The archive is a ZIP of at most 100 MB, with `SKILL.md` at its root or one directory per
+skill. `--dry-run` does not look inside it. The command uses the only active security group that
+has skill rules. With several, it lists them and you choose one with `--group <uuid>`.
+
+The scan is printed with a `verdict` field, also with `--quiet`:
+
+| `verdict` | Meaning | Exit |
+|-----------|---------|------|
+| `ALLOWED` | Every rule that can block passed, or an override allowed it | 0 |
+| `BLOCKED` | The group's rules block the skill | 0, or 1 with `--fail-on-block` |
+| `PENDING` | No verdict yet: `--timeout` passed, reads kept failing, or `--no-wait` | 1, or 0 with `--no-wait` |
+| `NONE` | The scan ended without a verdict | 1 |
+
+An archive with several skills is `ALLOWED` only when every skill is.
+
+`--timeout <seconds>` sets how long to wait for the verdict once the scan is started
+(default 600). The scan goes on without the command: [read it later](#read-a-verdict-later)
+with `airs supplychain skills get <scanUuid>`. The scan ID is on stderr
+before anything is uploaded. If the answer to the scan request is lost, the command looks that
+ID up and never starts a second scan. The upload URL is a secret and is never printed.
+
+### Read a verdict later
+
+Only `skills scan` prints `verdict`. `skills get` prints the fields it is made from:
+
+- While `status` is `CLASSIFYING` or `ANALYZING`, there is no verdict yet.
+- When `status` is `PARTIALLY_COMPLETED` or `COMPLETED`, `eval_outcome` is the verdict:
+  `ALLOWED` or `BLOCKED`. Anything else is not a pass. At `PARTIALLY_COMPLETED` it can still
+  change to one of the two, so read again.
+- `FAILED` is never a pass, whatever `eval_outcome` says.
+- For an archive with several skills, wait for the same two statuses but read `batch_summary`
+  instead of `eval_outcome`. It is a pass only when `blocked` and `failed` are 0 and `allowed` equals a `total` above 0.
+
+## Read scans, groups and overrides
+
+```sh
+airs supplychain skills list --status COMPLETED --all --output json
+airs supplychain skills get <scanUuid>
+airs supplychain skills evaluations <scanUuid>
+airs supplychain skills violations <scanUuid>
+airs supplychain skills lookup --fingerprint <sha256> --scsg-uuid <groupUuid> --channel CI_CD
+airs supplychain skills inventory list                       # the skills that were scanned
+
+airs supplychain groups list
+airs supplychain groups create --config group.json
+airs supplychain groups rule-instances list <groupUuid>
+airs supplychain groups rule-instances update <groupUuid> --config bulk-patch.json
+
+airs supplychain overrides list
+airs supplychain overrides create --config override.json
+airs supplychain overrides delete <overrideUuid> --force
+```
+
+A new group needs a child group for the artifacts it judges, which only `--config` can give.
+For skills, `group.json` is:
+
+```json
+{"name": "Agent skills", "skill_security_groups": [{"source_type": "LOCAL"}]}
+```
+
+An override's only decision is `ALLOW`, and its only artifact type is `SKILL`.
+
+`--channel` labels how a scan was started: `UI`, `SDK`, `CI_CD` or `API`. Lists take
+`--limit`, `--offset`, `--all` and `--max`. A delete asks first, and needs `--force` without a
+terminal.
+
+These commands replace `airs model-security artifact-scans`, `artifacts`,
+`supply-chain-groups` and `artifact-overrides`, which work through 9.x and are removed in 10.0.
+
+## Choose a workspace
+
+```sh
+airs supplychain --workspace workspace_default skills scan ./my-skill.zip
+airs supplychain skills list --workspace workspace_default
+```
+
+`--workspace` takes the workspace's **scope name**, such as `workspace_default`, not its UUID.
+It is sent as the `x-workspace-id` header on every request. Without it no header is sent, and
+scans land in `workspace_default`. We have not yet tested a workspace other than the default
+against the live service, so check that a scan appears where you expect it.
+
+`scans`, `stats`, `rules` and `report` below have no workspaces and refuse the flag (exit 2).
+
+## Telemetry: scans, statistics, rules and the report
 
 ```sh
 airs supplychain scans list                                  # one page of 10 scans
@@ -23,7 +113,7 @@ airs supplychain report                                      # new 0600 HTML fil
 airs supplychain report --strict --max-pages 20 --output-file - > supplychain.html
 ```
 
-The supplychain commands (TypeScript `agentguard`) use the tenant's `supplychainDataEndpoint`
+These telemetry commands (the TypeScript CLI's `agentguard`) use the tenant's `supplychainDataEndpoint`
 and `supplychainMgmtEndpoint` (else the SDK defaults) with the management OAuth identity and the
 `x-tsg-id` header. Every request is a read, sent once (a 401 or 403 is re-read once with a fresh
 token). `scans list` prints nine fields of each scan and never its name, git URL, fingerprint,

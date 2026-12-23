@@ -650,6 +650,45 @@ pub const LEAF_OUTPUT: &[(&[&str], FormatPolicy)] = &[
     (&["supplychain", "scans", "vulnerabilities"], TENANT_DEFAULT),
     (&["supplychain", "stats"], TENANT_DEFAULT),
     (&["supplychain", "rules", "list"], TENANT_DEFAULT),
+    // The supply chain security API (§25), as the `model-security` commands they share.
+    (&["supplychain", "skills", "list"], TENANT_DEFAULT),
+    (&["supplychain", "skills", "get"], TENANT_DEFAULT),
+    (&["supplychain", "skills", "evaluations"], TENANT_DEFAULT),
+    (&["supplychain", "skills", "violations"], TENANT_DEFAULT),
+    (&["supplychain", "skills", "lookup"], RENDERS),
+    (&["supplychain", "skills", "scan"], RENDERS),
+    (
+        &["supplychain", "skills", "inventory", "list"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["supplychain", "skills", "inventory", "get"],
+        TENANT_DEFAULT,
+    ),
+    (&["supplychain", "groups", "list"], TENANT_DEFAULT),
+    (&["supplychain", "groups", "get"], TENANT_DEFAULT),
+    (&["supplychain", "groups", "create"], RENDERS),
+    (&["supplychain", "groups", "update"], RENDERS),
+    (&["supplychain", "groups", "delete"], FormatPolicy::NoData),
+    (
+        &["supplychain", "groups", "rule-instances", "list"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["supplychain", "groups", "rule-instances", "get"],
+        TENANT_DEFAULT,
+    ),
+    (
+        &["supplychain", "groups", "rule-instances", "update"],
+        RENDERS,
+    ),
+    (&["supplychain", "overrides", "list"], TENANT_DEFAULT),
+    (&["supplychain", "overrides", "get"], TENANT_DEFAULT),
+    (&["supplychain", "overrides", "create"], RENDERS),
+    (
+        &["supplychain", "overrides", "delete"],
+        FormatPolicy::NoData,
+    ),
     (&["supplychain", "report"], FormatPolicy::HtmlReport),
     // Top-level workspaces & scopes (promoted from gateway in scm-sdk 0.3.0).
     (&["workspaces", "list"], TENANT_DEFAULT),

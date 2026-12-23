@@ -332,7 +332,7 @@ fn download_failed(class: &str) -> CliError {
     CliError::operational(format!("Cannot download uv {UV_VERSION}: {class}"))
 }
 
-fn is_loopback_http(url: &reqwest::Url) -> bool {
+pub(crate) fn is_loopback_http(url: &reqwest::Url) -> bool {
     url.scheme() == "http" && matches!(url.host_str(), Some("127.0.0.1" | "[::1]"))
 }
 

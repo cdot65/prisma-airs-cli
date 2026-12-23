@@ -3,11 +3,17 @@
 //! - `model-security artifacts` (list, get)
 //! - `model-security supply-chain-groups` / `scsg` (list, get, create, update, delete, rule-instances)
 //! - `model-security artifact-overrides` (list, get, create, delete)
+//!
+//! `airs supplychain skills|groups|overrides` (DESIGN §25) run the same plans with a
+//! [`SupplyChainScope`]: its workspace goes on every request, and the hints name the
+//! `supplychain` commands. The `model-security` paths above are hidden from help and go
+//! away in 10.0.
 
 use super::Invocation;
 use super::modelsec::Connected;
 use super::modelsec_write as mw;
 use super::redteam::{page_value, read, value};
+use super::strata::push;
 use super::write_common::gate_on_terminals;
 use crate::cli::{
     MsArtifactOverridesCommand, MsArtifactOverridesGroup, MsArtifactScansCommand,
@@ -206,6 +212,54 @@ impl SupplyChainPlan {
     }
 }
 
+/// The `supplychain` view of these commands (DESIGN §25).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SupplyChainScope {
+    /// The workspace scope name sent as `x-workspace-id` (none: no header).
+    pub workspace: Option<String>,
+    /// The tenant the run loaded, named by every printed command.
+    pub tenant: Option<String>,
+}
+
+/// What a printed command is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Noun {
+    Scans,
+    Groups,
+    Overrides,
+}
+
+impl Invocation {
+    /// The command that inspects `noun` where this run was typed: `airs model-security
+    /// artifact-scans <args>`, or `airs --tenant <name> supplychain [--workspace <scope>]
+    /// skills <args>`.
+    pub fn supply_chain_command(&self, noun: Noun, args: &[&str]) -> String {
+        let Some(scope) = &self.supply_chain else {
+            let group = match noun {
+                Noun::Scans => "artifact-scans",
+                Noun::Groups => "supply-chain-groups",
+                Noun::Overrides => "artifact-overrides",
+            };
+            return format!("airs model-security {group} {}", args.join(" "));
+        };
+        let mut words = push::program_words(scope.tenant.as_deref());
+        words.push("supplychain".to_owned());
+        if let Some(workspace) = &scope.workspace {
+            push::push_option(&mut words, "--workspace", workspace);
+        }
+        words.push(
+            match noun {
+                Noun::Scans => "skills",
+                Noun::Groups => "groups",
+                Noun::Overrides => "overrides",
+            }
+            .to_owned(),
+        );
+        words.extend(args.iter().map(|&arg| arg.to_owned()));
+        push::command_line(&words)
+    }
+}
+
 fn uuid(field: &str, value: &str) -> Result<String, CliError> {
     modelsec::check_uuid(field, value)?;
     Ok(value.to_owned())
@@ -266,7 +320,15 @@ pub fn plan_artifact_scans(
     let Some(command) = &group.command else {
         return Ok(Err(&["model-security", "artifact-scans"]));
     };
-    let plan = match command {
+    plan_artifact_scan(command, format).map(Ok)
+}
+
+/// Plan one artifact scan command (`model-security artifact-scans …`, `supplychain skills …`).
+pub fn plan_artifact_scan(
+    command: &MsArtifactScansCommand,
+    format: Option<Format>,
+) -> Result<SupplyChainPlan, CliError> {
+    Ok(match command {
         MsArtifactScansCommand::List(args) => {
             let (start_time, end_time) =
                 check_time_window(args.start.as_deref(), args.end.as_deref())?;
@@ -330,8 +392,7 @@ pub fn plan_artifact_scans(
             params: paging(&args.paging)?,
             format,
         },
-    };
-    Ok(Ok(plan))
+    })
 }
 
 /// Plan `model-security artifacts ...`.
@@ -342,7 +403,15 @@ pub fn plan_artifacts(
     let Some(command) = &group.command else {
         return Ok(Err(&["model-security", "artifacts"]));
     };
-    let plan = match command {
+    plan_artifact(command, format).map(Ok)
+}
+
+/// Plan one artifact command (`model-security artifacts …`, `supplychain skills inventory …`).
+pub fn plan_artifact(
+    command: &MsArtifactsCommand,
+    format: Option<Format>,
+) -> Result<SupplyChainPlan, CliError> {
+    Ok(match command {
         MsArtifactsCommand::List(args) => {
             let artifact_type = filter("--artifact-type", Some(&args.artifact_type))?
                 .ok_or_else(|| CliError::usage("--artifact-type cannot be empty"))?;
@@ -367,8 +436,7 @@ pub fn plan_artifacts(
             uuid: uuid("artifact uuid", &args.uuid)?,
             format,
         },
-    };
-    Ok(Ok(plan))
+    })
 }
 
 /// Plan `model-security supply-chain-groups ...`.
@@ -731,7 +799,10 @@ pub async fn dispatch(invocation: &mut Invocation, plan: SupplyChainPlan) -> Res
             let answer = mw::send(
                 invocation,
                 Change::Words("artifact scan", "created"),
-                Some("Check 'airs model-security artifact-scans list' before retrying."),
+                Some(&format!(
+                    "Check '{}' before retrying.",
+                    invocation.supply_chain_command(Noun::Scans, &["list"])
+                )),
                 || async {
                     let opts = mw::options()?;
                     ms.artifact_scans().create(&body, Some(&opts)).await
@@ -1003,7 +1074,10 @@ pub async fn dispatch(invocation: &mut Invocation, plan: SupplyChainPlan) -> Res
             let answer = mw::send(
                 invocation,
                 Change::Words("supply chain security group", "created"),
-                Some("Check 'airs model-security supply-chain-groups list' before retrying."),
+                Some(&format!(
+                    "Check '{}' before retrying.",
+                    invocation.supply_chain_command(Noun::Groups, &["list"])
+                )),
                 || async {
                     let opts = mw::options()?;
                     ms.supply_chain_security_groups()
@@ -1051,7 +1125,8 @@ pub async fn dispatch(invocation: &mut Invocation, plan: SupplyChainPlan) -> Res
                 invocation,
                 Change::Words("supply chain security group", "updated"),
                 Some(&format!(
-                    "Check 'airs model-security supply-chain-groups get {uuid}'."
+                    "Check '{}'.",
+                    invocation.supply_chain_command(Noun::Groups, &["get", &uuid])
                 )),
                 || async {
                     let opts = mw::options()?;
@@ -1081,7 +1156,8 @@ pub async fn dispatch(invocation: &mut Invocation, plan: SupplyChainPlan) -> Res
                 invocation,
                 Change::Words("supply chain security group", "deleted"),
                 Some(&format!(
-                    "Check 'airs model-security supply-chain-groups get {uuid}'."
+                    "Check '{}'.",
+                    invocation.supply_chain_command(Noun::Groups, &["get", &uuid])
                 )),
                 || async {
                     let opts = mw::options()?;
@@ -1169,7 +1245,11 @@ pub async fn dispatch(invocation: &mut Invocation, plan: SupplyChainPlan) -> Res
                 invocation,
                 Change::Words("supply chain rule instances", "updated"),
                 Some(&format!(
-                    "Check 'airs model-security supply-chain-groups rule-instances list {group_uuid}'."
+                    "Check '{}'.",
+                    invocation.supply_chain_command(
+                        Noun::Groups,
+                        &["rule-instances", "list", &group_uuid]
+                    )
                 )),
                 || async {
                     let opts = mw::options()?;
@@ -1286,7 +1366,10 @@ pub async fn dispatch(invocation: &mut Invocation, plan: SupplyChainPlan) -> Res
             let answer = mw::send(
                 invocation,
                 Change::Words("artifact override", "created"),
-                Some("Check 'airs model-security artifact-overrides list' before retrying."),
+                Some(&format!(
+                    "Check '{}' before retrying.",
+                    invocation.supply_chain_command(Noun::Overrides, &["list"])
+                )),
                 || async {
                     let opts = mw::options()?;
                     ms.artifact_overrides().create(&body, Some(&opts)).await
@@ -1310,7 +1393,8 @@ pub async fn dispatch(invocation: &mut Invocation, plan: SupplyChainPlan) -> Res
                 invocation,
                 Change::Words("artifact override", "deleted"),
                 Some(&format!(
-                    "Check 'airs model-security artifact-overrides get {uuid}'."
+                    "Check '{}'.",
+                    invocation.supply_chain_command(Noun::Overrides, &["get", &uuid])
                 )),
                 || async {
                     let opts = mw::options()?;

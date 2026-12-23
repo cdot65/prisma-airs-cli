@@ -107,6 +107,9 @@ pub enum TopCommand {
     /// Optional runtime MCP service: connections and sign-in
     Mcp(McpGroup),
     /// AI Model Security operations — groups, rules, scans
+    #[command(
+        after_help = "Skill scans, supply chain groups and trust overrides moved to 'airs supplychain'."
+    )]
     ModelSecurity(ModelSecGroup),
     /// Runtime prompt scanning against AIRS profiles
     Runtime(RuntimeGroup),
@@ -120,7 +123,7 @@ pub enum TopCommand {
     /// Manage SCM subscription application instances and claimed licenses (/subscription/v1)
     #[command(visible_alias = "subscriptions")]
     Subscription(SubscriptionGroup),
-    /// AI Supply Chain agent and skill scan telemetry (experimental, OAuth)
+    /// AI Supply Chain Security: skill scans, security groups, overrides and scan telemetry
     Supplychain(SupplychainGroup),
     /// Manage SCM Tenant Service Groups and hierarchy (/tenancy/v1)
     #[command(visible_aliases = ["tsgs", "tsg"])]
@@ -166,6 +169,25 @@ pub fn command() -> clap::Command {
         if let Some(leaf) = leaf {
             let help = leaf_output_help(policy);
             *leaf = with_help(std::mem::take(leaf), help);
+        }
+    }
+    // `--workspace` is global to `supplychain`, but its telemetry commands refuse it.
+    fn hide_workspace(command: clap::Command) -> clap::Command {
+        command
+            .mut_args(|arg| {
+                if arg.get_id() == "workspace" {
+                    arg.hide(true)
+                } else {
+                    arg
+                }
+            })
+            .mut_subcommands(hide_workspace)
+    }
+    if let Some(supplychain) = command.find_subcommand_mut("supplychain") {
+        for name in TELEMETRY {
+            if let Some(sub) = supplychain.find_subcommand_mut(name) {
+                *sub = hide_workspace(std::mem::take(sub));
+            }
         }
     }
     command

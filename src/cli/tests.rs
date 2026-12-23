@@ -445,6 +445,17 @@ fn output_help_names_exactly_the_formats_each_command_accepts() {
                 ["model-security", "artifact-scans", "lookup"] => &["--config", "c.json"][..],
                 ["model-security", "artifact-scans", "upload-url"] => &[][..],
                 ["model-security", "artifacts", "list"] => &["--artifact-type", "SKILL"][..],
+                ["supplychain", "skills", "scan"] => &["s.zip"][..],
+                ["supplychain", "skills", "lookup"] => &["--config", "c.json"][..],
+                ["supplychain", "groups" | "overrides", "create"] => &["--config", "c.json"][..],
+                ["supplychain", "groups", "update"] => &["x", "--name", "n"][..],
+                ["supplychain", "groups" | "overrides", "delete"] => &["x", "--force"][..],
+                ["supplychain", "skills", "inventory", "list"] => &[][..],
+                ["supplychain", "groups", "rule-instances", "list"] => &["x"][..],
+                ["supplychain", "groups", "rule-instances", "get"] => &["x", "y"][..],
+                ["supplychain", "groups", "rule-instances", "update"] => {
+                    &["x", "--config", "c.json"][..]
+                }
                 ["model-security", "supply-chain-groups", "create"] => &["--name", "n"][..],
                 ["model-security", "supply-chain-groups", "update"] => &["x", "--name", "n"][..],
                 ["model-security", "supply-chain-groups", "delete"] => &["x", "--force"][..],

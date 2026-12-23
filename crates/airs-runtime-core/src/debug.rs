@@ -13,7 +13,7 @@ use crate::error::SecretSet;
 use crate::json::{self, OValue};
 use crate::style::{self, Style};
 use futures_util::future::BoxFuture;
-use reqwest::header::HeaderMap;
+use reqwest::header::{HeaderMap, HeaderValue};
 use reqwest::{Method, StatusCode};
 use scm::transport::{Transport, TransportRequest, TransportResponse};
 use std::collections::BTreeSet;
@@ -664,13 +664,21 @@ fn logged_operation(operation: &'static str) -> &'static str {
 pub struct DebugTransport {
     inner: Arc<dyn Transport>,
     log: Option<DebugLog>,
+    /// A header `inner` adds to every API request (not the token request), whose name the
+    /// record must still show; its value is written as `***`.
+    added: Option<&'static str>,
 }
 
 impl DebugTransport {
-    pub fn wrap(inner: Arc<dyn Transport>, log: Option<&DebugLog>) -> Arc<dyn Transport> {
+    pub fn wrap(
+        inner: Arc<dyn Transport>,
+        log: Option<&DebugLog>,
+        added: Option<&'static str>,
+    ) -> Arc<dyn Transport> {
         Arc::new(Self {
             inner,
             log: log.cloned(),
+            added,
         })
     }
 }
@@ -683,10 +691,16 @@ impl Transport for DebugTransport {
         let Some(log) = &self.log else {
             return self.inner.send(request);
         };
+        let mut headers = request.headers().clone();
+        if let Some(name) = self.added
+            && request.operation() != TOKEN_OPERATION
+        {
+            headers.insert(name, HeaderValue::from_static(MASK));
+        }
         let attempt = log.begin(
             request.method(),
             request.url(),
-            request.headers(),
+            &headers,
             logged_operation(request.operation()),
         );
         observe(attempt, self.inner.send(request))
@@ -712,7 +726,7 @@ fn observe<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use reqwest::header::{HeaderName, HeaderValue};
+    use reqwest::header::HeaderName;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// A shared in-memory sink (thread-safe, for the log and the warning).

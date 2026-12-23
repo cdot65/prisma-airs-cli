@@ -71,6 +71,9 @@ pub enum Route {
     /// `GET /uv-release/<file>` (no tenant prefix, no credential): the fake uv archive of
     /// the `--fetch-uv` tests (DESIGN §10 M6c).
     UvRelease,
+    /// `PUT /skill-upload/<slot>`: the storage behind a signed skill upload URL (no tenant
+    /// prefix, no credential); answered with an empty 200.
+    SkillUpload,
     /// Anything else; answered with `404 {}`.
     Unknown,
 }
@@ -79,7 +82,7 @@ impl Route {
     /// Every route outside the nested families ([`Route::RedTeam`], [`Route::Dlp`],
     /// [`Route::ModelSecurity`], [`Route::Runtime`], [`Route::Gateway`],
     /// [`Route::Supplychain`]), in declaration order.
-    pub const ALL: [Route; 18] = [
+    pub const ALL: [Route; 19] = [
         Route::Token,
         Route::Profiles,
         Route::Topics,
@@ -97,6 +100,7 @@ impl Route {
         Route::ProfileForceDelete,
         Route::EnvTrap,
         Route::UvRelease,
+        Route::SkillUpload,
         Route::Unknown,
     ];
 
@@ -127,6 +131,7 @@ impl Route {
             Route::Supplychain(sc) => sc.label(),
             Route::Strata(st) => st.label(),
             Route::UvRelease => "uv-release",
+            Route::SkillUpload => "skill-upload",
             Route::Unknown => "unknown",
         }
     }
@@ -165,6 +170,9 @@ impl Route {
                 .is_some_and(|file| !file.is_empty() && !file.contains('/'))
         {
             return (Route::UvRelease, None);
+        }
+        if method == "PUT" && path.starts_with(paths::SKILL_UPLOAD_PREFIX) {
+            return (Route::SkillUpload, None);
         }
         let tsg_route = |prefix: &str| {
             path.strip_prefix(prefix)
@@ -293,6 +301,8 @@ pub mod paths {
     pub const ENV_TRAP: &str = "/env-trap";
     /// The fake uv release (`GET /uv-release/uv-<target>.tar.gz`).
     pub const UV_RELEASE_PREFIX: &str = "/uv-release/";
+    /// The storage behind a signed skill upload URL.
+    pub const SKILL_UPLOAD_PREFIX: &str = "/skill-upload/";
 }
 
 /// Who a request authenticated as, derived from its headers (and, for the token route,

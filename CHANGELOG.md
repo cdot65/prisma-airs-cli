@@ -3,6 +3,14 @@
 Release notes for each version are in [docs/RELEASE-NOTES/](docs/RELEASE-NOTES/). This
 file records the changes to the repository itself.
 
+## 9.9.0 (unreleased)
+
+- **Skill scanning moves to `airs supplychain`, with `--workspace`** (Forgejo issue #32). `scm-sdk` stays pinned at `=0.10.0`.
+  - **New commands.** `supplychain skills list|get|evaluations|violations|lookup`, `skills inventory list|get`, `supplychain groups …` (with `rule-instances`) and `supplychain overrides …` replace `model-security artifact-scans`, `artifacts`, `supply-chain-groups` (`scsg`) and `artifact-overrides`. The old commands work unchanged through 9.x, are hidden from help, and go away in 10.0.
+  - **`supplychain skills scan <zip>`** uploads a skill archive, starts the scan and waits for the verdict, which it always prints. A failed, timed-out or unknown scan exits 1. `--fail-on-block` exits 1 for `BLOCKED` too. `--dry-run` sends nothing. The signed upload URL is never printed or logged, and an unclear answer never leads to a second scan.
+  - **`supplychain --workspace <scopeName>`** sends `x-workspace-id` on every request of these commands. `supplychain scans|stats|rules|report` have no workspaces and refuse it (exit 2). A non-default workspace has not been tested against the live service.
+  - **Fixed: `lookup --channel`.** The help and the agent skill suggested `CLI`, which is not a channel of the API. The values are `UI`, `SDK`, `CI_CD` and `API`.
+
 ## 9.8.2 (2026-12-22)
 
 - **A failed wait never leads to a second push, and a guide for new Prisma Access tenants.** Release notes: [9.8.2](docs/RELEASE-NOTES/9.8.2.md). `scm-sdk` stays pinned at `=0.10.0`.

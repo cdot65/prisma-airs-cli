@@ -5,6 +5,7 @@
 //! two walks on the shared `walk::walk_with`.
 
 pub mod scans;
+pub mod upload;
 pub mod views;
 
 use crate::error::{CliError, InterruptContext};

@@ -659,7 +659,7 @@ mod arguments {
         let out = run(&rust(), &f.sandbox, &["--help"], &RunOptions::new());
         assert!(
             out.stdout
-                .contains("supplychain     AI Supply Chain agent and skill scan telemetry (experimental, OAuth)"),
+                .contains("supplychain     AI Supply Chain Security: skill scans, security groups, overrides and scan telemetry"),
             "{}",
             out.stdout
         );

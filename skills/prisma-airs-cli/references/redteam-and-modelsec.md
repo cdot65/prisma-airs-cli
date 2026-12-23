@@ -75,7 +75,7 @@ airs redteam registry-credentials --output json
 
 ## 2. Model Security (`airs model-security`)
 
-Uses management OAuth (`mgmt*`). Covers both ML model security and supply chain security.
+Uses management OAuth (`mgmt*`).
 Every list supports `--limit`, `--offset`, `--all`, and `--max`.
 
 ### Model security groups, rules, scans, labels, catalog & Python SDK install
@@ -114,40 +114,63 @@ airs model-security install --dry-run
 airs model-security install --extras aws --dir ./ms-client --fetch-uv
 ```
 
-### Supply chain security (`scsg`, `artifact-scans`, `artifacts`, `artifact-overrides`)
+## 3. Skill scanning & supply chain security (`airs supplychain`)
+
+Uses management OAuth (`mgmt*`). Since 9.9.0 these replace `model-security artifact-scans`,
+`artifacts`, `scsg` and `artifact-overrides` (hidden, removed in 10.0).
 
 ```bash
-# Supply chain security groups (alias: scsg) & bulk rule-instance updates
-airs model-security scsg list --all --output json
-airs model-security scsg get <groupUuid> --output json
-airs model-security scsg create --name "Skill Policy" --description "Agent skills" --output json
-airs model-security scsg update <groupUuid> --description "Updated" --output json
-airs model-security scsg rule-instances list <groupUuid> --output json
-airs model-security scsg rule-instances update <groupUuid> --config rules.json --output json
-airs model-security scsg delete <groupUuid> --force
+# Upload a skill ZIP (max 100 MB), scan it, print the verdict
+airs supplychain skills scan ./my-skill.zip --dry-run --output json
+airs supplychain skills scan ./my-skill.zip --fail-on-block --output json
+airs supplychain skills scan ./my-skill.zip --group <groupUuid> --no-wait --output json
 
-# Artifact scans & inventory (`artifacts list` requires --artifact-type)
-airs model-security artifact-scans list --artifact-type SKILL --all --output json
-airs model-security artifact-scans get <scanUuid> --output json
-airs model-security artifact-scans create --config artifact-scan.json --output json
-airs model-security artifact-scans lookup --fingerprint <sha256> --scsg-uuid <uuid> --channel CLI --output json
-airs model-security artifact-scans upload-url --output json
-airs model-security artifact-scans evaluations <scanUuid> --output json
-airs model-security artifact-scans violations <scanUuid> --output json
-airs model-security artifacts list --artifact-type SKILL --all --output json
-airs model-security artifacts get <artifactUuid> --output json
+# Scans & scanned skills
+airs supplychain skills list --all --output json
+airs supplychain skills get <scanUuid> --output json
+airs supplychain skills evaluations <scanUuid> --output json
+airs supplychain skills violations <scanUuid> --output json
+airs supplychain skills lookup --fingerprint <sha256> --scsg-uuid <uuid> --channel CI_CD --output json
+airs supplychain skills inventory list --all --output json
+airs supplychain skills inventory get <artifactUuid> --output json
 
-# Artifact trust overrides (flags or --config override.json, mutually exclusive)
-airs model-security artifact-overrides list --artifact-type SKILL --output json
-airs model-security artifact-overrides get <uuid> --output json
-airs model-security artifact-overrides create \
+# Security groups & bulk rule-instance updates
+airs supplychain groups list --all --output json
+airs supplychain groups get <groupUuid> --output json
+airs supplychain groups create --config group.json --output json
+airs supplychain groups update <groupUuid> --description "Updated" --output json
+airs supplychain groups rule-instances list <groupUuid> --output json
+airs supplychain groups rule-instances update <groupUuid> --config rules.json --output json
+airs supplychain groups delete <groupUuid> --force
+
+# Trust overrides (flags or --config override.json, mutually exclusive)
+airs supplychain overrides list --output json
+airs supplychain overrides get <uuid> --output json
+airs supplychain overrides create \
   --artifact-name "my-skill" --artifact-type SKILL \
   --fingerprint <sha256> --decision ALLOW --trusted-by secops@example.com \
   --reason "Reviewed" --output json
-airs model-security artifact-overrides delete <uuid> --force
+airs supplychain overrides delete <uuid> --force
 ```
 
-## 3. Experimental AI Supply Chain telemetry (`airs supplychain`)
+- **Read `verdict`, not only the exit code.** `BLOCKED` exits `0` unless `--fail-on-block`.
+  `PENDING` (timeout, `--no-wait`) and `NONE` (the scan failed) are never a pass.
+- **`skills get` has no `verdict`.** `eval_outcome` counts only when `status` is
+  `PARTIALLY_COMPLETED` or `COMPLETED`; only `ALLOWED` passes. For a batch, at the same statuses, use `batch_summary`:
+  a pass needs `blocked` 0, `failed` 0 and `allowed` equal to a non-zero `total`.
+- **A new group needs a child group**, so use `--config`, not `--name`. For skills:
+  `{"name":"Skill Policy","skill_security_groups":[{"source_type":"LOCAL"}]}`.
+- `--dry-run` checks the file's type and size, not its contents.
+- **Never repeat a scan whose outcome is unknown.** The error names the scan ID and the
+  `skills get` command: run that first.
+- Several active groups: the command lists them. Ask the user which one, then pass `--group`.
+- `--channel` is `UI`, `SDK`, `CI_CD` or `API`.
+- **`--workspace <scopeName>`** (for example `airs supplychain --workspace workspace_default
+  skills list`) takes the scope name, not the UUID. A non-default workspace has not been tested
+  live: confirm with `skills list --workspace <scopeName>` that the scan is there. The telemetry
+  commands in section 4 refuse the flag (exit `2`).
+
+## 4. Experimental AI Supply Chain telemetry (`airs supplychain`)
 
 Read-only OAuth telemetry for agent and skill scans:
 

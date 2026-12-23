@@ -158,8 +158,8 @@ Every subcommand accepts:
 | `airs gateway` | AI Gateway control plane, telemetry, and runtime inference: `configs`, `guardrails`, `providers`, `admin-guardrails`, `integrations`, `mcp`, `egress-allowlist`, `api-keys`, `deployments`, `organisations`, `plugins`, `telemetry`, `audit-logs`, `report`, and `inference` (`chat`, `responses`, `embeddings`, `messages`, `count-tokens`, `decisions`). Legacy `gateway workspaces` / `gateway scopes` are deprecated aliases of top-level `workspaces` / `scopes`. |
 | `airs runtime` | Runtime scanning (`scan`, `bulk-scan`, `resume-poll`), workspace-scoped policy & asset management (`profiles` CRUD + `backup`/`restore`/`cleanup`, `topics` CRUD + `apply`/`revert`/`eval`/`sample`, `exception-patterns create`, `api-keys`, `customer-apps`), tenant-scoped inventory & telemetry (`deployment-profiles`, `scan-logs`, `dashboard`, `sessions`, `report`), optional MCP history (`history`, `jobs`, `receipts`, `schedules`, `sync`), and Enterprise DLP (`runtime dlp`). |
 | `airs redteam` | Adversarial scanning (`scan` with `STATIC`/`DYNAMIC`/`CUSTOM`, `list`, `status`, `report`, `abort`), targets & custom adapters (`targets`, `adapter`, `network-broker`), prompt sets (`prompt-sets`, `prompts`, `properties`), tenant setup (`categories`, `devices`, `eula`, `instances`, `languages`, `registry-credentials`). Accepts `--workspace <id>` (`x-workspace-id`). |
-| `airs model-security` | Model security (`groups`, `rules`, `rule-instances`, `scans`, `labels`, `models`, `install`, `pypi-auth`) and supply chain security (`artifact-scans`, `artifacts`, `supply-chain-groups` / `scsg`, `artifact-overrides`). |
-| `airs supplychain` | Experimental OAuth agent/skill scan telemetry (`scans`, `rules`, `stats`, `report`). Note: `supplychain report` writes HTML (`--output-file`) and rejects `--output`. |
+| `airs model-security` | Model security (`groups`, `rules`, `rule-instances`, `scans`, `labels`, `models`, `install`, `pypi-auth`). The supply chain groups (`artifact-scans`, `artifacts`, `supply-chain-groups` / `scsg`, `artifact-overrides`) are hidden and go away in 10.0: use `airs supplychain`. |
+| `airs supplychain` | Skill scanning (`skills scan\|list\|get\|evaluations\|violations\|lookup`, `skills inventory`), security groups (`groups`, with `rule-instances`) and trust overrides (`overrides`), all with `--workspace <scopeName>` (`x-workspace-id`); experimental agent/skill scan telemetry (`scans`, `rules`, `stats`, `report`), which refuses `--workspace`. Note: `supplychain report` writes HTML (`--output-file`) and rejects `--output`. |
 | `airs strata` | Strata Cloud Manager configuration and operations (`setup` 5, `operations` + `commit`/`jobs`, `objects` 19, `security` 12 incl. 4 ordered rulebases with `move`, `identity` 6 with 4-mode secrets, `incidents`, `insights alerts`, `deployment` 7 incl. dual-host SASE routing and `shared-infrastructure-settings`, `mobile-agent` 13 incl. Mobile Users `locations` & `enablement` and name-addressed `auth-settings`, `network` 30 incl. VPN/zones/QoS/NAT/interfaces/routing/BGP/OSPF, `ztna` 8 subclients / 61 ops with diagnostic downloads & token redaction, `adem` 13 read-only endpoints; full ad-hoc flags and YAML/JSON `backup`/`load`). Reuses `mgmt*` OAuth or optional `strataBearerToken`. |
 | `airs browser` (aliases `prisma-browser`, `seb`) | Complete Prisma Access Browser (`/seb-api/v1/*`, 126/126 ops): `users`, `user-groups`, `devices`, `device-groups`, `applications` + `plugins`, `application-groups`, `application-tags`, multipart `assets`, `user-requests`, `evidences`, `integrations` with stdin/file secret hygiene, `config` (`pending-changes`, `publish`, `partial-publish`, `discard`, `export-terraform`), and `policy` across all 4 planes (`access-and-data`, `customization`, `security`, `sign-in`: `overview`, `positions`, `rules`, `sections`). Reuses `mgmt*` OAuth or `strataBearerToken`. |
 | `airs mcp` | Optional runtime MCP service client (`connections`, `login`, `logout`, `status`, `confirm`). |
@@ -233,10 +233,12 @@ Archiving is a soft delete on the Gateway admin plane: `airs workspaces archive 
   Anthropic-compatible (`messages`, `count-tokens`), and typed `decisions` calls using
   the separate inference key.
 
-### 6. Model Security supply chain
+### 6. Skill scanning and supply chain security
 
-- Manage supply-chain security groups with `airs model-security supply-chain-groups`
-  (alias `scsg`), scan artifacts with `artifact-scans`, inspect scanned inventory
-  with `artifacts`, and record trust decisions with `artifact-overrides`.
+- Scan a skill archive with `airs supplychain skills scan <zip>` (add `--fail-on-block` in
+  CI). Exit 0 without `--fail-on-block` does not mean allowed: read `verdict`.
+- Manage security groups with `supplychain groups`, inspect scanned skills with `skills
+  inventory`, and record trust decisions with `supplychain overrides`.
+- `--workspace` takes the workspace's scope name (`workspace_default`), not its UUID.
 - Run `airs <command> <subcommand> --help` whenever exact flag names or JSON
   payload schemas are needed.

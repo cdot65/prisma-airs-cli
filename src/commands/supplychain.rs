@@ -8,9 +8,16 @@
 //! short finding list D319's line, or, for a scan page G71's tolerant read refuses, D325's
 //! contract line (§20.16). The scan list is read raw (G71); the other reads are typed.
 
-use super::{Invocation, Plan};
+use super::modelsec_supply_chain::{
+    SupplyChainPlan, SupplyChainScope, plan_artifact, plan_artifact_overrides, plan_artifact_scan,
+    plan_supply_chain_groups,
+};
+use super::redteam::validate_workspace_id;
+use super::supplychain_skills::SkillScanPlan;
+use super::{Invocation, Plan, refuse_runtime_workspace};
 use crate::cli::{
-    ScListFlags, ScRulesCommand, ScScansCommand, SupplychainCommand, SupplychainGroup,
+    MsArtifactScansCommand, MsArtifactsCommand, ScListFlags, ScRulesCommand, ScScansCommand,
+    ScSkillInventoryCommand, ScSkillsCommand, SupplychainCommand, SupplychainGroup,
 };
 use crate::clients::{SINGLE_REQUEST_BUDGET, SupplychainClients, WALK_BUDGET, reread};
 use crate::debug::DebugPolicy;
@@ -49,6 +56,20 @@ pub enum ScPlan {
     },
     /// `report` (§20.9).
     Report(Box<super::supplychain_report::ScReportPlan>),
+    /// `skills`, `groups` and `overrides` (§25), in the workspace `--workspace` names.
+    Security {
+        plan: Box<SecurityPlan>,
+        workspace: Option<String>,
+    },
+}
+
+/// A command of the supply chain security API (§25).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SecurityPlan {
+    /// The commands shared with `model-security` (§25.2).
+    Shared(SupplyChainPlan),
+    /// `skills scan` (§25.3).
+    Scan(SkillScanPlan),
 }
 
 impl ScPlan {
@@ -59,6 +80,10 @@ impl ScPlan {
             Self::Report(_) => {
                 InterruptContext::Context(super::report_command::NO_REPORT.to_owned())
             }
+            Self::Security { plan, .. } => match plan.as_ref() {
+                SecurityPlan::Shared(plan) => plan.interrupt_context(),
+                SecurityPlan::Scan(_) => super::supplychain_skills::no_scan(),
+            },
             _ => InterruptContext::NoDataWritten,
         }
     }
@@ -90,10 +115,91 @@ pub fn plan(
     debug: bool,
 ) -> Result<Plan, CliError> {
     let format = output::validate_explicit(explicit)?;
+    let workspace = group
+        .workspace
+        .as_deref()
+        .map(validate_workspace_id)
+        .transpose()?;
     let Some(command) = &group.command else {
         return Ok(Plan::GroupHelp(&["supplychain"]));
     };
+    let telemetry = match command {
+        SupplychainCommand::Report(_) => Some("supplychain report"),
+        SupplychainCommand::Rules(_) => Some("supplychain rules"),
+        SupplychainCommand::Scans(_) => Some("supplychain scans"),
+        SupplychainCommand::Stats(_) => Some("supplychain stats"),
+        SupplychainCommand::Groups(_)
+        | SupplychainCommand::Overrides(_)
+        | SupplychainCommand::Skills(_) => None,
+    };
+    if let Some(command) = telemetry {
+        refuse_runtime_workspace(
+            workspace.as_deref(),
+            command,
+            "the scan telemetry API has no workspaces",
+        )?;
+    }
+    let security = |plan: SecurityPlan| {
+        Ok(Plan::Supplychain(Box::new(ScPlan::Security {
+            plan: Box::new(plan),
+            workspace: workspace.clone(),
+        })))
+    };
     let plan = match command {
+        SupplychainCommand::Groups(group) => {
+            return match plan_supply_chain_groups(group, format)? {
+                Ok(plan) => security(SecurityPlan::Shared(plan)),
+                Err(path) => Ok(Plan::GroupHelp(if path.contains(&"rule-instances") {
+                    &["supplychain", "groups", "rule-instances"]
+                } else {
+                    &["supplychain", "groups"]
+                })),
+            };
+        }
+        SupplychainCommand::Overrides(group) => {
+            return match plan_artifact_overrides(group, format)? {
+                Ok(plan) => security(SecurityPlan::Shared(plan)),
+                Err(_) => Ok(Plan::GroupHelp(&["supplychain", "overrides"])),
+            };
+        }
+        SupplychainCommand::Skills(skills) => {
+            let Some(command) = &skills.command else {
+                return Ok(Plan::GroupHelp(&["supplychain", "skills"]));
+            };
+            let shared = |command: MsArtifactScansCommand| {
+                plan_artifact_scan(&command, format).map(SecurityPlan::Shared)
+            };
+            return security(match command {
+                ScSkillsCommand::Scan(args) => {
+                    SecurityPlan::Scan(super::supplychain_skills::plan(args, format)?)
+                }
+                ScSkillsCommand::List(args) => shared(MsArtifactScansCommand::List(args.clone()))?,
+                ScSkillsCommand::Get(args) => shared(MsArtifactScansCommand::Get(args.clone()))?,
+                ScSkillsCommand::Lookup(args) => {
+                    shared(MsArtifactScansCommand::Lookup(args.clone()))?
+                }
+                ScSkillsCommand::Evaluations(args) => {
+                    shared(MsArtifactScansCommand::Evaluations(args.clone()))?
+                }
+                ScSkillsCommand::Violations(args) => {
+                    shared(MsArtifactScansCommand::Violations(args.clone()))?
+                }
+                ScSkillsCommand::Inventory(inventory) => {
+                    let command = match &inventory.command {
+                        None => {
+                            return Ok(Plan::GroupHelp(&["supplychain", "skills", "inventory"]));
+                        }
+                        Some(ScSkillInventoryCommand::Get(args)) => {
+                            MsArtifactsCommand::Get(args.clone())
+                        }
+                        Some(ScSkillInventoryCommand::List(args)) => {
+                            MsArtifactsCommand::List(args.clone())
+                        }
+                    };
+                    SecurityPlan::Shared(plan_artifact(&command, format)?)
+                }
+            });
+        }
         SupplychainCommand::Report(args) => ScPlan::Report(Box::new(
             super::supplychain_report::plan(args, format, debug)?,
         )),
@@ -145,6 +251,18 @@ pub async fn dispatch(invocation: &mut Invocation, plan: ScPlan) -> Result<(), C
         ScPlan::Stats { format } => stats(invocation, format).await,
         ScPlan::Rules { paging, format } => rules(invocation, &paging, format).await,
         ScPlan::Report(plan) => super::supplychain_report::run(invocation, &plan).await,
+        ScPlan::Security { plan, workspace } => {
+            invocation.supply_chain = Some(SupplyChainScope {
+                workspace,
+                tenant: None,
+            });
+            match *plan {
+                SecurityPlan::Shared(plan) => {
+                    super::modelsec_supply_chain::dispatch(invocation, plan).await
+                }
+                SecurityPlan::Scan(plan) => super::supplychain_skills::scan(invocation, plan).await,
+            }
+        }
     }
 }
 

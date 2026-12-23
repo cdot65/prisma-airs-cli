@@ -9,23 +9,361 @@ sidebar_position: 13
 # airs supplychain
 
 ```text
-AI Supply Chain agent and skill scan telemetry (experimental, OAuth)
+AI Supply Chain Security: skill scans, security groups, overrides and scan telemetry
 
 Usage: airs supplychain [OPTIONS] [COMMAND]
 
 Commands:
-  report  Generate an aggregate-only 30-day HTML report
-  rules   Rule catalog (not effective tenant policy)
-  scans   Inspect agent and skill scans (read-only)
-  stats   Read server rolling 30-day skill statistics
+  groups     Manage supply chain security groups and their rule instances
+  overrides  Manage trust overrides for scanned artifacts
+  report     Generate an aggregate-only 30-day HTML report
+  rules      Rule catalog (not effective tenant policy)
+  scans      Inspect agent and skill scans (read-only)
+  skills     Scan skills and read their verdicts, evaluations and violations
+  stats      Read server rolling 30-day skill statistics
+  help       Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>        Output format: pretty, table, json
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
+```
+
+## airs supplychain groups
+
+```text
+Manage supply chain security groups and their rule instances
+
+Usage: airs supplychain groups [OPTIONS] [COMMAND]
+
+Commands:
+  create          Create a supply chain security group
+  delete          Delete a supply chain security group [aliases: rm]
+  get             Get a supply chain security group by UUID
+  list            List supply chain security groups [aliases: ls]
+  rule-instances  Manage rule instances inside a supply chain security group
+  update          Update a supply chain security group
+  help            Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>        Output format: pretty, table, json
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
+```
+
+### airs supplychain groups create
+
+```text
+Create a supply chain security group
+
+Usage: airs supplychain groups create [OPTIONS]
+
+Options:
+      --config <file>          JSON config file for the group (mutually exclusive with --name/--description)
+      --output <format>        Output format: pretty, table, json
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --description <text>     Group description
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --name <name>            Group name
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
+
+The API requires a child group, which only --config can give. For skills:
+  {"name": "Agent skills", "skill_security_groups": [{"source_type": "LOCAL"}]}
+```
+
+### airs supplychain groups delete
+
+```text
+Delete a supply chain security group
+
+Usage: airs supplychain groups delete [OPTIONS] <uuid>
+
+Arguments:
+  <uuid>  
+
+Options:
+      --force                  Skip the confirmation prompt
+      --output <format>        Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
+```
+
+### airs supplychain groups get
+
+```text
+Get a supply chain security group by UUID
+
+Usage: airs supplychain groups get [OPTIONS] <uuid>
+
+Arguments:
+  <uuid>  
+
+Options:
+      --output <format>        Output format: pretty, table, json
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
+```
+
+### airs supplychain groups list
+
+```text
+List supply chain security groups
+
+Usage: airs supplychain groups list [OPTIONS]
+
+Options:
+      --output <format>        Output format: pretty, table, json
+      --search <query>         Search query
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --sort-dir <dir>         Sort direction (asc, desc)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --sort-field <field>     Sort field (created_at, updated_at)
+      --source-type <type>     Filter by source types (repeatable)
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+      --limit <n>              Max results (default: "20")
+      --offset <n>             Item offset (default: 0)
+      --all                    Walk all pages
+      --max <n>                Maximum items with --all; 0 removes the cap (default: 10000)
+  -h, --help                   Print help
+```
+
+### airs supplychain groups rule-instances
+
+```text
+Manage rule instances inside a supply chain security group
+
+Usage: airs supplychain groups rule-instances [OPTIONS] [COMMAND]
+
+Commands:
+  get     Get one rule instance in a supply chain security group
+  list    List rule instances in a supply chain security group [aliases: ls]
+  update  Bulk update rule instances in a supply chain security group from a JSON file
   help    Print this message or the help of the given subcommand(s)
 
 Options:
-      --output <format>  Output format: pretty, table, json
-      --quiet            Suppress status and decorative output (data and errors still print)
-      --debug            Write redacted API diagnostics to a private JSONL file
-      --tenant <name>    Use this registered tenant for one invocation without changing the selection
-  -h, --help             Print help
+      --output <format>        Output format: pretty, table, json
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
+```
+
+#### airs supplychain groups rule-instances get
+
+```text
+Get one rule instance in a supply chain security group
+
+Usage: airs supplychain groups rule-instances get [OPTIONS] <groupUuid> <instanceUuid>
+
+Arguments:
+  <groupUuid>     
+  <instanceUuid>  
+
+Options:
+      --output <format>        Output format: pretty, table, json
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
+```
+
+#### airs supplychain groups rule-instances list
+
+```text
+List rule instances in a supply chain security group
+
+Usage: airs supplychain groups rule-instances list [OPTIONS] <groupUuid>
+
+Arguments:
+  <groupUuid>  
+
+Options:
+      --artifact-type <type>       Filter by artifact type (e.g. MODEL, SKILL)
+      --output <format>            Output format: pretty, table, json
+      --workspace <scopeName>      Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --is-custom <bool>           Filter by custom rule flag (true or false)
+      --quiet                      Suppress status and decorative output (data and errors still print)
+      --debug                      Write redacted API diagnostics to a private JSONL file
+      --security-rule-uuid <uuid>  Filter by security rule UUID
+      --state <state>              Filter by state (DISABLED, ALLOWING, BLOCKING)
+      --tenant <name>              Use this registered tenant for one invocation without changing the selection
+      --limit <n>                  Max results (default: "20")
+      --offset <n>                 Item offset (default: 0)
+      --all                        Walk all pages
+      --max <n>                    Maximum items with --all; 0 removes the cap (default: 10000)
+  -h, --help                       Print help
+```
+
+#### airs supplychain groups rule-instances update
+
+```text
+Bulk update rule instances in a supply chain security group from a JSON file
+
+Usage: airs supplychain groups rule-instances update [OPTIONS] --config <file> <groupUuid>
+
+Arguments:
+  <groupUuid>  
+
+Options:
+      --config <file>          JSON file containing bulk rule instance updates (`{"rule_instances": {...}}`)
+      --output <format>        Output format: pretty, table, json
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
+```
+
+### airs supplychain groups update
+
+```text
+Update a supply chain security group
+
+Usage: airs supplychain groups update [OPTIONS] <uuid>
+
+Arguments:
+  <uuid>  
+
+Options:
+      --config <file>          JSON patch file for the group (mutually exclusive with --name/--description)
+      --output <format>        Output format: pretty, table, json
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --description <text>     New group description
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --name <name>            New group name
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
+```
+
+## airs supplychain overrides
+
+```text
+Manage trust overrides for scanned artifacts
+
+Usage: airs supplychain overrides [OPTIONS] [COMMAND]
+
+Commands:
+  create  Record an artifact trust override
+  delete  Delete an artifact trust override [aliases: rm]
+  get     Get an artifact trust override by UUID
+  list    List artifact trust overrides [aliases: ls]
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>        Output format: pretty, table, json
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
+```
+
+### airs supplychain overrides create
+
+```text
+Record an artifact trust override
+
+Usage: airs supplychain overrides create [OPTIONS]
+
+Options:
+      --artifact-name <name>       Artifact name
+      --output <format>            Output format: pretty, table, json
+      --workspace <scopeName>      Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --artifact-type <type>       Artifact type: SKILL
+      --quiet                      Suppress status and decorative output (data and errors still print)
+      --config <file>              JSON request file (mutually exclusive with override flags)
+      --debug                      Write redacted API diagnostics to a private JSONL file
+      --decision <decision>        Override decision: ALLOW
+      --tenant <name>              Use this registered tenant for one invocation without changing the selection
+      --fingerprint <sha256>       SHA-256 artifact content fingerprint
+      --original-scan-uuid <uuid>  Optional original scan UUID
+      --reason <text>              Optional override reason
+      --trusted-by <user>          Approver identifier
+  -h, --help                       Print help
+```
+
+### airs supplychain overrides delete
+
+```text
+Delete an artifact trust override
+
+Usage: airs supplychain overrides delete [OPTIONS] <uuid>
+
+Arguments:
+  <uuid>  
+
+Options:
+      --force                  Skip the confirmation prompt
+      --output <format>        Ignored by this command (it prints no data); must still be one of pretty, table, json
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
+```
+
+### airs supplychain overrides get
+
+```text
+Get an artifact trust override by UUID
+
+Usage: airs supplychain overrides get [OPTIONS] <uuid>
+
+Arguments:
+  <uuid>  
+
+Options:
+      --output <format>        Output format: pretty, table, json
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
+```
+
+### airs supplychain overrides list
+
+```text
+List artifact trust overrides
+
+Usage: airs supplychain overrides list [OPTIONS]
+
+Options:
+      --artifact-name <name>   Filter by artifact name
+      --output <format>        Output format: pretty, table, json
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --artifact-type <type>   Filter by artifact type (e.g. MODEL, SKILL)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --fingerprint <sha256>   Filter by content fingerprint
+      --query <text>           Free-text search query
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+      --sort-dir <dir>         Sort direction (asc, desc)
+      --sort-field <field>     Sort field
+      --trusted-by <user>      Filter by approver
+      --limit <n>              Max results (default: "20")
+      --offset <n>             Item offset (default: 0)
+      --all                    Walk all pages
+      --max <n>                Maximum items with --all; 0 removes the cap (default: 10000)
+  -h, --help                   Print help
 ```
 
 ## airs supplychain report
@@ -143,6 +481,250 @@ Options:
       --debug            Write redacted API diagnostics to a private JSONL file
       --tenant <name>    Use this registered tenant for one invocation without changing the selection
   -h, --help             Print help
+```
+
+## airs supplychain skills
+
+```text
+Scan skills and read their verdicts, evaluations and violations
+
+Usage: airs supplychain skills [OPTIONS] [COMMAND]
+
+Commands:
+  evaluations  List rule evaluations for a skill scan
+  get          Get a skill scan by UUID
+  inventory    Browse the skills that were scanned (read-only)
+  list         List skill scans [aliases: ls]
+  lookup       Record a scan of an already scanned skill by its content fingerprint (no upload)
+  scan         Upload a skill ZIP archive, scan it and print the verdict
+  violations   List rule violations for a skill scan
+  help         Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>        Output format: pretty, table, json
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
+```
+
+### airs supplychain skills evaluations
+
+```text
+List rule evaluations for a skill scan
+
+Usage: airs supplychain skills evaluations [OPTIONS] <scanUuid>
+
+Arguments:
+  <scanUuid>  
+
+Options:
+      --output <format>            Output format: pretty, table, json
+      --result <result>            Filter by evaluation result (e.g. PASSED, FAILED)
+      --workspace <scopeName>      Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --quiet                      Suppress status and decorative output (data and errors still print)
+      --rule-instance-uuid <uuid>  Filter by rule instance UUID
+      --debug                      Write redacted API diagnostics to a private JSONL file
+      --sort-field <field>         Sort field
+      --sort-order <order>         Sort order (asc, desc)
+      --tenant <name>              Use this registered tenant for one invocation without changing the selection
+      --limit <n>                  Max results (default: "20")
+      --offset <n>                 Item offset (default: 0)
+      --all                        Walk all pages
+      --max <n>                    Maximum items with --all; 0 removes the cap (default: 10000)
+  -h, --help                       Print help
+```
+
+### airs supplychain skills get
+
+```text
+Get a skill scan by UUID
+
+Usage: airs supplychain skills get [OPTIONS] <uuid>
+
+Arguments:
+  <uuid>  
+
+Options:
+      --output <format>        Output format: pretty, table, json
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
+```
+
+### airs supplychain skills inventory
+
+```text
+Browse the skills that were scanned (read-only)
+
+Usage: airs supplychain skills inventory [OPTIONS] [COMMAND]
+
+Commands:
+  get   Get a scanned skill by UUID
+  list  List scanned skills [aliases: ls]
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+      --output <format>        Output format: pretty, table, json
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
+```
+
+#### airs supplychain skills inventory get
+
+```text
+Get a scanned skill by UUID
+
+Usage: airs supplychain skills inventory get [OPTIONS] <uuid>
+
+Arguments:
+  <uuid>  
+
+Options:
+      --output <format>        Output format: pretty, table, json
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
+```
+
+#### airs supplychain skills inventory list
+
+```text
+List scanned skills
+
+Usage: airs supplychain skills inventory list [OPTIONS]
+
+Options:
+      --artifact-type <type>   Artifact type to list (default: SKILL)
+      --output <format>        Output format: pretty, table, json
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --channel <channel>      Filter by latest version channels (repeatable)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --end <iso>              Creation time end (ISO timestamp)
+      --fingerprint <sha256>   Filter by content fingerprint
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+      --outcome <outcome>      Filter by latest version outcomes (repeatable)
+      --search <query>         Search query
+      --sort-field <field>     Sort field
+      --sort-order <order>     Sort order (asc, desc)
+      --source-type <type>     Filter by latest version source types (repeatable)
+      --start <iso>            Creation time start (ISO timestamp)
+      --limit <n>              Max results (default: "20")
+      --offset <n>             Item offset (default: 0)
+      --all                    Walk all pages
+      --max <n>                Maximum items with --all; 0 removes the cap (default: 10000)
+  -h, --help                   Print help
+```
+
+### airs supplychain skills list
+
+```text
+List skill scans
+
+Usage: airs supplychain skills list [OPTIONS]
+
+Options:
+      --artifact-type <type>   Filter by artifact types (repeatable, e.g. SKILL)
+      --output <format>        Output format: pretty, table, json
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --end <iso>              Creation time end (ISO timestamp)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --fingerprint <sha256>   Filter by SHA-256 content fingerprint
+      --parent-uuid <uuid>     Filter by parent scan UUID
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+      --search <query>         Search query
+      --sort-field <field>     Sort field
+      --sort-order <order>     Sort order (asc, desc)
+      --start <iso>            Creation time start (ISO timestamp)
+      --status <status>        Filter by scan statuses (repeatable)
+      --limit <n>              Max results (default: "20")
+      --offset <n>             Item offset (default: 0)
+      --all                    Walk all pages
+      --max <n>                Maximum items with --all; 0 removes the cap (default: 10000)
+  -h, --help                   Print help
+```
+
+### airs supplychain skills lookup
+
+```text
+Record a scan of an already scanned skill by its content fingerprint (no upload)
+
+Usage: airs supplychain skills lookup [OPTIONS]
+
+Options:
+      --channel <channel>      How the scan was started: UI, SDK, CI_CD, API (a label; default: API)
+      --output <format>        Output format: pretty, table, json
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --config <file>          JSON request file (mutually exclusive with lookup flags)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --fingerprint <sha256>   SHA-256 artifact content fingerprint
+      --scsg-uuid <uuid>       Supply chain security group UUID
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
+```
+
+### airs supplychain skills scan
+
+```text
+Upload a skill ZIP archive, scan it and print the verdict
+
+Usage: airs supplychain skills scan [OPTIONS] <zip>
+
+Arguments:
+  <zip>  ZIP archive of at most 100 MB with SKILL.md at its root, or one directory per skill
+
+Options:
+      --dry-run                Check the file type and size, not the contents, and print the plan; nothing is sent
+      --output <format>        Output format: pretty, table, json
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --fail-on-block          Exit 1 when the verdict is BLOCKED
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --group <uuid>           Supply chain security group UUID (default: the only active group with skill rules)
+      --name <name>            Scan name, at most 256 characters (default: the file name without .zip)
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+      --no-wait                Submit the scan and exit without waiting for the verdict
+      --timeout <seconds>      Seconds to wait for the verdict, 1-3600 (default: 600)
+  -h, --help                   Print help
+
+Examples:
+  $ airs supplychain skills scan ./my-skill.zip
+  $ airs supplychain skills scan ./my-skill.zip --dry-run --output json
+  $ airs supplychain --workspace workspace_default skills scan ./my-skill.zip --group 550e8400-e29b-41d4-a716-446655440000 --fail-on-block --output json
+```
+
+### airs supplychain skills violations
+
+```text
+List rule violations for a skill scan
+
+Usage: airs supplychain skills violations [OPTIONS] <scanUuid>
+
+Arguments:
+  <scanUuid>  
+
+Options:
+      --limit <n>              Max results (default: "20")
+      --output <format>        Output format: pretty, table, json
+      --workspace <scopeName>  Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+      --offset <n>             Item offset (default: 0)
+      --quiet                  Suppress status and decorative output (data and errors still print)
+      --all                    Walk all pages
+      --debug                  Write redacted API diagnostics to a private JSONL file
+      --max <n>                Maximum items with --all; 0 removes the cap (default: 10000)
+      --tenant <name>          Use this registered tenant for one invocation without changing the selection
+  -h, --help                   Print help
 ```
 
 ## airs supplychain stats

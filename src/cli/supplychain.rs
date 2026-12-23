@@ -1,26 +1,130 @@
 //! `airs supplychain` CLI definitions.
 
+use super::modelsec::{
+    MsArtifactListArgs, MsArtifactOverridesGroup, MsArtifactScanEvaluationsArgs,
+    MsArtifactScanListArgs, MsArtifactScanLookupArgs, MsArtifactScanViolationsArgs,
+    MsSupplyChainGroupsGroup, MsUuidArgs,
+};
 use clap::{Args, Subcommand};
 use std::ffi::OsString;
 
 /// `supplychain` (DESIGN §20.2; TypeScript `agentguard`, renamed with no alias, D308).
 #[derive(Args)]
 pub struct SupplychainGroup {
+    /// Workspace scope name for skills, groups and overrides, e.g. workspace_default (sent as x-workspace-id; omitted: not sent)
+    #[arg(
+        long,
+        global = true,
+        value_name = "scopeName",
+        allow_hyphen_values = true
+    )]
+    pub workspace: Option<String>,
     #[command(subcommand)]
     pub command: Option<SupplychainCommand>,
 }
 
-/// The `supplychain` subcommands, sorted as TypeScript lists them.
+/// The `supplychain` subcommands, sorted by name. `skills`, `groups` and `overrides` use the
+/// supply chain security API (DESIGN §25); the others the experimental telemetry API, which
+/// has no workspaces ([`TELEMETRY`]).
 #[derive(Subcommand)]
 pub enum SupplychainCommand {
+    /// Manage supply chain security groups and their rule instances
+    Groups(MsSupplyChainGroupsGroup),
+    /// Manage trust overrides for scanned artifacts
+    Overrides(MsArtifactOverridesGroup),
     /// Generate an aggregate-only 30-day HTML report
     Report(ScReportArgs),
     /// Rule catalog (not effective tenant policy)
     Rules(ScRulesGroup),
     /// Inspect agent and skill scans (read-only)
     Scans(ScScansGroup),
+    /// Scan skills and read their verdicts, evaluations and violations
+    Skills(ScSkillsGroup),
     /// Read server rolling 30-day skill statistics
     Stats(ScStatsArgs),
+}
+
+/// The subcommands without workspaces: `--workspace` is refused, and hidden in their help.
+pub const TELEMETRY: [&str; 4] = ["report", "rules", "scans", "stats"];
+
+#[derive(Args)]
+pub struct ScSkillsGroup {
+    #[command(subcommand)]
+    pub command: Option<ScSkillsCommand>,
+}
+
+/// `supplychain skills` (DESIGN §25): the arguments of `model-security artifact-scans`.
+#[derive(Subcommand)]
+pub enum ScSkillsCommand {
+    /// List rule evaluations for a skill scan
+    Evaluations(MsArtifactScanEvaluationsArgs),
+    /// Get a skill scan by UUID
+    Get(MsUuidArgs),
+    /// Browse the skills that were scanned (read-only)
+    Inventory(ScSkillInventoryGroup),
+    /// List skill scans
+    #[command(visible_alias = "ls")]
+    List(MsArtifactScanListArgs),
+    /// Record a scan of an already scanned skill by its content fingerprint (no upload)
+    Lookup(MsArtifactScanLookupArgs),
+    /// Upload a skill ZIP archive, scan it and print the verdict
+    #[command(after_help = SKILL_SCAN_EXAMPLES)]
+    Scan(ScSkillScanArgs),
+    /// List rule violations for a skill scan
+    Violations(MsArtifactScanViolationsArgs),
+}
+
+#[derive(Args)]
+pub struct ScSkillInventoryGroup {
+    #[command(subcommand)]
+    pub command: Option<ScSkillInventoryCommand>,
+}
+
+#[derive(Subcommand)]
+pub enum ScSkillInventoryCommand {
+    /// Get a scanned skill by UUID
+    Get(MsUuidArgs),
+    /// List scanned skills
+    #[command(
+        visible_alias = "ls",
+        mut_arg("artifact_type", |arg| arg
+            .required(false)
+            .default_value("SKILL")
+            .hide_default_value(true)
+            .help("Artifact type to list (default: SKILL)"))
+    )]
+    List(Box<MsArtifactListArgs>),
+}
+
+const SKILL_SCAN_EXAMPLES: &str = "Examples:
+  $ airs supplychain skills scan ./my-skill.zip
+  $ airs supplychain skills scan ./my-skill.zip --dry-run --output json
+  $ airs supplychain --workspace workspace_default skills scan ./my-skill.zip --group 550e8400-e29b-41d4-a716-446655440000 --fail-on-block --output json";
+
+/// `supplychain skills scan <zip>` (DESIGN §25.3).
+#[derive(Args, Clone)]
+pub struct ScSkillScanArgs {
+    /// ZIP archive of at most 100 MB with SKILL.md at its root, or one directory per skill
+    #[arg(value_name = "zip", value_parser = clap::value_parser!(OsString))]
+    pub zip: OsString,
+    /// Check the file type and size, not the contents, and print the plan; nothing is sent
+    #[arg(long = "dry-run")]
+    pub dry_run: bool,
+    /// Exit 1 when the verdict is BLOCKED
+    #[arg(long = "fail-on-block")]
+    pub fail_on_block: bool,
+    /// Supply chain security group UUID (default: the only active group with skill rules)
+    #[arg(long, value_name = "uuid", allow_hyphen_values = true)]
+    pub group: Option<String>,
+    /// Scan name, at most 256 characters (default: the file name without .zip)
+    #[arg(long, value_name = "name", allow_hyphen_values = true)]
+    pub name: Option<String>,
+    /// Submit the scan and exit without waiting for the verdict
+    #[arg(long = "no-wait")]
+    pub no_wait: bool,
+    /// Seconds to wait for the verdict, 1-3600 (default: 600)
+    #[arg(long, value_name = "seconds", allow_hyphen_values = true)]
+    pub timeout: Option<String>,
 }
 
 /// `supplychain report` (DESIGN §20.9); the leaf `--output` is refused (D155).

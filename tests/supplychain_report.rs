@@ -891,7 +891,7 @@ mod checks {
         let out = f.run_raw(&["supplychain", "--help"]);
         assert!(
             out.stdout
-                .contains("report  Generate an aggregate-only 30-day HTML report"),
+                .contains("report     Generate an aggregate-only 30-day HTML report"),
             "{}",
             out.stdout
         );

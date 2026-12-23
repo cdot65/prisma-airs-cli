@@ -24,7 +24,7 @@ Every page in this section is the `--help` text of `airs`, generated from its cl
 | [`airs scopes`](./scopes.md) | Manage SCM IAM scopes and access policies (/iam/v1) |
 | [`airs strata`](./strata.md) | Manage Palo Alto Networks Strata Cloud Manager (NGFW & Prisma Access) |
 | [`airs subscription`](./subscription.md) | Manage SCM subscription application instances and claimed licenses (/subscription/v1) |
-| [`airs supplychain`](./supplychain.md) | AI Supply Chain agent and skill scan telemetry (experimental, OAuth) |
+| [`airs supplychain`](./supplychain.md) | AI Supply Chain Security: skill scans, security groups, overrides and scan telemetry |
 | [`airs tenancy`](./tenancy.md) | Manage SCM Tenant Service Groups and hierarchy (/tenancy/v1) |
 | [`airs workflows`](./workflows.md) | Run guided multi-step operational workflows across Prisma AIRS resources |
 | [`airs workspaces`](./workspaces.md) | Manage Prisma AIRS workspaces (Workspace Service primary, Gateway planes via --plane) |
@@ -49,7 +49,7 @@ Commands:
   scopes          Manage SCM IAM scopes and access policies (/iam/v1) [aliases: scope]
   strata          Manage Palo Alto Networks Strata Cloud Manager (NGFW & Prisma Access)
   subscription    Manage SCM subscription application instances and claimed licenses (/subscription/v1) [aliases: subscriptions]
-  supplychain     AI Supply Chain agent and skill scan telemetry (experimental, OAuth)
+  supplychain     AI Supply Chain Security: skill scans, security groups, overrides and scan telemetry
   tenancy         Manage SCM Tenant Service Groups and hierarchy (/tenancy/v1) [aliases: tsgs, tsg]
   workflows       Run guided multi-step operational workflows across Prisma AIRS resources [aliases: workflow]
   workspaces      Manage Prisma AIRS workspaces (Workspace Service primary, Gateway planes via --plane) [aliases: workspace]
