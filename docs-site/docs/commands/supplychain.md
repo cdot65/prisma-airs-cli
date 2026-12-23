@@ -94,8 +94,9 @@ airs supplychain skills list --workspace workspace_default
 
 `--workspace` takes the workspace's **scope name**, such as `workspace_default`, not its UUID.
 It is sent as the `x-workspace-id` header on every request. Without it no header is sent, and
-scans land in `workspace_default`. We have not yet tested a workspace other than the default
-against the live service, so check that a scan appears where you expect it.
+scans land in `workspace_default`. Each workspace has its own security groups. We have checked
+against the live service that lists return only the chosen workspace's entries, but have not yet
+started a scan outside the default workspace, so check that yours appears where you expect it.
 
 `scans`, `stats`, `rules` and `report` below have no workspaces and refuse the flag (exit 2).
 

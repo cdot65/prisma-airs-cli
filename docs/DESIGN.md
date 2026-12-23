@@ -18715,7 +18715,9 @@ without spaces, as `redteam --workspace`. It is the workspace's scope name, such
 `workspace_default`. It is sent as `x-workspace-id` on every API request of these commands,
 pages, retries, the 401 replay and the polls included, and never on the token request or the
 upload. Without it no header is sent, as before. The CLI cannot tell whether the service
-honoured the name, and the header has not been tested against a live non-default workspace.
+honoured the name. Live check (2026-12-23): `skills list` and `groups list` returned only the
+chosen workspace's entries for two non-default workspaces, each with its own security group. A
+scan started in a non-default workspace has not been tried.
 
 `supplychain scans`, `stats`, `rules` and `report` use the telemetry API (§20), which has no
 workspaces. `--workspace` with them, or with their bare group, exits 2 before the tenant is

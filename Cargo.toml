@@ -19,7 +19,7 @@ all = { level = "warn", priority = -1 }
 [package]
 # The crate is `airs-cli`; the executable is `airs` (DESIGN §21.2).
 name = "airs-cli"
-version = "9.8.2"
+version = "9.9.0"
 description = "Native Rust CLI for Prisma AIRS (the airs command), built on the scm-sdk crate"
 edition.workspace = true
 rust-version.workspace = true
@@ -59,9 +59,9 @@ path = "src/lib.rs"
 
 [dependencies]
 # The shared runtime core (RUNTIME_MCP_CONTRACT §1): lockstep, exact version.
-airs-runtime-core = { path = "crates/airs-runtime-core", version = "=9.8.2" }
+airs-runtime-core = { path = "crates/airs-runtime-core", version = "=9.9.0" }
 # The optional runtime MCP client (RUNTIME_MCP_CONTRACT §7, M7): no SQLite, no server.
-airs-mcp-client = { path = "crates/airs-mcp-client", version = "=9.8.2" }
+airs-mcp-client = { path = "crates/airs-mcp-client", version = "=9.9.0" }
 # scm-sdk 0.10.0: Prisma AIRS, Strata Cloud Manager (incl. Prisma Access shared infrastructure and Mobile Users), IAM, Tenancy, Subscription, ZTNA/ADEM, and Prisma Browser.
 # Exact registry pin; `management` carries the profile operations. Never enable
 # `serde_json/preserve_order`.
@@ -110,7 +110,7 @@ jsonwebtoken = { version = "=11.1.0", default-features = false, features = ["aws
 tokio = { version = "1.50", features = ["rt-multi-thread", "macros", "net", "time"] }
 base64 = "0.22"
 # The choice-187 rule checker and corpus for the CLI's tests (never in a release build).
-airs-runtime-core = { path = "crates/airs-runtime-core", version = "=9.8.2", features = ["test-support"] }
+airs-runtime-core = { path = "crates/airs-runtime-core", version = "=9.9.0", features = ["test-support"] }
 serde_json = "1.0"
 
 [lints]
