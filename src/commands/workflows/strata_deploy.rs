@@ -414,6 +414,12 @@ pub fn plan(
                 "Invalid --file '{raw}': file path cannot be empty"
             )));
         }
+        // Each source is read twice (validation, then the load), and stdin only once.
+        if path == "-" {
+            return Err(CliError::usage(format!(
+                "Invalid --file '{raw}': strata-deploy cannot read stdin; give a file path"
+            )));
+        }
         let Some(resource) = DeployResource::parse_slug(res_raw) else {
             return Err(CliError::usage(format!(
                 "Unsupported --file resource '{res_raw}' for strata-deploy"

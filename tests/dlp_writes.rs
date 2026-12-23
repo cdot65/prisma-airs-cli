@@ -2722,7 +2722,7 @@ mod interrupt {
                         .env("XDG_STATE_HOME", &state),
                 );
                 assert!(running.wait_for_stderr("Debug: API log", Duration::from_secs(20)));
-                std::thread::sleep(Duration::from_millis(200));
+                running.feed_stdin(b"{");
                 running.send_signal(signal);
                 let out = running.wait();
                 out.assert_code(code);

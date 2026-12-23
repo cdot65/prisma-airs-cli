@@ -6,9 +6,9 @@
 use crate::commands::Invocation;
 use crate::error::CliError;
 use crate::input::{self, Terminals};
+use crate::signals::Phase;
 use crate::tenant::config::js_trim;
 use serde_json::{Map, Value};
-use std::io::Read;
 use std::path::Path;
 
 /// Maximum input document size for `--file` and bulk `load` (8 MiB, matching SDK limits).
@@ -213,11 +213,12 @@ pub fn apply_overrides(
 /// [`MAX_DOCUMENT_BYTES`].
 pub fn read_document(path: &str) -> Result<Value, CliError> {
     let text = if path == "-" {
-        let mut bytes = Vec::new();
-        std::io::stdin()
-            .take(MAX_DOCUMENT_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| CliError::operational("Cannot read stdin"))?;
+        let bytes = input::read_waiting(
+            crate::signals::installed().as_deref(),
+            Phase::WaitingBody,
+            MAX_DOCUMENT_BYTES + 1,
+        )?
+        .map_err(|_| CliError::operational("Cannot read stdin"))?;
         if bytes.len() as u64 > MAX_DOCUMENT_BYTES {
             return Err(CliError::operational(
                 "Input on stdin exceeds maximum document size (8 MiB)",

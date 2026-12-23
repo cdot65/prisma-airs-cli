@@ -16,7 +16,7 @@
 use crate::error::{CliError, InterruptContext};
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 /// How long the signal thread lets its final stderr message take before exiting anyway
@@ -338,6 +338,14 @@ impl Drop for WriteGuard<'_> {
     }
 }
 
+/// The state [`install`] made, for a stdin read that has no `Output` at hand.
+static INSTALLED: OnceLock<Arc<SignalState>> = OnceLock::new();
+
+/// The process's signal state, once [`install`] ran.
+pub fn installed() -> Option<Arc<SignalState>> {
+    INSTALLED.get().cloned()
+}
+
 /// Start the signal thread. Without a usable signal runtime the process keeps the
 /// default signal disposition (it is killed by the signal).
 pub fn install(session: scm::Session) -> Arc<SignalState> {
@@ -362,6 +370,7 @@ pub fn install(session: scm::Session) -> Arc<SignalState> {
         // signal sent right after start is never lost (bounded, in case of failure).
         let _ = listening.recv_timeout(Duration::from_secs(5));
     }
+    let _ = INSTALLED.set(Arc::clone(&state));
     state
 }
 

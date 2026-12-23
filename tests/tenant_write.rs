@@ -1863,16 +1863,20 @@ mod locking {
     fn a_lock_released_within_the_bound_is_taken() {
         let sandbox = Sandbox::new();
         create(&sandbox, "dev", "100");
-        let holder = lock_holder::spawn(HELPER, &sandbox.store_dir(), Duration::from_millis(1000));
+        let holder = lock_holder::spawn(HELPER, &sandbox.store_dir(), Duration::from_secs(30));
         let prefix = waiting_line(&holder);
-        let out = ok(&sandbox, &["tenant", "switch", "dev"]);
+        // Released only once the command waits, however late it starts.
+        let mut running = spawn(&rust(), &sandbox, &["tenant", "switch", "dev"], &writes());
+        assert!(running.wait_for_stderr(&prefix, Duration::from_secs(20)));
+        holder.kill();
+        let out = running.wait();
+        out.assert_success();
         assert!(out.stderr.starts_with(&prefix), "{}", out.stderr);
         assert!(
             out.stderr.ends_with(")\n  ✓ Selected dev (TSG 100)\n"),
             "{}",
             out.stderr
         );
-        holder.wait();
         // --quiet hides the waiting line.
         let holder = lock_holder::spawn(HELPER, &sandbox.store_dir(), Duration::from_millis(500));
         let out = ok(&sandbox, &["--quiet", "tenant", "switch", "dev"]);
@@ -2067,14 +2071,16 @@ mod signals {
     fn a_signal_while_reading_stdin_changes_nothing() {
         let sandbox = Sandbox::new();
         create(&sandbox, "dev", "100");
-        for (signal, code) in [("INT", 130), ("TERM", 143)] {
-            let running = spawn(
-                &rust(),
-                &sandbox,
-                &["tenant", "set", "dev", "airsApiKey", "--stdin"],
-                &reads().stdin_held_open(),
-            );
-            std::thread::sleep(Duration::from_millis(500));
+        let set = ["tenant", "set", "dev", "airsApiKey", "--stdin"];
+        let scanners = ["tenant", "scanners", "set", "dev", "monitor", "--stdin"];
+        for (args, signal, code) in [
+            (&set[..], "INT", 130),
+            (&set[..], "TERM", 143),
+            (&scanners[..], "INT", 130),
+            (&scanners[..], "TERM", 143),
+        ] {
+            let mut running = spawn(&rust(), &sandbox, args, &reads().stdin_held_open());
+            running.feed_stdin(b"half a ");
             running.send_signal(signal);
             let out = running.wait();
             out.assert_code(code);
@@ -2084,5 +2090,53 @@ mod signals {
             );
             assert_eq!(tenant_file(&sandbox, "dev"), created_bytes("100"));
         }
+    }
+    /// Commands that read a secret or a document from a pipe end on the first signal while
+    /// they wait, before any API request.
+    #[test]
+    fn a_signal_while_a_body_is_piped_changes_nothing() {
+        let server = airs_test_harness::FixtureServer::start();
+        let sandbox = Sandbox::new();
+        let tenant = sandbox.add_fixture_tenant_with(&server, "dev", "100", |_| {});
+        sandbox.register(&[&tenant], Some("dev"));
+        let secret = [
+            "browser",
+            "integrations",
+            "cloud-storage",
+            "create",
+            "--client-secret-stdin",
+        ];
+        let document = [
+            "strata",
+            "objects",
+            "addresses",
+            "create",
+            "--folder",
+            "Texas",
+            "--file",
+            "-",
+        ];
+        for args in [&secret[..], &document[..]] {
+            for (signal, code) in [("INT", 130), ("TERM", 143)] {
+                let mut running = spawn(&rust(), &sandbox, args, &reads().stdin_held_open());
+                running.feed_stdin(b"{");
+                running.send_signal(signal);
+                let out = running.wait();
+                out.assert_code(code);
+                assert_eq!(out.stdout, "");
+                assert_eq!(
+                    out.stderr,
+                    op_error("Interrupted; nothing was changed"),
+                    "{args:?}"
+                );
+            }
+        }
+        let routes = server.routes();
+        assert!(
+            routes
+                .iter()
+                .all(|route| *route == airs_test_harness::Route::Token),
+            "only the sign-in may come first: {routes:?}"
+        );
     }
 }

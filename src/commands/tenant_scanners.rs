@@ -13,10 +13,7 @@ use crate::{
 };
 use serde_json::{Value, json};
 use std::os::unix::fs::MetadataExt;
-use std::{
-    io::Read,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 pub struct ScannerPlan {
     tenant: String,
@@ -261,13 +258,12 @@ pub fn run(inv: &mut Invocation, plan: ScannerPlan) -> Result<(), CliError> {
             if inv.terminals.stdin {
                 return Err(CliError::usage(crate::input::NEEDS_PIPE));
             }
-            let mut bytes = Vec::new();
-            std::io::stdin()
-                .lock()
-                .take(store::MAX_FILE_BYTES + 1)
-                .read_to_end(&mut bytes)
-                .map_err(|_| CliError::operational("Cannot read private scanner input"))?;
-            bytes
+            crate::input::read_waiting(
+                inv.output.signals().as_deref(),
+                crate::signals::Phase::Waiting,
+                store::MAX_FILE_BYTES + 1,
+            )?
+            .map_err(|_| CliError::operational("Cannot read private scanner input"))?
         } else {
             store::read_checked(
                 file.as_ref()

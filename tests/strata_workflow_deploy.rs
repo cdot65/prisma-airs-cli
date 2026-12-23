@@ -876,6 +876,10 @@ fn strata_deploy_rejects_invalid_prisma_access_files_offline() {
             }
         }
     }
+    // Stdin can be read only once, so it is refused before anything is read or written.
+    let ran = fx.run(&["workflows", "strata-deploy", "--file", "addresses=-"]);
+    assert_eq!(ran.code, 2, "{}", ran.stderr);
+    assert!(ran.stderr.contains("cannot read stdin"), "{}", ran.stderr);
     let log = fx.state.lock().unwrap().log.clone();
     assert!(first_write(&log).is_none(), "{log:?}");
 }

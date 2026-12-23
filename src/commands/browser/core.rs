@@ -33,7 +33,6 @@ use scm::prisma_browser::{
     UserRequestActionRequest, UserRequestsListOptions, UsersListOptions,
 };
 use serde_json::{Map, Value, json};
-use std::io::Read;
 use std::path::PathBuf;
 
 /// Maximum asset upload file size (matches SDK 8 MiB request limit; individual endpoints enforce 200 KiB–3 MiB).
@@ -1156,11 +1155,14 @@ fn build_cloud_storage_body(
         &overrides.clears,
     )?;
     if client_secret_stdin {
-        let mut buf = String::new();
-        std::io::stdin()
-            .take(64 * 1024)
-            .read_to_string(&mut buf)
-            .map_err(|_| CliError::operational("Cannot read client secret from stdin"))?;
+        let unreadable = || CliError::operational("Cannot read client secret from stdin");
+        let bytes = crate::input::read_waiting(
+            invocation.output.signals().as_deref(),
+            crate::signals::Phase::WaitingBody,
+            64 * 1024,
+        )?
+        .map_err(|_| unreadable())?;
+        let buf = String::from_utf8(bytes).map_err(|_| unreadable())?;
         let secret = buf.trim_end_matches(['\r', '\n']).to_owned();
         if secret.is_empty() {
             return Err(CliError::usage(

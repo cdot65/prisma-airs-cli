@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -592,6 +592,7 @@ pub(crate) fn spawn_with(
         } else {
             Stdio::piped()
         });
+    let mut held_stdin = None;
     match terminal {
         Some(Terminal {
             stdin,
@@ -610,7 +611,12 @@ pub(crate) fn spawn_with(
         None => {
             command.stdin(match options.stdin {
                 StdinSource::Null => Stdio::null(),
-                StdinSource::Bytes(_) | StdinSource::HeldOpen => Stdio::piped(),
+                StdinSource::Bytes(_) => Stdio::piped(),
+                StdinSource::HeldOpen => {
+                    let (held, reader) = HeldStdin::new();
+                    held_stdin = Some(held);
+                    Stdio::from(reader)
+                }
             });
             if options.fill_stderr {
                 let (reader, writer, filler) = full_pipe();
@@ -629,19 +635,14 @@ pub(crate) fn spawn_with(
     // The command holds the parent's copy of a filled stderr's write end: closing it lets
     // the reader see the end of the stream once the child exits.
     drop(command);
-    let mut held_stdin = None;
-    if let Some(mut pipe) = child.stdin.take() {
-        match &options.stdin {
-            StdinSource::Bytes(bytes) => {
-                let bytes = bytes.clone();
-                // A writer thread: a child that never reads cannot block the harness.
-                std::thread::spawn(move || {
-                    let _ = pipe.write_all(&bytes);
-                });
-            }
-            StdinSource::HeldOpen => held_stdin = Some(pipe),
-            StdinSource::Null => {}
-        }
+    if let Some(mut pipe) = child.stdin.take()
+        && let StdinSource::Bytes(bytes) = &options.stdin
+    {
+        let bytes = bytes.clone();
+        // A writer thread: a child that never reads cannot block the harness.
+        std::thread::spawn(move || {
+            let _ = pipe.write_all(&bytes);
+        });
     }
     let (release, gate) = if options.stall_stdout {
         let (release, gate) = std::sync::mpsc::channel();
@@ -1183,7 +1184,26 @@ pub struct Running {
     cli: &'static str,
     args: Vec<String>,
     /// An open stdin pipe ([`StdinSource::HeldOpen`]), closed once the child exited.
-    held_stdin: Option<ChildStdin>,
+    held_stdin: Option<HeldStdin>,
+}
+
+/// The pipe of [`StdinSource::HeldOpen`]. The harness keeps a read end too, only to ask how
+/// many bytes the child has not read yet (macOS answers that on the read end only).
+struct HeldStdin {
+    writer: std::io::PipeWriter,
+    reader: std::io::PipeReader,
+}
+
+impl HeldStdin {
+    /// The held pipe and the read end for the child.
+    fn new() -> (Self, std::io::PipeReader) {
+        let (reader, writer) =
+            std::io::pipe().unwrap_or_else(|err| panic!("cannot create a pipe: {err}"));
+        let child = reader
+            .try_clone()
+            .unwrap_or_else(|err| panic!("cannot clone a pipe: {err}"));
+        (Self { writer, reader }, child)
+    }
 }
 
 impl std::fmt::Debug for Running {
@@ -1232,6 +1252,34 @@ impl Running {
                     .map(|seen| String::from_utf8_lossy(&seen).contains(needle))
                     .unwrap_or(false);
             }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Writes `bytes` (a few) to the pipe of [`RunOptions::stdin_held_open`], then waits,
+    /// polling every 5 ms, until the child has read them: it is then past its start-up and
+    /// reading stdin, however busy the machine is. Panics when the child exits or 20 s pass
+    /// first.
+    pub fn feed_stdin(&mut self, bytes: &[u8]) {
+        let held = self
+            .held_stdin
+            .as_mut()
+            .expect("feed_stdin needs RunOptions::stdin_held_open");
+        held.writer
+            .write_all(bytes)
+            .unwrap_or_else(|err| panic!("cannot write to the child's stdin: {err}"));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let unread = rustix::io::ioctl_fionread(&held.reader)
+                .unwrap_or_else(|err| panic!("FIONREAD: {err}"));
+            if unread == 0 {
+                return;
+            }
+            let exited = matches!(self.child.try_wait(), Ok(Some(_)));
+            assert!(
+                !exited && Instant::now() < deadline,
+                "the child did not read its stdin"
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
     }

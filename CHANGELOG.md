@@ -13,6 +13,10 @@ file records the changes to the repository itself.
 - **`redteam registry-credentials --secret-output <new file>`** (Forgejo issue #37). The token and its expiry go to a new private file (mode 0600, never overwritten), and every output format shows only the expiry and the path.
   - Without the option nothing breaks: `--output json` still prints the token, now with a warning on stderr. The pretty and table hint names `--secret-output`.
   - **10.0 will withhold the token from JSON too.**
+- **The first Ctrl-C now always ends a command that waits for piped stdin.**
+  - `tenant scanners set --stdin`, `browser … --client-secret-stdin` and `--file -` (Strata, IAM, subscription, browser) ignored it for as long as they waited, until a second Ctrl-C.
+  - `tenant set --stdin` and the other `--*-stdin` options missed it when it came just before they started reading.
+- **`workflows strata-deploy --file <resource>=-` is refused at once.** Each file is read twice, so reading from stdin failed only after earlier files had been applied.
 
 ## 9.9.0 (2026-12-23)
 

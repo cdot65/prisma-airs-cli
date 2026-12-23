@@ -9,10 +9,10 @@
 //! `--tag` or `--weighted-regex` value, or file content: only flags and paths.
 
 use super::Kind;
-use crate::error::{CliError, InterruptContext};
+use crate::error::CliError;
 use crate::json::OValue;
 use crate::output::Output;
-use crate::signals::{Phase, SignalState};
+use crate::signals::Phase;
 use serde_json::{Map, Value, json};
 use std::ffi::{OsStr, OsString};
 
@@ -159,24 +159,13 @@ pub fn read_object_file(path: &OsStr, texts: Texts) -> Result<Value, CliError> {
 /// is marked for the signal thread, so a signal ends the process even while the writer
 /// keeps the pipe open (`Interrupted; nothing was changed`, as `input::read_piped_stdin`).
 fn read_stdin(output: &Output) -> Result<String, CliError> {
-    use std::io::Read;
     let refused = || CliError::usage("--body - must be UTF-8 JSON of at most 1 MiB on stdin");
-    let signals = output.signals();
-    let _waiting = signals
-        .as_deref()
-        .map(|state| state.enter(Phase::WaitingBody));
-    // A signal that arrived before the phase was entered only cancelled the session:
-    // stop now rather than block on the pipe (the phase is stored before the code is
-    // read, and the signal thread records the code before it reads the phase).
-    if signals.as_deref().and_then(SignalState::code).is_some() {
-        return Err(CliError::Interrupted(InterruptContext::NothingChanged));
-    }
-    let mut bytes = Vec::new();
-    std::io::stdin()
-        .lock()
-        .take(JSON_LIMIT + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| refused())?;
+    let bytes = crate::input::read_waiting(
+        output.signals().as_deref(),
+        Phase::WaitingBody,
+        JSON_LIMIT + 1,
+    )?
+    .map_err(|_| refused())?;
     if bytes.len() as u64 > JSON_LIMIT {
         return Err(refused());
     }

@@ -247,16 +247,16 @@ fn runner_leak_check_can_be_disabled_and_extended() {
 #[test]
 fn spawned_process_receives_signals() {
     let sandbox = Sandbox::new();
-    let running = spawn(
+    let mut running = spawn(
         &sh(),
         &sandbox,
         &[
             "-c",
-            "trap 'echo got-int; exit 130' INT; echo ready; while :; do sleep 0.05; done",
+            "trap 'echo got-int; exit 130' INT; echo ready >&2; while :; do sleep 0.05; done",
         ],
         &RunOptions::new().timeout(Duration::from_secs(10)),
     );
-    std::thread::sleep(Duration::from_millis(300));
+    assert!(running.wait_for_stderr("ready", Duration::from_secs(8)));
     running.send_signal("SIGINT");
     let out = running.wait();
     assert_eq!(out.code, 130);
@@ -1043,13 +1043,13 @@ fn stdin_can_be_piped_or_held_open() {
     assert_eq!(out.stdout, "piped\nbytes");
     let out = run(&sh(), &sandbox, &["-c", "cat"], &RunOptions::new());
     assert_eq!(out.stdout, "", "the default stays /dev/null");
-    let running = spawn(
+    let mut running = spawn(
         &sh(),
         &sandbox,
         &["-c", "cat"],
         &RunOptions::new().stdin_held_open().expect_signal(),
     );
-    std::thread::sleep(Duration::from_millis(300));
+    running.feed_stdin(b"x");
     running.send_signal("TERM");
     let out = running.wait();
     assert_eq!(out.signal, Some(15), "cat was still waiting for stdin");

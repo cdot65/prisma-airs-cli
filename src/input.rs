@@ -5,9 +5,9 @@
 //! Nothing read here is ever echoed into a message: prompts re-ask with fixed reasons
 //! and every refusal has a fixed text.
 
-use crate::error::CliError;
+use crate::error::{CliError, InterruptContext};
 use crate::output::Output;
-use crate::signals::Phase;
+use crate::signals::{Phase, SignalState};
 use crate::tenant::config::{INVALID_VALUE, js_trim};
 use std::io::{BufRead, IsTerminal, Read};
 
@@ -60,23 +60,45 @@ pub fn piped_value(bytes: &[u8]) -> Result<String, CliError> {
     Ok(text.to_owned())
 }
 
-/// Read piped stdin to EOF (stopping at byte [`INPUT_LIMIT`] + 1) and validate it. The
-/// caller marks the wait for the signal thread.
-pub fn read_piped(reader: &mut dyn Read) -> Result<String, CliError> {
+/// Read the process stdin to EOF (at most `limit` bytes) with the wait marked for the
+/// signal thread as `phase` ([`Phase::Waiting`] or [`Phase::WaitingBody`]): the first
+/// signal ends the process even while the writer keeps the pipe open. Every read of piped
+/// stdin goes through here. The inner result is the read's own.
+pub fn read_waiting(
+    signals: Option<&SignalState>,
+    phase: Phase,
+    limit: u64,
+) -> Result<std::io::Result<Vec<u8>>, CliError> {
+    let _waiting = signals.map(|state| state.enter(phase));
+    // A signal that arrived before the phase was entered only cancelled the session: stop
+    // now rather than block on the pipe (the phase is stored before the code is read, and
+    // the signal thread records the code before it reads the phase).
+    if signals.and_then(SignalState::code).is_some() {
+        return Err(CliError::Interrupted(match phase {
+            Phase::WaitingBody => InterruptContext::NothingChanged,
+            _ => InterruptContext::NoConfigurationChanged,
+        }));
+    }
+    Ok(read_bounded(&mut std::io::stdin().lock(), limit))
+}
+
+/// Read to EOF, never past `limit` bytes.
+fn read_bounded(reader: &mut dyn Read, limit: u64) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    reader
-        .take(INPUT_LIMIT as u64 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| CliError::usage(ONE_VALUE))?;
-    piped_value(&bytes)
+    reader.take(limit).read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 /// Read the process stdin as one piped value, with the wait marked for the signal
 /// thread (a signal ends the process: `Interrupted; no configuration was changed`).
 pub fn read_piped_stdin(output: &Output) -> Result<String, CliError> {
-    let signals = output.signals();
-    let _waiting = signals.as_deref().map(|state| state.enter(Phase::Waiting));
-    read_piped(&mut std::io::stdin().lock())
+    let bytes = read_waiting(
+        output.signals().as_deref(),
+        Phase::Waiting,
+        INPUT_LIMIT as u64 + 1,
+    )?
+    .map_err(|_| CliError::usage(ONE_VALUE))?;
+    piped_value(&bytes)
 }
 
 /// Strip exactly one trailing `\n` or `\r\n`.
@@ -298,13 +320,14 @@ mod tests {
         over.push(b'\n');
         assert_eq!(piped_value(&over), Err(CliError::usage(TOO_LARGE)));
         let mut huge = Cursor::new(vec![b'x'; 10 * INPUT_LIMIT]);
-        assert_eq!(read_piped(&mut huge), Err(CliError::usage(TOO_LARGE)));
+        let read = read_bounded(&mut huge, INPUT_LIMIT as u64 + 1).unwrap();
+        assert_eq!(piped_value(&read), Err(CliError::usage(TOO_LARGE)));
         assert_eq!(
             huge.position(),
             INPUT_LIMIT as u64 + 1,
             "reading stops at byte 65,537"
         );
-        assert_eq!(read_piped(&mut Cursor::new(b"v\n".to_vec())).unwrap(), "v");
+        assert_eq!(piped_value(b"v\n").unwrap(), "v");
     }
 
     #[test]
@@ -411,6 +434,22 @@ mod tests {
             Some(Phase::Prompt)
         );
         assert_eq!(phase_of("? Delete tenant dev? (y/N) "), Some(Phase::Prompt));
+    }
+
+    /// A signal that arrived before the wait began never blocks on the pipe.
+    #[test]
+    fn a_signal_before_the_stdin_wait_stops_at_once() {
+        let state = std::sync::Arc::new(crate::signals::SignalState::default());
+        assert_eq!(state.on_signal(130), crate::signals::Action::Cancel);
+        let mut output =
+            Output::with_sinks(false, Box::new(std::io::sink()), Box::new(std::io::sink()));
+        output.attach_signals(state);
+        assert!(matches!(
+            read_piped_stdin(&output),
+            Err(CliError::Interrupted(
+                InterruptContext::NoConfigurationChanged
+            ))
+        ));
     }
 
     #[test]
