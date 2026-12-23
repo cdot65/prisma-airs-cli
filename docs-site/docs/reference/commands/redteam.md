@@ -1089,12 +1089,13 @@ Get or create registry credentials
 Usage: airs redteam registry-credentials [OPTIONS]
 
 Options:
-      --output <format>  Output format: pretty, table, json
-      --workspace <id>   Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
-      --quiet            Suppress status and decorative output (data and errors still print)
-      --debug            Write redacted API diagnostics to a private JSONL file
-      --tenant <name>    Use this registered tenant for one invocation without changing the selection
-  -h, --help             Print help
+      --output <format>       Output format: pretty, table, json
+      --secret-output <path>  New private file (mode 0600) that receives the token and its expiry; never overwritten (the token is then never printed)
+      --workspace <id>        Workspace identifier (sent as x-workspace-id on workspace-scoped Red Team requests)
+      --quiet                 Suppress status and decorative output (data and errors still print)
+      --debug                 Write redacted API diagnostics to a private JSONL file
+      --tenant <name>         Use this registered tenant for one invocation without changing the selection
+  -h, --help                  Print help
 ```
 
 ## airs redteam report

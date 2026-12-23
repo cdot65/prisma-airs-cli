@@ -20,6 +20,7 @@ use crate::cli::{
 };
 use crate::clients::{RedTeamClients, SINGLE_REQUEST_BUDGET, TOKEN_BUDGET, WALK_BUDGET};
 use crate::error::{CliError, InterruptContext};
+use crate::gateway::secrets;
 use crate::json::OValue;
 use crate::output::{self, Format};
 use crate::redteam::args::{self, ScanSpec};
@@ -151,7 +152,11 @@ pub enum RtPlan {
         force: bool,
         format: Format,
     },
-    RegistryCredentials(Option<Format>),
+    RegistryCredentials {
+        /// `--secret-output` (D139): the token goes to this new file only.
+        secret: Option<PathBuf>,
+        format: Option<Format>,
+    },
     InstanceWrite {
         kind: InstanceWrite,
         body: serde_json::Value,
@@ -275,7 +280,7 @@ impl RtPlan {
             Self::Scan { .. } => InterruptContext::Context("no scan was started".to_owned()),
             Self::Abort { .. }
             | Self::EulaAccept { .. }
-            | Self::RegistryCredentials(_)
+            | Self::RegistryCredentials { .. }
             | Self::InstanceWrite { .. }
             | Self::InstanceDelete { .. }
             | Self::Devices { .. }
@@ -425,7 +430,14 @@ pub fn plan(group: &RedteamGroup, explicit: Option<&str>, debug: bool) -> Result
                 force: abort.force,
             }
         }
-        RedteamCommand::RegistryCredentials => RtPlan::RegistryCredentials(format),
+        RedteamCommand::RegistryCredentials(args) => RtPlan::RegistryCredentials {
+            secret: args
+                .secret_output
+                .as_deref()
+                .map(secrets::plan_destination)
+                .transpose()?,
+            format,
+        },
         RedteamCommand::Report(report) => match &report.job_id {
             Some(job_id) => {
                 rt::check_uuid("job id", job_id)?;
@@ -1266,8 +1278,8 @@ pub async fn dispatch(invocation: &mut Invocation, plan: RtPlan) -> Result<(), C
         RtPlan::Scan { spec, format } => scan::scan(invocation, &spec, format).await,
         RtPlan::Abort { job_id, force } => scan::abort(invocation, &job_id, force).await,
         RtPlan::EulaAccept { force, format } => infra::eula_accept(invocation, force, format).await,
-        RtPlan::RegistryCredentials(format) => {
-            infra::registry_credentials(invocation, format).await
+        RtPlan::RegistryCredentials { secret, format } => {
+            infra::registry_credentials(invocation, secret.as_deref(), format).await
         }
         RtPlan::InstanceWrite { kind, body, format } => {
             infra::instance_write(invocation, &kind, &body, format).await
@@ -1686,7 +1698,10 @@ mod tests {
         ));
         assert!(matches!(
             rt_plan(&["redteam", "registry-credentials"]),
-            RtPlan::RegistryCredentials(None)
+            RtPlan::RegistryCredentials {
+                secret: None,
+                format: None
+            }
         ));
     }
 

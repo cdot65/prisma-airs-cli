@@ -10,6 +10,9 @@ file records the changes to the repository itself.
   - `pypi-auth` is shown with `--url-file` only, and the skill says that its output withholds the credential.
   - The Signal Brief agent review, which reads text from outside users, starts only when the user asks for it.
   - The preflight script links to the install guide instead of listing install commands.
+- **`redteam registry-credentials --secret-output <new file>`** (Forgejo issue #37). The token and its expiry go to a new private file (mode 0600, never overwritten), and every output format shows only the expiry and the path.
+  - Without the option nothing breaks: `--output json` still prints the token, now with a warning on stderr. The pretty and table hint names `--secret-output`.
+  - **10.0 will withhold the token from JSON too.**
 
 ## 9.9.0 (2026-12-23)
 

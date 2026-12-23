@@ -83,7 +83,10 @@ pass `--force` (without a terminal and without `--force` they are usage errors).
 `devices delete` refuses a `--serial-numbers` list that names no serial number, and
 `eula accept` an empty EULA.
 Outcome lines and hints go to stderr; stdout holds the data in the chosen format. The
-registry token is shown only with `--output json`; credentials in answers and the
+registry token of `registry-credentials` is best saved with `--secret-output <new file>`: a
+private file (mode 0600, never overwritten) gets the token and its expiry, and nothing is
+printed but the expiry and the path. Without it, `--output json` prints the token with a
+warning; 10.0 removes that. Other credentials in answers and the
 validate-auth token preview are `[REDACTED]`. Input files (`--config`, `--goals`,
 `--script-file`, `--variables-file`, the upload CSV) are read before the tenant with size caps;
 `SECRET` adapter variables are refused on the command line, so put them in a

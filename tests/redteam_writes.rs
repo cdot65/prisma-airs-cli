@@ -967,7 +967,7 @@ mod infra {
         assert_eq!(
             out.stdout,
             format!(
-                "{BANNER}\n  Registry Credentials:\n\n  Token   (withheld; use --output json to print it)\n  Expiry  {REGISTRY_EXPIRY}\n\n"
+                "{BANNER}\n  Registry Credentials:\n\n  Token   (withheld; use --secret-output <new file> to save it)\n  Expiry  {REGISTRY_EXPIRY}\n\n"
             )
         );
         let out = f.rt_with(
@@ -977,7 +977,7 @@ mod infra {
         out.assert_success();
         assert!(
             out.stdout
-                .contains("(withheld; use --output json to print it)")
+                .contains("(withheld; use --secret-output <new file> to save it)")
         );
         let out = f.rt(&["registry-credentials", "--output", "json"]);
         assert_eq!(
@@ -989,6 +989,189 @@ mod infra {
             f.server.rt_requests(Rt::RegistryCredentials)[0]
                 .body
                 .is_empty()
+        );
+    }
+
+    /// The names left in `tmp/`.
+    fn left(f: &Fx) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(f.sandbox.tmp())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Without `--secret-output` json keeps its document and warns on stderr, also with
+    /// `--quiet`.
+    #[test]
+    fn json_with_the_token_warns_d139() {
+        let f = fx();
+        let out = f.rt(&["registry-credentials", "--output", "json", "--quiet"]);
+        out.assert_success();
+        assert_eq!(
+            out.json(),
+            json!({"token": REGISTRY_TOKEN, "expiry": REGISTRY_EXPIRY})
+        );
+        assert!(out.stderr.contains("--secret-output <new file>"));
+        assert!(!out.stderr.contains(REGISTRY_TOKEN));
+    }
+
+    /// `--secret-output`: the token and expiry only in a new 0600 file, in every format,
+    /// and in no stream and no debug log.
+    #[test]
+    fn secret_output_saves_the_token_privately_d139() {
+        use std::os::unix::fs::PermissionsExt;
+        for format in ["pretty", "table", "json"] {
+            let f = fx();
+            let path = f.sandbox.tmp().join("registry.json");
+            let typed = path.display().to_string();
+            let state = airs_test_harness::debug_log::xdg_state_home(&f.sandbox)
+                .display()
+                .to_string();
+            let out = f.rt_with(
+                &[
+                    "--debug",
+                    "registry-credentials",
+                    "--secret-output",
+                    &typed,
+                    "--output",
+                    format,
+                ],
+                &RunOptions::new()
+                    .secret(REGISTRY_TOKEN)
+                    .env("XDG_STATE_HOME", &state),
+            );
+            out.assert_success();
+            assert!(out.stdout.contains(REGISTRY_EXPIRY), "{format}");
+            assert!(out.stdout.contains(&typed), "{format}: {}", out.stdout);
+            if format == "json" {
+                assert_eq!(
+                    out.json(),
+                    json!({"expiry": REGISTRY_EXPIRY, "saved_to": typed})
+                );
+            }
+            assert!(out.stderr.contains(&format!(
+                "✓ Wrote the registry credentials to {typed} (mode 0600)."
+            )));
+            let saved: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            assert_eq!(
+                saved,
+                json!({"token": REGISTRY_TOKEN, "expiry": REGISTRY_EXPIRY})
+            );
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+            let (log, _) = airs_test_harness::debug_log::only_log(&f.sandbox);
+            assert!(
+                !std::fs::read_to_string(log)
+                    .unwrap()
+                    .contains(REGISTRY_TOKEN)
+            );
+            assert_eq!(f.server.rt_requests(Rt::RegistryCredentials).len(), 1);
+            assert!(!left(&f).iter().any(|name| name.starts_with(".airs-")));
+        }
+    }
+
+    /// A destination that cannot be used is refused before any request: `""` and `-` as
+    /// usage errors, an existing file, a dangling symlink and a missing directory.
+    #[test]
+    fn secret_output_is_checked_before_any_request() {
+        let f = fx();
+        let tmp = f.sandbox.tmp();
+        let old = tmp.join("old.json");
+        std::fs::write(&old, b"old").unwrap();
+        let dangling = tmp.join("dangling.json");
+        std::os::unix::fs::symlink(tmp.join("nowhere"), &dangling).unwrap();
+        let missing = tmp.join("nodir").join("r.json");
+        for (path, code, text) in [
+            (String::new(), 2, "--secret-output needs a path".to_owned()),
+            ("-".to_owned(), 2, "would print the credential".to_owned()),
+            (
+                old.display().to_string(),
+                1,
+                "already exists; choose another --secret-output".to_owned(),
+            ),
+            (
+                dangling.display().to_string(),
+                1,
+                "already exists; choose another --secret-output".to_owned(),
+            ),
+            (
+                missing.display().to_string(),
+                1,
+                "check that its directory exists and is writable".to_owned(),
+            ),
+        ] {
+            let out = f.rt(&["registry-credentials", "--secret-output", &path]);
+            out.assert_code(code);
+            assert!(out.stderr.contains(&text), "{path}: {}", out.stderr);
+        }
+        assert_eq!(f.server.request_count(), 0);
+        assert_eq!(std::fs::read(&old).unwrap(), b"old");
+        assert_eq!(left(&f), ["dangling.json", "old.json"]);
+    }
+
+    /// A failed request leaves no file; a destination that appears during the request is
+    /// never overwritten, and the credentials are kept next to it.
+    #[test]
+    fn secret_output_after_a_failure_loses_and_overwrites_nothing() {
+        let f = fx();
+        let path = f.sandbox.tmp().join("registry.json");
+        let typed = path.display().to_string();
+        let args = ["registry-credentials", "--secret-output", &typed];
+        f.server.push_once(
+            Route::RedTeam(Rt::RegistryCredentials),
+            Planned::json(503, &json!({})),
+        );
+        let out = f.rt(&args);
+        out.assert_code(1);
+        assert!(
+            out.stderr
+                .contains("Outcome unknown: the registry credentials may have been issued.")
+        );
+        assert!(
+            out.stderr
+                .contains("Nothing was saved; run the command again")
+        );
+        assert!(left(&f).is_empty(), "{:?}", left(&f));
+
+        f.server.push_once(
+            Route::RedTeam(Rt::RegistryCredentials),
+            Planned::json(
+                200,
+                &json!({"token": REGISTRY_TOKEN, "expiry": REGISTRY_EXPIRY}),
+            )
+            .with_delay(std::time::Duration::from_secs(2)),
+        );
+        let full = rt(&args);
+        let full: Vec<&str> = full.iter().map(String::as_str).collect();
+        let running = spawn(
+            &rust(),
+            &f.sandbox,
+            &full,
+            &RunOptions::new().secret(REGISTRY_TOKEN),
+        );
+        assert!(f.server.wait_for_route(
+            Route::RedTeam(Rt::RegistryCredentials),
+            2,
+            std::time::Duration::from_secs(20)
+        ));
+        std::fs::write(&path, b"mine").unwrap();
+        let out = running.wait();
+        out.assert_code(1);
+        assert!(out.stderr.contains("Registry credentials were issued, but"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"mine");
+        let kept: Vec<String> = left(&f)
+            .into_iter()
+            .filter(|name| name.starts_with(".airs-"))
+            .collect();
+        assert_eq!(kept.len(), 1);
+        assert!(out.stderr.contains(&kept[0]));
+        assert!(
+            std::fs::read_to_string(f.sandbox.tmp().join(&kept[0]))
+                .unwrap()
+                .contains(REGISTRY_TOKEN)
         );
     }
 

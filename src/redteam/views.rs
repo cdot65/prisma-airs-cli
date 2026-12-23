@@ -1566,7 +1566,7 @@ pub fn instance_response_layout(out: &mut Output, doc: &OValue) {
 }
 
 /// The withheld registry token (D139).
-pub const TOKEN_WITHHELD: &str = "(withheld; use --output json to print it)";
+pub const TOKEN_WITHHELD: &str = "(withheld; use --secret-output <new file> to save it)";
 
 /// `registry-credentials` in `format` (D139: the token only in json).
 pub fn render_registry(out: &mut Output, format: Format, doc: &OValue) -> Result<(), CliError> {
@@ -1594,6 +1594,26 @@ pub fn render_registry(out: &mut Output, format: Format, doc: &OValue) -> Result
             Ok(())
         }
     }
+}
+
+/// `registry-credentials --secret-output` in `format`: `{expiry, saved_to}`, never the
+/// token (D139).
+pub fn render_registry_saved(
+    out: &mut Output,
+    format: Format,
+    doc: &OValue,
+) -> Result<(), CliError> {
+    detail(out, format, doc, |out| {
+        pretty::section(out, "Registry Credentials:");
+        key_values(
+            out,
+            &pairs([
+                ("Saved to", shown(doc, "saved_to")),
+                ("Expiry", shown(doc, "expiry")),
+            ]),
+        );
+        out.data_line("");
+    })
 }
 
 /// `  Name  <name>` (the pretty output of `prompt-sets create`).

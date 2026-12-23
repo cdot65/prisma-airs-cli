@@ -157,7 +157,7 @@ pub enum RedteamCommand {
     /// Manage custom attack properties
     Properties(PropertiesGroup),
     /// Get or create registry credentials
-    RegistryCredentials,
+    RegistryCredentials(RegistryCredentialsArgs),
     /// Generate an environment report, or view an individual scan report by job ID
     #[command(visible_alias = "dashboard", after_help = REPORT_EXAMPLES)]
     Report(ReportArgs),
@@ -1061,4 +1061,12 @@ pub struct ChannelListArgs {
     /// Filter by status (ONLINE, OFFLINE, DRAFT)
     #[arg(long, value_name = "status", num_args = 1.., action = clap::ArgAction::Append)]
     pub status: Vec<String>,
+}
+
+/// `redteam registry-credentials` (§15.8, D139).
+#[derive(Args, Clone)]
+pub struct RegistryCredentialsArgs {
+    /// New private file (mode 0600) that receives the token and its expiry; never overwritten (the token is then never printed)
+    #[arg(long = "secret-output", value_name = "path", allow_hyphen_values = true, value_parser = clap::value_parser!(OsString))]
+    pub secret_output: Option<OsString>,
 }

@@ -4689,7 +4689,7 @@ raw scan read, §20.16 choice 77).
 | D136 | scan terminal statuses | `ABORTED` and `PARTIALLY_COMPLETE` print the completion block and exit 0 | `ABORTED` is the error `Scan <id> was aborted` (exit 1); `PARTIALLY_COMPLETE` exits 0 with `  ⚠ Scan <id> completed partially` (§15.6) | an aborted scan did not complete (fail closed) |
 | D137 | red team confirmations | `targets delete` and `adapter delete` ask only when stdout is a terminal, on stdout, accept any answer starting with `y`, and exit 1 on Ctrl-C (`User force closed the prompt with SIGINT`); the adapter refusal comes after the banner; `abort`, `instances delete`, `devices delete`, `prompts delete` and `restore --overwrite` never ask | the D81 rules (stdin and stderr terminals, stderr prompt, `y`/`yes`, EOF declines, Ctrl-C 130 with `Cancelled; nothing was changed.`, the refusal a usage error before the tenant) for those two and for `abort`, `instances delete`, `devices delete`, `prompts delete` and `restore --overwrite`, each with a Rust-only `--force` where TS has none (§15.3) | the settled 0.3 rules; an abort or a delete cannot be undone (safety) |
 | D138 | `redteam eula accept` | no prompt in any mode: without `--force` it prints the EULA and `Pass --force to accept.` and exits 0; with `--force` stdout holds the content, the status and the success line | the D81 confirmation: on a terminal the EULA is shown on stderr and `Accept the Red Team EULA shown above?` asked; `--force` (or `--confirm`) accepts without asking; without a terminal and without `--force` the usage error `refusing to accept the Red Team EULA without --force in non-interactive mode` (exit 2, before the tenant); stdout holds the resulting status document (§15.7) | an agreement is accepted only on an explicit yes (safety) |
-| D139 | the registry token of `redteam registry-credentials` | pretty prints its first 20 characters, json and yaml the full token, table nothing (after minting it) | pretty and table show `(withheld; use --output json to print it)`, json prints the token; the token joins the secret set, so it never appears in errors or the debug log (§15.8) | a pull credential must not land on a terminal or in a CI log by default (secret safety) |
+| D139 | the registry token of `redteam registry-credentials` | pretty prints its first 20 characters, json and yaml the full token, table nothing (after minting it) | pretty and table show `(withheld; use --secret-output <new file> to save it)`, json prints the token with a warning on stderr; `--secret-output <new file>` writes it only to that 0600 file; the token joins the secret set, so it never appears in errors or the debug log (§15.8) | a pull credential must not land on a terminal or in a CI log by default (secret safety) |
 | D140 | credentials in printed red team documents | `targets get` prints request headers, `curl` and native-provider keys, and json adds `authConfig`; `create`, `update`, `probe` and `update-profile` echo them; `validate-auth` prints the token preview; adapter `SECRET` values are printed as the server sent them; script output and error-log snapshots are printed raw | the §15.4 redaction in every format: auth settings, secret headers, `curl` (from 1.0 also `audio_curl`, D327), provider keys, secret-named keys and `SECRET` values are `[REDACTED]`; the token preview is withheld; script output carrying a known secret is `[withheld]`; every redacted or input-file credential joins the secret set (§15.4), but a `curl` command or a URL only through the credentials extracted from it (secret-named headers and query fields, `-u` passwords, …), so the target names and descriptions inside them stay printed | target credentials must never be printed (secret safety; the SDK cannot mark them, G8) |
 | D141 | red team argument checks before the tenant | UUID arguments fail in the SDK with exit 1 after the banner and the tenant read; `instances` tenant ids are interpolated raw (`instances rm ../registry-credentials` sends `DELETE /v1/registry-credentials`); `--limit 0`, `abc` or `-1` and a negative `--offset` are sent, dropped or misapplied, or fail with exit 1 after the tenant; adapter script and `--variables` errors exit 1; `prompt-sets update` and `prompts update` without a field send `{}` | usage errors (exit 2) before the tenant with the TS texts where they exist: `Invalid <field>: <value>` for UUIDs, the SDK segment rule for tenant ids and property names (each sent as one encoded segment), the §7.1 number rules, the filter rule, the adapter checks, and an update with nothing to change (§15.3, §15.9, §15.10, §15.14) | usage contract (D2, D104); no request may reach another resource through a crafted id (safety) |
 | D142 | `prompt-sets download` | written after the request with `writeFileSync`: overwrites an existing file, follows a symlink to its target, mode 0644, `-` creates a file named `-`, no size cap; `--output <path>` is swallowed by the root parser and the default name is written | an existing path or symlink is refused before the tenant and any request; the file is published exclusively (temp, `fsync`, `link`) at 0600; `-` writes the CSV to stdout; an answer over 8 MiB is refused; `--output <path>` is an invalid format (exit 2) (§15.9) | an existing file is never overwritten (MILESTONES) (safety) |
@@ -6789,7 +6789,7 @@ has the alias `dashboard`. A group without a subcommand prints its help on stder
 | `redteam eula accept` | `--force` (`Skip confirmation prompt`); hidden `--confirm` (the TS deprecated alias of `--force`) |
 | `redteam scan` | `--target <uuid>` (required), `--name <name>` (required), `--type <type>` (default `STATIC`), `--categories <json>`, `--prompt-sets <uuids>`, `--goals <file>`, `--depth <number>` (default `10`), `--breadth <number>` (default `6`), `--no-wait`, `--wait-timeout <minutes>` (Rust, `Stop waiting after this many minutes; the scan keeps running (default: 1440)`, D135) |
 | `redteam report\|dashboard [jobId]` | `--attacks`, `--severity <level>`, `--limit <n>` (default `20`), `--output-file <path>`, `--title <text>` (default `Red Team environment report`), `--max-pages <n>` (default `40`), `--strict`. There is no leaf `--output` (the global flag, §15.17, D155); the help line of `--output-file` reads `Destination (default: new timestamped file in CWD); - for stdout; never overwrite` |
-| `redteam registry-credentials` | none |
+| `redteam registry-credentials` | `--secret-output <path>` (Rust, D139) |
 | `redteam instances create` | `--tsg-id <id>`, `--tenant-id <id>`, `--app-id <id>`, `--region <region>` (all required) |
 | `redteam instances get <tenantId>` | none |
 | `redteam instances update <tenantId>` | `--tsg-id <id>`, `--app-id <id>`, `--region <region>` (all required) |
@@ -6980,7 +6980,7 @@ nothing is looked up after such a failure, except where a section says so. Exit 
 | `scan` | `scan` / `started` | `Check 'airs redteam list --target <uuid>' before starting another scan.` |
 | `abort` | `scan` / `aborted` | `Check it with 'airs redteam status <jobId>'.` |
 | `eula accept` | `EULA` / `accepted` | `Check it with 'airs redteam eula status' before accepting again.` |
-| `registry-credentials` | `registry credentials` / `issued` | — |
+| `registry-credentials` | `registry credentials` / `issued` | with `--secret-output`: `Nothing was saved; run the command again to get usable credentials.` |
 | `instances create\|update\|delete` | `instance` / `created\|updated\|deleted` | — |
 | `devices create\|update\|delete` | `devices` / `created\|updated\|deleted` | — |
 | `prompt-sets create\|update\|archive` | `prompt set` / `created\|updated\|archived` (`unarchived` with `--unarchive`) | — |
@@ -7112,7 +7112,7 @@ environment report (`refused`, §15.17).
 `nothing was changed` when it was not sent (a read or the token request before it included),
 `the change may already have been applied (outcome unknown)` when it was, and `the change was
 saved` when the signal arrives after the write succeeded. Scan, abort, EULA, backup, restore,
-download, init and report contexts are in their sections. A signal at a confirmation prints
+download, init, report and `registry-credentials --secret-output` contexts are in their sections. A signal at a confirmation prints
 `  Cancelled; nothing was changed.` (exit 130/143).
 
 **Exit codes.** 0: success, a declined confirmation, a scan that completed or completed
@@ -7240,7 +7240,7 @@ was; the adapter pretty layout keeps TypeScript's dim `(redacted)` for `SECRET` 
 | `targets restore` | names and outcomes | the file's credentials are sent, never printed |
 | `adapter get`, `create`, `update` | the TS detail; `scriptB64` in json | `SECRET` values |
 | `adapter validate` | `validated`; `stdout`, `stderr`, `traceback` | each of the three is `[withheld]` when it contains a `SecretSet` value (the `SECRET` values passed included) |
-| `registry-credentials` | `expiry`; the token in json only | the token in pretty and table |
+| `registry-credentials` | `expiry`; the token in json only; with `--secret-output`, `expiry` and `saved_to` | the token in pretty and table, and in every format with `--secret-output` |
 | everything else | as TypeScript | the §6/D47 rules |
 
 ### 15.5 `list`, `status`, `abort`, `categories`, `languages`
@@ -7398,9 +7398,20 @@ scan is never aborted by a signal (TS parity: TS dies without a message, D32).
 - **`registry-credentials`** (RS§12, D133, D139): `POST <mgmt>/v1/registry-credentials`, no
   body, once (it may mint a credential; TS re-sends it on 5xx). The token is added to the
   `SecretSet` as soon as the response is parsed. json `{"token", "expiry"}` (the full token:
-  the command's purpose); table `Key │ Value` with `token` `(withheld; use --output json to print it)`;
-  pretty `Registry Credentials:` with `Token   (withheld; use --output json to print it)` and
+  the command's purpose) and, on stderr, also with `--quiet`, a warning that names
+  `--secret-output`; table `Key │ Value` with `token` `(withheld; use --secret-output <new file> to save it)`;
+  pretty `Registry Credentials:` with the same `Token` text and
   `Expiry  <expiry>` (TS prints the first 20 characters). Never run live.
+  `--secret-output <path>` (issue #37) is §19.11's channel: `""` and `-` are usage errors, the
+  path is checked before the tenant (nothing may exist there), a private temporary is reserved
+  before the token request, and `{"token", "expiry"}` is linked into place (mode 0600, never
+  overwriting). Every format then prints only `expiry` and `saved_to`. If the file cannot be
+  created after the answer, the error says that credentials were issued and names the kept
+  0600 temporary, if there is one. Unlike §19.11 the answer is decoded before it is saved, so
+  an unreadable answer saves nothing (the outcome line and hint say so). After the answer an
+  interruption reports `registry credentials were issued, but not saved; …`, `registry
+  credentials were issued and are in <temp> (mode 0600)` or `the registry credentials were saved
+  in <path>`; a failed final stdout write adds the last one. 10.0 withholds the token from json as well.
 - **`instances create`**: `POST <mgmt>/v1/instances` `{"tsg_id", "tenant_id", "app_id", "region"}`
   from the flags. **`instances update <tenantId>`**: `PUT <mgmt>/v1/instances/<tenantId>` with
   `tenant_id` from the argument (TS). Both print the response: pretty the TS `Instance:` block
@@ -8080,8 +8091,8 @@ user confirmed all of them (2026-10-18), with item 19 replaced by the decision w
    runs it); no §12 row.
 2. `eula accept` without a terminal and without `--force` is a usage error (D138); the
    alternative keeps TypeScript's "print the EULA and exit 0".
-3. The registry token is withheld in pretty and table and printed in json (D139); the
-   alternative is a `--show-token` flag even for json.
+3. The registry token is withheld in pretty and table and printed in json (D139), or written
+   only to a `--secret-output` file; the alternative is a `--show-token` flag even for json.
 4. Target and adapter credentials are redacted in every format with no reveal flag; the
    validate-auth token preview is withheld; adapter `scriptB64` stays in json (D140).
 5. `ABORTED` exits 1 and `PARTIALLY_COMPLETE` exits 0 with a warning (D136).

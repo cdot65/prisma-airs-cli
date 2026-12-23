@@ -175,10 +175,14 @@ pub async fn stats(invocation: &mut Invocation, format: Option<Format>) -> Resul
 // ---------------------------------------------------------------------------
 
 use super::redteam_write::{self as rw, Contexts};
+use crate::error::InterruptContext;
+use crate::files::{LinkError, Reservation};
+use crate::gateway::secrets;
 use crate::output::terminal_safe;
 use crate::render::style::Style;
 use crate::writes::Change;
 use scm::airs::red_team::models as rtm;
+use std::path::Path;
 
 /// `redteam eula accept [--force]` (D138): the content (an empty one is refused, D159),
 /// then (without `--force`) the content on stderr and the prompt, then one
@@ -250,25 +254,55 @@ pub async fn eula_accept(
 }
 
 /// `redteam registry-credentials` (D133, D139): one `POST /v1/registry-credentials`
-/// (it may mint a credential); the token joins the secret set at once.
+/// (it may mint a credential); the token joins the secret set at once. With `secret`
+/// (`--secret-output`) the path is checked before the tenant, a private temporary is
+/// reserved before the token request, and the token reaches that file only.
 pub async fn registry_credentials(
     invocation: &mut Invocation,
+    secret: Option<&Path>,
     format: Option<Format>,
 ) -> Result<(), CliError> {
     let contexts = Contexts::plain();
-    let prepared = rw::connect(invocation, &contexts).await?;
+    if let Some(path) = secret {
+        secrets::check_destination(path)?;
+    }
+    let prepared = invocation
+        .red_team_unauthenticated()
+        .map_err(|error| contexts.before(error))?;
+    let destination = match secret {
+        Some(path) => Some((Reservation::reserve_new(path)?, path)),
+        None => None,
+    };
+    rw::authenticate(&prepared, &contexts).await?;
     let format = crate::output::resolve_tenant_default(format, prepared.default_output.as_deref());
     let instances = prepared.client().instances();
     let credentials = rw::send(
         invocation,
         Change::Words("registry credentials", "issued"),
-        None,
+        destination.is_some().then_some(NOT_SAVED),
         &contexts,
         async || instances.get_registry_credentials(None).await,
     )
     .await?;
     invocation.secrets.add(&credentials.token);
+    if let Some((reservation, path)) = destination {
+        save_registry_credentials(invocation, &credentials, reservation, path)?;
+        let doc = OValue::Object(vec![
+            (
+                "expiry".to_owned(),
+                OValue::String(credentials.expiry.clone()),
+            ),
+            (
+                "saved_to".to_owned(),
+                OValue::String(crate::files::shown(path.as_os_str())),
+            ),
+        ]);
+        return views::render_registry_saved(&mut invocation.output, format, &doc);
+    }
     invocation.committed = true;
+    if format == Format::Json {
+        invocation.output.warning(TOKEN_ON_STDOUT);
+    }
     let doc = OValue::Object(vec![
         (
             "token".to_owned(),
@@ -280,6 +314,78 @@ pub async fn registry_credentials(
         ),
     ]);
     views::render_registry(&mut invocation.output, format, &doc)
+}
+
+/// The warning of a json answer that holds the token (D139).
+const TOKEN_ON_STDOUT: &str = "⚠ The output holds a live registry token; use --secret-output <new file> to save it privately instead";
+
+/// The hint after an unknown or unreadable outcome with `--secret-output`.
+const NOT_SAVED: &str = "Nothing was saved; run the command again to get usable credentials.";
+
+/// What a user does when issued credentials were not saved.
+const RUN_AGAIN: &str = "run the command again with another --secret-output";
+
+/// Save the token and its expiry through the reservation (D139). The credentials exist
+/// from here on, so a failure and an interruption say so, and never print the token.
+fn save_registry_credentials(
+    invocation: &mut Invocation,
+    credentials: &rtm::RegistryCredentials,
+    reservation: Reservation,
+    path: &Path,
+) -> Result<(), CliError> {
+    let typed = secrets::shown_path(path);
+    let context = |text: String| Some(InterruptContext::Context(text));
+    invocation.interrupt = context(format!(
+        "registry credentials were issued, but not saved; {RUN_AGAIN}"
+    ));
+    let not_written = || {
+        CliError::operational(format!(
+            "Registry credentials were issued, but could not be written to {typed}; {RUN_AGAIN}."
+        ))
+    };
+    if credentials.token.is_empty() {
+        return Err(CliError::operational(format!(
+            "The service returned no registry token; nothing was written to {typed}."
+        )));
+    }
+    let text = serde_json::to_string_pretty(&serde_json::json!({
+        "token": credentials.token,
+        "expiry": credentials.expiry,
+    }))
+    .map_err(|_| not_written())?;
+    // No cancellation point from here to the link: plain blocking I/O.
+    let linked = match reservation.write_and_link(path, format!("{text}\n").as_bytes()) {
+        // Written whole but its fsync failed: linked anyway, with a warning.
+        Err(LinkError::NotSynced(reservation)) => reservation.link_unsynced(path),
+        other => other,
+    };
+    let published = match linked {
+        Ok(published) => published,
+        Err(LinkError::Write | LinkError::NotSynced(_)) => return Err(not_written()),
+        // The complete copy is kept, never discarded.
+        Err(LinkError::Exists(reservation) | LinkError::Link(reservation)) => {
+            let temp = secrets::shown_path(&reservation.keep());
+            invocation.interrupt = context(format!(
+                "registry credentials were issued and are in {temp} (mode 0600)"
+            ));
+            return Err(CliError::operational(format!(
+                "Registry credentials were issued, but {typed} could not be created; they are in {temp} (mode 0600). Move that file before running again."
+            )));
+        }
+    };
+    let saved = format!("the registry credentials were saved in {typed}");
+    invocation.interrupt = context(saved.clone());
+    // Also said when the final stdout write fails, so nobody issues a second token.
+    if let Some(signals) = invocation.output.signals() {
+        signals.set_output_note(saved);
+    }
+    if let Some(warning) = secrets::durability_warning(published, path) {
+        invocation.output.warning(&warning);
+    }
+    invocation.output.success(&format!(
+        "Wrote the registry credentials to {typed} (mode 0600)."
+    ));
+    Ok(())
 }
 
 /// Which instance write.
