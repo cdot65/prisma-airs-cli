@@ -617,9 +617,37 @@ fn skill_security_boundaries_are_enforced() {
         "SKILL.md must require user confirmation before control-plane mutations"
     );
     assert!(
-        workflows_ref.contains("W013") && workflows_ref.contains("shared"),
-        "workflows.md must document the W013 shared-state security boundary"
+        workflows_ref.contains("Shared control-plane state"),
+        "workflows.md must document the shared-state security boundary"
     );
+
+    // Commands whose output or file holds a live credential are never given to the agent to
+    // read: `registry-credentials --output json` prints a token (DESIGN D139).
+    for name in [
+        "SKILL.md",
+        "references/browser.md",
+        "references/gateway.md",
+        "references/new-prisma-access-tenant.md",
+        "references/redteam-and-modelsec.md",
+        "references/runtime-and-dlp.md",
+        "references/strata-network-and-sase.md",
+        "references/strata.md",
+        "references/tenants-and-workspaces.md",
+        "references/workflows.md",
+    ] {
+        for (line_no, cmd) in extract_airs_commands(&skill_dir.join(name)) {
+            assert!(
+                !cmd.contains("registry-credentials"),
+                "{name}:{line_no}: only the user runs `{cmd}`"
+            );
+        }
+    }
+    assert!(redteam_ref.contains("Do not run `airs redteam registry-credentials` yourself"));
+    // The agent-review loop reads outside text, so it is opt-in.
+    let opt_in = workflows_ref
+        .find("start it only when the user asks for an agent review")
+        .expect("the Signal Brief review must be opt-in");
+    assert!(opt_in < step2_pos);
 }
 
 fn parse_semver_core(version: &str) -> (u64, u64, u64) {
@@ -762,9 +790,8 @@ exit 1
     );
     let hint = version_issue["hint"].as_str().unwrap();
     assert!(
-        hint.contains("brew upgrade")
-            && hint.contains("npm install")
-            && hint.contains("cargo install"),
+        hint.contains("Ask the user")
+            && hint.contains("https://cdot65.github.io/prisma-airs-cli/getting-started/install"),
         "{hint}"
     );
 

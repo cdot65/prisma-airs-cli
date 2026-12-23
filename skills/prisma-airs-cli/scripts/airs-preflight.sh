@@ -93,8 +93,8 @@ airs_bin, resolved, req_tenant, fmt, min_version = sys.argv[2:7]
 ver_code, list_code, doc_code, read_code = (int(x) for x in sys.argv[7:11])
 
 UPGRADE_HINT = (
-    "Upgrade airs-cli to match this skill: "
-    "brew upgrade airs-cli | npm install -g @cdot65/prisma-airs-cli@latest | cargo install --locked airs-cli"
+    "Ask the user to upgrade airs-cli the way they installed it: "
+    "https://cdot65.github.io/prisma-airs-cli/getting-started/install"
 )
 SEMVER_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$")
 
@@ -212,7 +212,7 @@ if not resolved:
                 "name": "Binary",
                 "status": "fail",
                 "detail": f"Executable '{airs_bin}' was not found on PATH",
-                "hint": "Install airs-cli (Homebrew, npm, or cargo) or pass --airs-bin",
+                "hint": "Ask the user to install airs-cli (https://cdot65.github.io/prisma-airs-cli/getting-started/install), or pass --airs-bin",
             }
         ],
     }

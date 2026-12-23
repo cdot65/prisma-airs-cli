@@ -3,6 +3,14 @@
 Release notes for each version are in [docs/RELEASE-NOTES/](docs/RELEASE-NOTES/). This
 file records the changes to the repository itself.
 
+## Unreleased
+
+- **Agent skill: fixes from the Snyk audit.** No CLI change.
+  - The skill no longer tells agents to run `redteam registry-credentials --output json`, which prints a live registry token. Only the user runs it.
+  - `pypi-auth` is shown with `--url-file` only, and the skill says that its output withholds the credential.
+  - The Signal Brief agent review, which reads text from outside users, starts only when the user asks for it.
+  - The preflight script links to the install guide instead of listing install commands.
+
 ## 9.9.0 (2026-12-23)
 
 - **Skill scanning moves to `airs supplychain`, with `--workspace`** (Forgejo issue #32). `scm-sdk` stays pinned at `=0.10.0`.
