@@ -495,11 +495,10 @@ fn check_configuration(dir: &Path) -> Result<(), String> {
             format!("{name} is copied into {sub}"),
         )?;
         let v = volume(&p, source_volume).ok_or(format!("{source_volume} volume"))?;
-        let projected = v["secret"]["items"].as_array().map_or_else(
-            // A Secret without items projects every key (the TLS Secret).
-            || true,
-            |items| items.iter().any(|i| i["path"] == name),
-        );
+        // A Secret without items projects every key (the TLS Secret).
+        let projected = v["secret"]["items"]
+            .as_array()
+            .is_none_or(|items| items.iter().any(|i| i["path"] == name));
         ensure(
             projected,
             format!("{name} is projected from {source_volume}"),

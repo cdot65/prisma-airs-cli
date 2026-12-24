@@ -3118,6 +3118,293 @@ fn uuid_from(h: &[u8]) -> String {
         .to_string()
 }
 
+/// `receipts_ingest` parameters (frozen schema `receipts_ingest.params`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReceiptsParams {
+    cloud_id: String,
+    records: Vec<ReceiptRecord>,
+}
+
+/// One normalized client-asserted receipt (frozen `$defs/receipt`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReceiptRecord {
+    #[serde(default)]
+    action: Option<String>,
+    #[serde(default)]
+    application_id: Option<String>,
+    #[serde(default)]
+    application_name: Option<String>,
+    #[serde(default)]
+    category: Option<String>,
+    declared_scanner: String,
+    identity_withheld: bool,
+    receipt_key: String,
+    received_at: String,
+    #[serde(default)]
+    report_id: Option<String>,
+    scan_id: String,
+    #[serde(default)]
+    session_id: Option<String>,
+    status: String,
+    #[serde(default)]
+    sub_request: Option<u64>,
+}
+
+impl ReceiptRecord {
+    /// The frozen schema's field rules, checked before any effect.
+    fn well_formed(&self) -> bool {
+        let charset = |s: &str, extra: &str| {
+            s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || extra.contains(c))
+        };
+        let len = |s: &Option<String>, n: usize| s.as_ref().is_none_or(|v| v.len() <= n);
+        (8..=200).contains(&self.receipt_key.len())
+            && charset(&self.receipt_key, "_.:-")
+            && (1..=64).contains(&self.declared_scanner.len())
+            && self
+                .declared_scanner
+                .starts_with(|c: char| c.is_ascii_alphanumeric())
+            && charset(&self.declared_scanner, "_-")
+            && uuid::Uuid::parse_str(&self.scan_id)
+                .is_ok_and(|u| u.hyphenated().to_string() == self.scan_id)
+            && dto::utc_ms(&self.received_at).is_some()
+            && ["complete", "pending", "failed", "timeout"].contains(&self.status.as_str())
+            && self
+                .action
+                .as_deref()
+                .is_none_or(|a| ["allow", "block", "unknown"].contains(&a))
+            && self
+                .category
+                .as_deref()
+                .is_none_or(|c| ["benign", "malicious", "unknown"].contains(&c))
+            && len(&self.application_id, 4096)
+            && len(&self.application_name, 4096)
+            && len(&self.session_id, 4096)
+            && len(&self.report_id, 256)
+    }
+
+    /// The archive's received-metadata record for this receipt under `scanner`. The
+    /// application comes only from the configured scanner (withheld when the client
+    /// marks its identity withheld or names another application); a client application
+    /// name is never stored; a failed or timed-out scan is a `failed` action; nothing
+    /// unknown becomes benign.
+    fn received(
+        &self,
+        scanner: &crate::config::Scanner,
+    ) -> airs_history_store::repository::Received {
+        use airs_runtime_core::signal::evidence::{Event, Identity};
+        let attributed = !self.identity_withheld
+            && self
+                .application_id
+                .as_deref()
+                .is_none_or(|a| a == scanner.application_id);
+        let action = match self.status.as_str() {
+            "failed" | "timeout" => "failed".to_owned(),
+            _ => self.action.clone().unwrap_or_else(|| "unknown".into()),
+        };
+        airs_history_store::repository::Received {
+            receipt_key: self.receipt_key.clone(),
+            batch_report_id: None,
+            event: Event {
+                identity: Identity {
+                    app_id: if attributed {
+                        scanner.application_id.clone()
+                    } else {
+                        String::new()
+                    },
+                    app_name: String::new(),
+                    session_id: self.session_id.clone().unwrap_or_default(),
+                    scan_id: self.scan_id.clone(),
+                    sub_request: self.sub_request,
+                },
+                timestamp_ms: None,
+                profile: None,
+                verdict: self.category.clone().unwrap_or_else(|| "unknown".into()),
+                action,
+                report_ids: self.report_id.iter().cloned().collect(),
+                detections: vec![],
+                detector_hints: vec![],
+                sources: vec!["client_asserted".into()],
+                notes: vec![],
+            },
+            source: "client_asserted",
+            endpoint: scanner.endpoint.trim_end_matches('/').to_owned(),
+            reference: attributed.then(|| airs_runtime_core::tenant::scanners::ScannerReference {
+                name: scanner.name.clone(),
+                revision: scanner.revision.clone(),
+                application_id: scanner.application_id.clone(),
+                endpoint: scanner.endpoint.trim_end_matches('/').to_owned(),
+            }),
+        }
+    }
+}
+
+/// `schedules_set` parameters (frozen schema).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScheduleSetParams {
+    kind: String,
+    enabled: bool,
+    effective_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    interval_minutes: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    revision_allowance: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    revision_interval_hours: Option<i64>,
+}
+
+/// `schedules_disable` parameters (frozen schema).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScheduleDisableParams {
+    schedule_id: String,
+    effective_at: String,
+}
+
+/// `lifecycle_preview` parameters (frozen schema).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LifecyclePreviewParams {
+    action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    allowance: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    app_ids: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    artifact_version_ids: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    backup_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    before: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    examples_only: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    upload: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    upload_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LifecycleExecuteParams {
+    preview_id: String,
+    parameter_digest: String,
+    #[serde(default)]
+    approval_id: Option<String>,
+}
+
+/// `admin_confirm` and `transfer_upload_begin` parameters.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConfirmParams {
+    preview_id: String,
+    parameter_digest: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UploadChunkParams {
+    upload_id: String,
+    offset: u64,
+    data_base64: String,
+    chunk_sha256: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UploadIdParams {
+    upload_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExportReadParams {
+    job_id: String,
+    offset: u64,
+    length: u64,
+}
+
+/// `reports_create` parameters (frozen schema).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReportsCreateParams {
+    range: dto::Range,
+    #[serde(default)]
+    app_ids: Option<Vec<String>>,
+    #[serde(default)]
+    title: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReportsListParams {
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    page: Option<dto::Page>,
+    #[serde(default)]
+    range: Option<dto::Range>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReportsGetParams {
+    report_id: String,
+    #[serde(default)]
+    version_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArtifactsReadParams {
+    name: String,
+    version_id: String,
+    #[serde(default)]
+    cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArtifactsDownloadParams {
+    name: String,
+    version_id: String,
+    offset: u64,
+    length: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AssessmentParams {
+    version_id: String,
+    review_sha256: String,
+    markdown: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reviewer_label: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EnrichmentParams {
+    report_id: String,
+    #[serde(default)]
+    max_reports: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct QueryParams {
+    range: dto::Range,
+    #[serde(default)]
+    app_ids: Option<Vec<String>>,
+    #[serde(default)]
+    group_by: Option<Vec<String>>,
+    #[serde(default)]
+    page: Option<dto::Page>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -7378,291 +7665,4 @@ mod tests {
         );
         std::fs::remove_dir_all(base).unwrap();
     }
-}
-
-/// `receipts_ingest` parameters (frozen schema `receipts_ingest.params`).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ReceiptsParams {
-    cloud_id: String,
-    records: Vec<ReceiptRecord>,
-}
-
-/// One normalized client-asserted receipt (frozen `$defs/receipt`).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ReceiptRecord {
-    #[serde(default)]
-    action: Option<String>,
-    #[serde(default)]
-    application_id: Option<String>,
-    #[serde(default)]
-    application_name: Option<String>,
-    #[serde(default)]
-    category: Option<String>,
-    declared_scanner: String,
-    identity_withheld: bool,
-    receipt_key: String,
-    received_at: String,
-    #[serde(default)]
-    report_id: Option<String>,
-    scan_id: String,
-    #[serde(default)]
-    session_id: Option<String>,
-    status: String,
-    #[serde(default)]
-    sub_request: Option<u64>,
-}
-
-impl ReceiptRecord {
-    /// The frozen schema's field rules, checked before any effect.
-    fn well_formed(&self) -> bool {
-        let charset = |s: &str, extra: &str| {
-            s.chars()
-                .all(|c| c.is_ascii_alphanumeric() || extra.contains(c))
-        };
-        let len = |s: &Option<String>, n: usize| s.as_ref().is_none_or(|v| v.len() <= n);
-        (8..=200).contains(&self.receipt_key.len())
-            && charset(&self.receipt_key, "_.:-")
-            && (1..=64).contains(&self.declared_scanner.len())
-            && self
-                .declared_scanner
-                .starts_with(|c: char| c.is_ascii_alphanumeric())
-            && charset(&self.declared_scanner, "_-")
-            && uuid::Uuid::parse_str(&self.scan_id)
-                .is_ok_and(|u| u.hyphenated().to_string() == self.scan_id)
-            && dto::utc_ms(&self.received_at).is_some()
-            && ["complete", "pending", "failed", "timeout"].contains(&self.status.as_str())
-            && self
-                .action
-                .as_deref()
-                .is_none_or(|a| ["allow", "block", "unknown"].contains(&a))
-            && self
-                .category
-                .as_deref()
-                .is_none_or(|c| ["benign", "malicious", "unknown"].contains(&c))
-            && len(&self.application_id, 4096)
-            && len(&self.application_name, 4096)
-            && len(&self.session_id, 4096)
-            && len(&self.report_id, 256)
-    }
-
-    /// The archive's received-metadata record for this receipt under `scanner`. The
-    /// application comes only from the configured scanner (withheld when the client
-    /// marks its identity withheld or names another application); a client application
-    /// name is never stored; a failed or timed-out scan is a `failed` action; nothing
-    /// unknown becomes benign.
-    fn received(
-        &self,
-        scanner: &crate::config::Scanner,
-    ) -> airs_history_store::repository::Received {
-        use airs_runtime_core::signal::evidence::{Event, Identity};
-        let attributed = !self.identity_withheld
-            && self
-                .application_id
-                .as_deref()
-                .is_none_or(|a| a == scanner.application_id);
-        let action = match self.status.as_str() {
-            "failed" | "timeout" => "failed".to_owned(),
-            _ => self.action.clone().unwrap_or_else(|| "unknown".into()),
-        };
-        airs_history_store::repository::Received {
-            receipt_key: self.receipt_key.clone(),
-            batch_report_id: None,
-            event: Event {
-                identity: Identity {
-                    app_id: if attributed {
-                        scanner.application_id.clone()
-                    } else {
-                        String::new()
-                    },
-                    app_name: String::new(),
-                    session_id: self.session_id.clone().unwrap_or_default(),
-                    scan_id: self.scan_id.clone(),
-                    sub_request: self.sub_request,
-                },
-                timestamp_ms: None,
-                profile: None,
-                verdict: self.category.clone().unwrap_or_else(|| "unknown".into()),
-                action,
-                report_ids: self.report_id.iter().cloned().collect(),
-                detections: vec![],
-                detector_hints: vec![],
-                sources: vec!["client_asserted".into()],
-                notes: vec![],
-            },
-            source: "client_asserted",
-            endpoint: scanner.endpoint.trim_end_matches('/').to_owned(),
-            reference: attributed.then(|| airs_runtime_core::tenant::scanners::ScannerReference {
-                name: scanner.name.clone(),
-                revision: scanner.revision.clone(),
-                application_id: scanner.application_id.clone(),
-                endpoint: scanner.endpoint.trim_end_matches('/').to_owned(),
-            }),
-        }
-    }
-}
-
-/// `schedules_set` parameters (frozen schema).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ScheduleSetParams {
-    kind: String,
-    enabled: bool,
-    effective_at: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    interval_minutes: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    revision_allowance: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    revision_interval_hours: Option<i64>,
-}
-
-/// `schedules_disable` parameters (frozen schema).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ScheduleDisableParams {
-    schedule_id: String,
-    effective_at: String,
-}
-
-/// `lifecycle_preview` parameters (frozen schema).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LifecyclePreviewParams {
-    action: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    allowance: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    app_ids: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    artifact_version_ids: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    backup_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    before: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    examples_only: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    upload: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    upload_id: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LifecycleExecuteParams {
-    preview_id: String,
-    parameter_digest: String,
-    #[serde(default)]
-    approval_id: Option<String>,
-}
-
-/// `admin_confirm` and `transfer_upload_begin` parameters.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ConfirmParams {
-    preview_id: String,
-    parameter_digest: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct UploadChunkParams {
-    upload_id: String,
-    offset: u64,
-    data_base64: String,
-    chunk_sha256: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct UploadIdParams {
-    upload_id: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ExportReadParams {
-    job_id: String,
-    offset: u64,
-    length: u64,
-}
-
-/// `reports_create` parameters (frozen schema).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ReportsCreateParams {
-    range: dto::Range,
-    #[serde(default)]
-    app_ids: Option<Vec<String>>,
-    #[serde(default)]
-    title: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ReportsListParams {
-    #[serde(default)]
-    kind: Option<String>,
-    #[serde(default)]
-    page: Option<dto::Page>,
-    #[serde(default)]
-    range: Option<dto::Range>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ReportsGetParams {
-    report_id: String,
-    #[serde(default)]
-    version_id: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ArtifactsReadParams {
-    name: String,
-    version_id: String,
-    #[serde(default)]
-    cursor: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ArtifactsDownloadParams {
-    name: String,
-    version_id: String,
-    offset: u64,
-    length: u64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AssessmentParams {
-    version_id: String,
-    review_sha256: String,
-    markdown: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    reviewer_label: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct EnrichmentParams {
-    report_id: String,
-    #[serde(default)]
-    max_reports: Option<u64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct QueryParams {
-    range: dto::Range,
-    #[serde(default)]
-    app_ids: Option<Vec<String>>,
-    #[serde(default)]
-    group_by: Option<Vec<String>>,
-    #[serde(default)]
-    page: Option<dto::Page>,
 }
