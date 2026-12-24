@@ -76,7 +76,7 @@ the code.
 
 | Variable | Read by | Meaning |
 |---|---|---|
-| `RUST_TEST_THREADS` | the test harness | CI sets `4` in the `linux` job. The job container has no CPU limit, so the default would be one thread per host core (16 or 32, depending on which node the dedicated runner pod lands on) while the `musl` job compiles alongside. Each of the two runner pods (`talos-prisma-airs-cli-0`/`-1`) requests 6 CPU shared by up to 4 concurrent jobs, and the suite's wall-clock tests need that headroom to be real. Locally the default is fine. |
+| `RUST_TEST_THREADS` | the test harness | CI sets `4` in the `linux` job. The default would be one thread per host core, while a job may use only 8 of them, and the suite's wall-clock tests need headroom to be real. Locally the default is fine. |
 | `PATH` | `runner.rs` | Passed to every child; also where node is found for the npm launcher tests. |
 | `AIRS_TEST_NODE` | `tests/npm_package.rs` | Path to the node executable for the npm launcher tests (default: `node` on `PATH`). |
 | `AIRS_UPDATE_CLI_REFERENCE` | `tests/cli_reference.rs` | `1`: rewrite the docs site's command reference (`docs-site/docs/reference/commands/`) instead of checking it (§5.23); `scripts/cli-reference.sh` sets it. Any other value checks. |
@@ -1005,9 +1005,9 @@ live tier (§6) is only run by hand. Releases are cut separately
 
 | Job | Runner | What it runs |
 |---|---|---|
-| `linux` | `ubuntu-latest` (`talos-legacy-cdot-io` Ubuntu 22.04 container, as root) | rustup stable with rustfmt and clippy; Node 24 (the npm launcher tests); `jq` (installed with `apt-get` when the image lacks it, for `tests/homebrew_formula.rs`); `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; `cargo +1.89 check --workspace --all-targets --locked` (the MSRV); `AIRS_REQUIRE_PARITY=1 cargo test --workspace --locked --no-fail-fast` |
-| `musl` | `ubuntu-latest` | `cargo zigbuild --release --bin airs` for `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` (zig 0.17.0, checksum-verified; cargo-zigbuild 0.23.4); a smoke test of the native binary (`--version` of `airs` and of `airs-cli`, `airs-cli-rs` and `scm`, which are links to it as in the release tarballs, then `tenant list --output json` with `AIRS_CLI_CONFIG_DIR` pointing at an empty directory, which must print `[]`); both `airs` binaries uploaded as artifacts `airs-cli-<target>` with an `airs.sha256` file |
-| `docs-site` | `ubuntu-latest` | Node 24 and pnpm 10.6.5 (from `docs-site/package.json`'s `packageManager`); `pnpm -C docs-site install --frozen-lockfile`; `pnpm -C docs-site build`, where `onBrokenLinks` and `onBrokenAnchors` are `throw`, so a broken link or anchor fails the job. Once merged to `main`, the push mirror syncs to `cdot65/prisma-airs-cli`, where `.github/workflows/deploy-docs.yml` publishes to <https://cdot65.github.io/prisma-airs-cli/>. |
+| `linux` | `prisma-airs-cli` (the maintainer's PC `enterprise`; an Ubuntu 22.04 container, as root) | rustup stable with rustfmt and clippy; Node 24 (the npm launcher tests); `jq` (installed with `apt-get` when the image lacks it, for `tests/homebrew_formula.rs`); `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; `cargo +1.89 check --workspace --all-targets --locked` (the MSRV); `AIRS_REQUIRE_PARITY=1 cargo test --workspace --locked --no-fail-fast` |
+| `musl` | `prisma-airs-cli` | `cargo zigbuild --release --bin airs` for `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` (zig 0.17.0, checksum-verified; cargo-zigbuild 0.23.4); a smoke test of the native binary (`--version` of `airs` and of `airs-cli`, `airs-cli-rs` and `scm`, which are links to it as in the release tarballs, then `tenant list --output json` with `AIRS_CLI_CONFIG_DIR` pointing at an empty directory, which must print `[]`); both `airs` binaries uploaded as artifacts `airs-cli-<target>` with an `airs.sha256` file |
+| `docs-site` | `prisma-airs-cli` | Node 24 and pnpm 10.6.5 (from `docs-site/package.json`'s `packageManager`); `pnpm -C docs-site install --frozen-lockfile`; `pnpm -C docs-site build`, where `onBrokenLinks` and `onBrokenAnchors` are `throw`, so a broken link or anchor fails the job. Once merged to `main`, the push mirror syncs to `cdot65/prisma-airs-cli`, where `.github/workflows/deploy-docs.yml` publishes to <https://cdot65.github.io/prisma-airs-cli/>. |
 | `macos` (`.forgejo/workflows/ci-macos.yml`) | `macos-arm64`, a placeholder for the maintainer's runner `jadzia` | The `linux` checks, `continue-on-error`. Its own workflow, run only on demand (`workflow_dispatch`): Forgejo evaluates a job's `if` only once a runner with its label picks the job up, so a macOS job in `ci.yml` left every push run waiting forever while no runner serves the label. Rename the label and dispatch it once `jadzia` is online and meets the self-hosted runner requirements below. |
 
 Notes:
@@ -1027,6 +1027,19 @@ Notes:
   `scripts/ci/classify-change.sh` decides, and any doubt runs the Rust steps: renames count
   their old path, every path is examined, and a missing or unrelated base, a git error or
   an empty diff all choose `rust=true` (`tests/ci_scripts.rs`).
+- **Self-hosted Linux runner (`enterprise`).** `scripts/ci/setup-linux-runner.sh` sets it
+  up; run it with `sudo` on the PC. `--register <file>` installs it, no option updates it
+  and `--uninstall` removes it. It is registered for this repository only.
+  - Jobs run in rootless podman containers of the user `airs-cli-ci`, which has no
+    password, no sudo and no access to other home folders.
+  - Two jobs run at a time, each with at most 18 GB of memory and 8 CPU threads. All
+    jobs together get at most 40 GB, 16 threads and an 80 GB disk image.
+  - Of the PC's own ports, jobs reach only name lookups and the runner's cache
+    (`firewall.nft`). They do reach the internet and the local network.
+  - The script sets `net.ipv4.tcp_notsent_lowat` to the kernel's default for the whole
+    PC. With the low value that some desktops use, uploads from rootless containers
+    nearly stop.
+  - CI waits while the PC is off. The log is `journalctl -u airs-cli-ci`.
 - **Self-hosted macOS runner (`jadzia`).** A macOS runner has no container: every job
   runs directly on the host as the runner's user, and a pull request's `build.rs`,
   proc macros and tests run during `cargo build` and `cargo test`. Its workflow never runs

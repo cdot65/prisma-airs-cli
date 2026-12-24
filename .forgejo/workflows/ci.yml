@@ -115,12 +115,10 @@ jobs:
         run: |
           set -euo pipefail
           unset AIRS_RS_LIVE AIRS_E2E_TENANT AIRS_E2E_PROFILE
-          # The job container has no CPU limit, so the test harness would otherwise run
-          # one thread per host core (16 or 32 on the dedicated runner's node) while the
-          # musl job compiles on the same cores. Each runner pod requests 6 CPU shared by
-          # up to 4 concurrent jobs; the suite's wall-clock tests (deadline, budget and
-          # lock-contention cases) need that headroom to be real. Each test binary runs
-          # at most 4 tests at a time.
+          # The test harness would otherwise run one thread per host core, while the job may
+          # use only 8 (scripts/ci/setup-linux-runner.sh). The suite's wall-clock tests
+          # (deadline, budget and lock-contention cases) need headroom to be real, so each
+          # test binary runs at most 4 tests at a time.
           export RUST_TEST_THREADS=4
           if [ "$(id -u)" -eq 0 ]; then
             # Some tests chmod a file to 0000 and expect it to be unreadable, which root
