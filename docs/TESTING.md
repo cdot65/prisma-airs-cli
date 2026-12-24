@@ -1045,8 +1045,9 @@ Notes:
     it uses a separate runner registration, user and label that only tag pushes on
     `main` reach, never `pull_request`.
 - **Caches.** The cargo registry and `target/` are cached per job, keyed on the rustc
-  version and `Cargo.lock`. Debug info is off in CI (`CARGO_PROFILE_DEV_DEBUG=0`,
-  `CARGO_PROFILE_TEST_DEBUG=0`) to keep `target/` small.
+  version and `Cargo.lock`. Every run restores them; only a push to `main` saves them,
+  because a set per pull request filled the runners' disks. Debug info is off in CI
+  (`CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0`) to keep `target/` small.
 - **Artifacts.** `actions/upload-artifact` v4 refuses hosts other than github.com, and
   the code.forgejo.org fork failed on this instance, so the workflow uses v3.
 - **Linux argument limit.** Linux caps a single command-line argument at 128 KiB

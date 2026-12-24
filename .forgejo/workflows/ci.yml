@@ -61,7 +61,8 @@ jobs:
           echo "key=$(rustc -vV | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Restore the cargo cache
-        uses: https://github.com/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: cargo-cache
+        uses: https://github.com/actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             /opt/rust/cargo/registry/index
@@ -139,6 +140,19 @@ jobs:
           # docs site's command reference against the CLI. Everything else cannot change.
           cargo test --locked --test docs_consistency --test cli_reference
 
+      # Only main saves: every pull request can read main's cache, and saving one per
+      # pull request filled the runners' disks.
+      - name: Save the cargo cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changes.outputs.rust == 'true' && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: https://github.com/actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            /opt/rust/cargo/registry/index
+            /opt/rust/cargo/registry/cache
+            /opt/rust/cargo/git/db
+            target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
   musl:
     runs-on: prisma-airs-cli
     timeout-minutes: 90
@@ -212,8 +226,9 @@ jobs:
           "$RUNNER_TEMP/$name/zig" version
 
       - name: Restore the cargo cache
+        id: cargo-cache
         if: steps.changes.outputs.rust == 'true'
-        uses: https://github.com/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: https://github.com/actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             /opt/rust/cargo/registry/index
@@ -304,6 +319,20 @@ jobs:
           path: dist/aarch64-unknown-linux-musl/
           if-no-files-found: error
           retention-days: 14
+
+      # Only main saves: every pull request can read main's cache, and saving one per
+      # pull request filled the runners' disks.
+      - name: Save the cargo cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changes.outputs.rust == 'true' && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: https://github.com/actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            /opt/rust/cargo/registry/index
+            /opt/rust/cargo/registry/cache
+            /opt/rust/cargo/git/db
+            /opt/rust/cargo/bin/cargo-zigbuild
+            target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   # The docs site (docs-site/, Docusaurus). onBrokenLinks and onBrokenAnchors are 'throw',
   # so a broken link or anchor fails this job. The command reference it publishes is
