@@ -38,7 +38,7 @@ One-time setup on the release Mac:
 | What | How to check | How to set up |
 |---|---|---|
 | Apple Silicon macOS | `uname -sm` prints `Darwin arm64` | |
-| Rust and the targets | `rustup target list --installed` lists `aarch64-apple-darwin`, `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl` | `rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl` |
+| Rust and the targets | `rustup target list --installed` lists `aarch64-apple-darwin`, `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, and `which rustc` is `~/.cargo/bin/rustc` (not Homebrew's) | `rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl` |
 | zig and cargo-zigbuild | `zig version`, `cargo-zigbuild --version` | `brew install zig`, `cargo install --locked cargo-zigbuild` |
 | `jq` | `jq --version` | `brew install jq` (macOS 15 and later ship `/usr/bin/jq`) |
 | `python3` | `python3 --version` | `brew install python` (the release's CI check runs `scripts/ci/ci-status-ok.py`) |

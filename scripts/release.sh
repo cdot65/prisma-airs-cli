@@ -251,7 +251,7 @@ fi
 step "Tools"
 [ "$(uname -s)" = Darwin ] || die "releases are cut on macOS (signing and notarisation need it)"
 [ "$(uname -m)" = arm64 ] || die "the macOS build is native $MAC_TARGET; run this on Apple Silicon"
-for tool in git cargo rustup jq python3 curl shasum tar security codesign xcrun ditto spctl file; do
+for tool in git cargo rustc rustup jq python3 curl shasum tar security codesign xcrun ditto spctl file; do
   need "$tool"
 done
 need cargo-zigbuild "cargo install --locked cargo-zigbuild"
@@ -259,6 +259,10 @@ need zig "brew install zig"
 installed_targets="$(rustup target list --installed)"
 for target in "$MAC_TARGET" "${LINUX_TARGETS[@]}"; do
   grep -qx "$target" <<<"$installed_targets" || die "rust target $target is missing (rustup target add $target)"
+  # rustup can have the target while another rustc, such as Homebrew's, comes first on PATH.
+  target_libs="$(rustc --print target-libdir --target "$target")"
+  [ -d "$target_libs" ] \
+    || die "$(command -v rustc) cannot build for $target; put rustup's first: export PATH=\"\$HOME/.cargo/bin:\$PATH\""
 done
 tar --version 2>/dev/null | head -1 | grep -q '^bsdtar ' \
   || die "tar is not bsdtar (the packaging needs --no-mac-metadata and stores the $ALIAS_BIN, $COMPAT_BIN and $SCM_BIN links)"
