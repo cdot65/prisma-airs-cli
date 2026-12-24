@@ -234,13 +234,16 @@ jobs:
           fi
           cargo-zigbuild --version
 
+      # Only `airs`, as scripts/release.sh builds it: the other names ship as links to it.
+      # Building all four compiles the same program four times at once, which took more than
+      # 46 GB of memory (thin LTO, one codegen unit). The linux job builds the other names.
       - name: Build x86_64-unknown-linux-musl
         if: steps.changes.outputs.rust == 'true'
-        run: cargo zigbuild --release --locked --target x86_64-unknown-linux-musl
+        run: cargo zigbuild --release --locked --target x86_64-unknown-linux-musl --bin airs
 
       - name: Build aarch64-unknown-linux-musl
         if: steps.changes.outputs.rust == 'true'
-        run: cargo zigbuild --release --locked --target aarch64-unknown-linux-musl
+        run: cargo zigbuild --release --locked --target aarch64-unknown-linux-musl --bin airs
 
       - name: Smoke test the native musl binary (loopback only)
         if: steps.changes.outputs.rust == 'true'
@@ -256,9 +259,13 @@ jobs:
           got=$("$bin" --version)
           echo "--version: $got"
           [ "$got" = "$expected" ] || { echo "expected --version $expected" >&2; exit 1; }
-          # The other names (DESIGN §21.2) are the same program.
-          for name in airs-cli airs-cli-rs; do
-            got=$("target/$target/release/$name" --version)
+          # The other names (DESIGN §21.2) are links to it, as scripts/package-release.sh stages them.
+          names="$RUNNER_TEMP/names"
+          mkdir -p "$names"
+          cp "$bin" "$names/airs"
+          for name in airs-cli airs-cli-rs scm; do
+            ln -sf airs "$names/$name"
+            got=$("$names/$name" --version)
             echo "$name --version: $got"
             [ "$got" = "$expected" ] || { echo "expected $name --version $expected" >&2; exit 1; }
           done
