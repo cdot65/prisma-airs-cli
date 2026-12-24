@@ -13,7 +13,7 @@ description: >
   or `scm`, configure Strata Cloud Manager / Prisma Access / SASE / firewall policy or interfaces,
   gate prompts fail-closed, manage AIRS or Prisma Access Browser resources, or diagnose CLI errors.
 metadata:
-  min-cli-version: "9.9.0"
+  min-cli-version: "9.10.0"
 ---
 
 # Prisma AIRS & Strata Cloud Manager CLI (`airs` / `scm`)
@@ -26,7 +26,7 @@ exact subcommands, flags, and schemas.
 
 ## Quick start (always preflight first)
 
-Requires `airs >= 9.9.0` (verified automatically by `scripts/airs-preflight.sh`).
+Requires `airs >= 9.10.0` (verified automatically by `scripts/airs-preflight.sh`).
 
 ```bash
 # Recommended: one-shot binary, tenant, doctor, and 3-credential-plane readiness check
@@ -78,7 +78,7 @@ Portable stdlib-only scripts (Linux & macOS; support `--tenant`, `--output json|
 
 | Script | Purpose |
 |--------|---------|
-| [airs-preflight.sh](scripts/airs-preflight.sh) | Checks binary/minimum version (`>= 9.9.0`)/PATH shadowing, `tenant list`, `doctor`, and 3-plane readiness (including `gatewayInferenceApiKey`). |
+| [airs-preflight.sh](scripts/airs-preflight.sh) | Checks binary/minimum version (`>= 9.10.0`)/PATH shadowing, `tenant list`, `doctor`, and 3-plane readiness (including `gatewayInferenceApiKey`). |
 | [airs-scan-gate.sh](scripts/airs-scan-gate.sh) | Fail-closed scan gate (`0`=allow, `3`=block, `1`=fail-closed, `2`=usage/UUID guard; optional `--fail-on-triggered`). |
 | [airs-debug-summary.py](scripts/airs-debug-summary.py) | Parses latest `$XDG_STATE_HOME/airs-cli/debug/debug-api-*.jsonl` (HTTP attempts, `x-request-id`, `validation_failure`/`validation_diagnostic`). |
 | [airs-workspace-diagnose.sh](scripts/airs-workspace-diagnose.sh) | Cross-checks workspace status across Workspace Service and Gateway planes to pinpoint `403` mismatches. |

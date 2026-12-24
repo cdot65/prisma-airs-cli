@@ -3,7 +3,9 @@
 Release notes for each version are in [docs/RELEASE-NOTES/](docs/RELEASE-NOTES/). This
 file records the changes to the repository itself.
 
-## Unreleased
+## 9.10.0 (2026-12-23)
+
+Release notes: [9.10.0](docs/RELEASE-NOTES/9.10.0.md).
 
 - **Agent skill: fixes from the Snyk audit.** No CLI change.
   - The skill no longer tells agents to run `redteam registry-credentials --output json`, which prints a live registry token. Only the user runs it.

@@ -74,7 +74,7 @@ airs redteam eula status --output json
 
 > **Do not run `airs redteam registry-credentials` yourself.** Each call can issue a live registry
 > token, and `--output json` prints it in full. If the user needs one, ask them to run the command
-> in their own terminal and to keep its output out of this conversation.
+> in their own terminal with `--secret-output <new file>`, and do not read that file.
 
 ## 2. Model Security (`airs model-security`)
 
