@@ -4869,7 +4869,7 @@ raw scan read, §20.16 choice 77).
 | D359 | `runtime receipts upload --mcp C --from-bulk-state PATH` (M7) | unknown command | the validated checkpoint's received results become `client_asserted` receipts (named scanner, its application ID, never an application name; withheld text is null) of the tenant's cloud ID, sent in batches of ≤200 records whose complete serialized request (JSON-RPC wrapper and call envelope included, with 2 KiB of slack) fits the 256 KiB limit, under deterministic keys; a record too large to send alone is never sent and is counted as `oversized`, and a record carrying a secret the invocation knows is counted as `withheld` (a retry returns the stored batch result); items without received metadata and checkpoints without a named scanner are reported as gaps; zero AIRS calls | explicit remote retention of already-received metadata (plan M7.3) |
 | D360 | `--record-history CONNECTION` on `runtime scan\|bulk-scan\|resume-poll` (M7) | unknown option | after the command's normal result, its received results are retained as in D359 within a 2-second overall budget; no interactive sign-in; any failure, and any record not retained (unsent, refused, withheld because it carries a credential, or too large to send), warns once on stderr and never changes the output or exit code; batch planning is linear in the input, so it fits the budget; needs `--scanner NAME` on scan and bulk-scan (usage error otherwise) | opt-in retention without a local database or spool |
 | D361 | One bounded authentication recovery of a submission (M7) | none | when a session's token is refused at a submission's epoch read or send, the CLI refreshes once (never a sign-in) and replays the same idempotency key; a second failure is reported, the receipt (if a key was minted) kept | a lost token never creates a second job |
-| D362 | The name `scm` is deprecated (after 9.10.0) | none | started as `scm`, the CLI warns first on stderr, also with `--quiet` and before a parse error, that the name is removed in 10.0; stdout and exit codes stay; doctor accepts another `scm` on `PATH` (§21.2, §21.15, §21.16) |
+| D362 | The name `scm` is deprecated (from 9.11.0) | none | started as `scm`, the CLI warns first on stderr, also with `--quiet` and before a parse error, that the name is removed in 10.0; stdout and exit codes stay; doctor accepts another `scm` on `PATH` (§21.2, §21.15, §21.16) |
 
 ## 13. M4 runtime writes (0.4)
 
@@ -17272,7 +17272,7 @@ Nothing else reads `argv[0]`, but for the warning of the name `scm` below. For e
 bytes on stdout and stderr and exits with the same code as `airs` (D326, D330). No deprecation notice is printed in 1.x (choice 5); the compatibility
 name is dropped no earlier than 2.0, announced in that release's notes.
 
-**The name `scm` goes away in 10.0 (D362, after 9.10.0).** [scm-cli](https://github.com/cdot65/scm-cli-rs) is another program and installs
+**The name `scm` goes away in 10.0 (D362, from 9.11.0).** [scm-cli](https://github.com/cdot65/scm-cli-rs) is another program and installs
 a command `scm` too, so the first one on `PATH` runs. When the file name of `argv[0]` is exactly `scm`, stderr begins with
 
 ```text

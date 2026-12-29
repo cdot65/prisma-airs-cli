@@ -24,7 +24,7 @@ output, but for a warning of `scm`:
 - `airs-cli` is the TypeScript CLI's command name, so scripts written for 7.x keep finding a
   command after the upgrade;
 - `airs-cli-rs` is the Rust CLI's name before 1.0;
-- `scm` is the Strata Cloud Manager CLI alias. It is deprecated: after 9.10.0 it warns on stderr (not if pnpm
+- `scm` is the Strata Cloud Manager CLI alias. It is deprecated: from 9.11.0 it warns on stderr (not if pnpm
   installed it), and 10.0 removes it.
   The new [`scm`](https://github.com/cdot65/scm-cli-rs) is another program. If both are installed, the first one on
   `PATH` runs.

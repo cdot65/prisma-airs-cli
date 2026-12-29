@@ -44,7 +44,7 @@ The command is `airs`. Three more names run the same program:
 - `airs-cli`, the TypeScript CLI's command name, so scripts written for 7.x keep finding a
   command;
 - `airs-cli-rs`, the name of the Rust CLI before 1.0;
-- `scm`, the Strata Cloud Manager CLI alias. **It is deprecated, warns on stderr after 9.10.0, and will be removed in
+- `scm`, the Strata Cloud Manager CLI alias. **It is deprecated, warns on stderr from 9.11.0, and will be removed in
   10.0.** The new [`scm`](https://github.com/cdot65/scm-cli-rs) is another program with other commands.
 
 Help texts, hints and examples always say `airs`. See [Install](./getting-started/install.md)

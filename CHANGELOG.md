@@ -3,7 +3,9 @@
 Release notes for each version are in [docs/RELEASE-NOTES/](docs/RELEASE-NOTES/). This
 file records the changes to the repository itself.
 
-## Unreleased
+## 9.11.0 (2026-12-29)
+
+Release notes: [9.11.0](docs/RELEASE-NOTES/9.11.0.md).
 
 - **The command name `scm` is deprecated and will be removed in 10.0.** Use `airs`, which runs the same commands.
   - The new [`scm`](https://github.com/cdot65/scm-cli-rs) is another program. If both are installed, the first one on `PATH` runs.
