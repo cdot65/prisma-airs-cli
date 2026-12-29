@@ -1485,6 +1485,9 @@ mod compat {
         Cli::rust(env!("CARGO_BIN_EXE_scm"))
     }
 
+    /// What `scm` says first on stderr (DESIGN §21.2, D362).
+    const SCM_WARNING: &str = "  ⚠ 'scm' from prisma-airs-cli is deprecated and will be removed in 10.0 — use 'airs'. The new 'scm' is another program: https://github.com/cdot65/scm-cli-rs\n";
+
     fn run_as(fx: &Fixture, cli: &Cli, args: &[&str]) -> Run {
         let before = fx.sandbox.snapshot();
         let out = run(cli, &fx.sandbox, args, &RunOptions::new());
@@ -1494,7 +1497,8 @@ mod compat {
 
     /// `airs-cli`, `airs-cli-rs`, `scm` and `airs` give the same exit code, stdout and stderr
     /// for help, version, parse errors (the D91 usage line included), a usage error, an
-    /// empty store and doctor without a tenant (D326, D330).
+    /// empty store and doctor without a tenant (D326, D330). `scm` alone puts its
+    /// deprecation warning in front of stderr, but not for help and version (D362).
     #[test]
     fn every_name_prints_the_same_bytes() {
         let fx = no_tenant_fixture();
@@ -1512,18 +1516,26 @@ mod compat {
         ];
         for args in cases {
             let main = run_as(&fx, &rust(), args);
-            for name in [compat(), alias(), scm()] {
+            let shows_text = args
+                .iter()
+                .any(|arg| ["--version", "-V", "--help"].contains(arg));
+            let warned = format!("{SCM_WARNING}{}", main.stderr);
+            for (name, stderr) in [
+                (compat(), &main.stderr),
+                (alias(), &main.stderr),
+                (scm(), if shows_text { &main.stderr } else { &warned }),
+            ] {
                 let other = run_as(&fx, &name, args);
                 assert_eq!(
                     (other.code, other.stdout.as_str(), other.stderr.as_str()),
-                    (main.code, main.stdout.as_str(), main.stderr.as_str()),
+                    (main.code, main.stdout.as_str(), stderr.as_str()),
                     "{args:?}"
                 );
             }
             for text in [&main.stdout, &main.stderr] {
                 // The doctor's Executable check lists the names it looks for on PATH
                 // (DESIGN §21.15); no other text names the program anything but `airs`.
-                let text = &text.replace("airs, airs-cli, airs-cli-rs or scm", "the names");
+                let text = &text.replace("airs, airs-cli or airs-cli-rs", "the names");
                 assert!(!text.contains("airs-cli-rs"), "{args:?}: {text}");
                 for invocation in ["Usage: airs-cli", "$ airs-cli", "'airs-cli "] {
                     assert!(!text.contains(invocation), "{args:?}: {text}");
@@ -1547,6 +1559,29 @@ mod compat {
             "[]\n"
         );
         fx.assert_no_requests(&usage);
+    }
+
+    /// Homebrew and the release archives link `scm` to `airs`, so the start name decides,
+    /// with and without a folder. `--quiet` does not hide the warning (D362).
+    #[test]
+    fn a_link_named_scm_warns_even_with_quiet() {
+        let fx = no_tenant_fixture();
+        for (name, stderr) in [("scm", SCM_WARNING), ("scm-old", ""), ("my-scm", "")] {
+            let link = fx.sandbox.tmp().join(name);
+            std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_airs"), &link).unwrap();
+            let linked = Cli::rust(link.to_str().unwrap());
+            let out = run_as(
+                &fx,
+                &linked,
+                &["--quiet", "tenant", "list", "--output", "json"],
+            );
+            out.assert_success();
+            assert_eq!(
+                (out.stdout.as_str(), out.stderr.as_str()),
+                ("[]\n", stderr),
+                "{name}"
+            );
+        }
     }
 
     /// The name the binary is started under never reaches the output: `airs` run

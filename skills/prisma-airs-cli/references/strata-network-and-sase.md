@@ -1,4 +1,4 @@
-# Strata Network, Interfaces & Prisma Access SASE (`airs strata` / `scm strata`)
+# Strata Network, Interfaces & Prisma Access SASE (`airs strata`)
 
 This reference covers **Network & Interface Configurations (`airs strata network`, 30 services)**,
 **Prisma Access SASE Deployment (`airs strata deployment`, 7 services)**, **GlobalProtect / Mobile

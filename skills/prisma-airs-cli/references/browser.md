@@ -1,6 +1,6 @@
-# Prisma Access Browser (`airs browser` / `scm browser`)
+# Prisma Access Browser (`airs browser`)
 
-Top-level `airs browser` (aliases `prisma-browser`, `seb`; also callable via `scm browser`)
+Top-level `airs browser` (aliases `prisma-browser`, `seb`)
 targets `/seb-api/v1/*` on `strataEndpoint` (default `https://api.sase.paloaltonetworks.com`)
 using existing `mgmt*` OAuth2 credentials or `strataBearerToken`.
 

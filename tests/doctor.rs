@@ -31,9 +31,9 @@ const NAMES: [&str; 9] = [
     "Strata API",
 ];
 /// The `Executable` check (DESIGN §21.15) every run starts with. The harness removes
-/// every `PATH` entry holding an `airs`, `airs-cli`, `airs-cli-rs` or `scm`, so it passes unless
+/// every `PATH` entry holding an `airs`, `airs-cli` or `airs-cli-rs`, so it passes unless
 /// a test sets `PATH` itself (the `executable` module).
-const EXECUTABLE_PASS: &str = "no other airs, airs-cli, airs-cli-rs or scm earlier on PATH";
+const EXECUTABLE_PASS: &str = "no other airs, airs-cli or airs-cli-rs earlier on PATH";
 const NOT_EVALUATED: &str = "not evaluated — fix the failed checks above first";
 /// The runner always sets `NO_PROXY=127.0.0.1,localhost`, so the suffix is always there.
 const ENV_PASS: &str = "no configuration variables set; proxy variables in effect: NO_PROXY";
@@ -688,7 +688,7 @@ mod healthy {
         let config = tenant.store_path.display().to_string();
         let expected = format!(
             "\n  Doctor\n  Prisma AIRS CLI preflight checks\n\n\
-             \x20 ✓ Executable — no other airs, airs-cli, airs-cli-rs or scm earlier on PATH\n\
+             \x20 ✓ Executable — no other airs, airs-cli or airs-cli-rs earlier on PATH\n\
              \x20 ✓ Tenant — prod (TSG 100) selected in {registry}\n\
              \x20 ✓ Config file — valid tenant config at {config} (TSG 100 matches registration)\n\
              \x20 ✓ Environment — no configuration variables set; proxy variables in effect: NO_PROXY\n\
@@ -3331,23 +3331,12 @@ mod executable {
         );
 
         std::fs::remove_file(links.join("airs-cli-rs")).unwrap();
+        // The new `scm` is another program, and it may stay (D362).
         std::fs::remove_file(links.join("scm")).unwrap();
         symlink(&other, links.join("scm")).unwrap();
         let out = run_doctor(&fx, &format!("{}:/usr/bin:/bin", links.display()), &[]);
         out.assert_success();
-        assert_eq!(
-            all_checks(&out)[0],
-            c(
-                "Executable",
-                "warn",
-                format!(
-                    "scm on PATH is another program: {} ({})",
-                    links.join("scm").display(),
-                    canonical(&other)
-                )
-            )
-            .hint(HINT)
-        );
+        assert_eq!(all_checks(&out)[0], exe_pass());
     }
 
     /// Started by the npm launcher, the npm links to that launcher are this program
@@ -3374,10 +3363,9 @@ mod executable {
         assert_eq!(
             check.detail,
             format!(
-                "airs on PATH is another program: {} ({launcher}); airs-cli on PATH is another program: {} ({launcher}); scm on PATH is another program: {} ({launcher})",
+                "airs on PATH is another program: {} ({launcher}); airs-cli on PATH is another program: {} ({launcher})",
                 bin.join("airs").display(),
                 bin.join("airs-cli").display(),
-                bin.join("scm").display(),
                 launcher = canonical(&launcher)
             )
         );

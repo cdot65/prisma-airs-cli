@@ -43,11 +43,21 @@ use clap::FromArgMatches;
 use commands::{Invocation, Plan};
 use error::{CliError, EXIT_OK, EXIT_OPERATIONAL, EXIT_USAGE};
 use output::Output;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::{ErrorKind, Write};
+use std::path::Path;
 
 /// The bare version printed by `-V` / `--version`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The warning of the name `scm` (DESIGN §21.2, D362). Another program has that name now.
+const SCM_NAME_DEPRECATED: &str = "⚠ 'scm' from prisma-airs-cli is deprecated and will be removed in 10.0 — use 'airs'. The new 'scm' is another program: https://github.com/cdot65/scm-cli-rs";
+
+/// Whether this process was started as `scm`: the binary, a link to it, or the npm launcher.
+fn started_as_scm(args: &[OsString]) -> bool {
+    args.first()
+        .is_some_and(|name| Path::new(name).file_name() == Some(OsStr::new("scm")))
+}
 
 /// Run the CLI with `args` (including the program name) and return the exit code.
 pub fn run<I, T>(args: I) -> i32
@@ -68,11 +78,19 @@ where
             // Help goes to stdout (exit 0); parse errors to stderr (exit 2), without
             // argument values for the commands that take secrets (D91).
             let error = cli::redacted_parse_error(&args, &error).unwrap_or(error);
+            // Who wants the new `scm` and gets this one sees an unknown command first.
+            if error.use_stderr() && started_as_scm(&args) {
+                Output::stdio(false).warning(SCM_NAME_DEPRECATED);
+            }
             let _ = error.print();
             return error.exit_code();
         }
     };
     let mut output = Output::stdio(cli.global.quiet);
+    // First of all warnings and errors, and `--quiet` does not hide it.
+    if started_as_scm(&args) {
+        output.warning(SCM_NAME_DEPRECATED);
+    }
     if let Some(message) = cli::evidence_repetitions(&args, &cli) {
         let error = error::CliError::usage(message);
         output.report(&error);

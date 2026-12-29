@@ -96,7 +96,7 @@ Details: [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md).
 
 # Using the `airs` CLI
 
-`airs` (also invoked as `airs-cli`, `airs-cli-rs`, or `scm`) is the native Rust CLI for
+`airs` (also invoked as `airs-cli`, `airs-cli-rs`, or the deprecated `scm`) is the native Rust CLI for
 Palo Alto Networks Prisma AIRS and Strata Cloud Manager, built on `scm-sdk` (`=0.10.0`). Full generated
 flag documentation lives in [docs-site/docs/reference/commands/](docs-site/docs/reference/commands/)
 and at https://cdot65.github.io/prisma-airs-cli/.

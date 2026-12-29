@@ -2,23 +2,23 @@
 name: prisma-airs-cli
 description: >
   Operate Palo Alto Networks Strata Cloud Manager, Prisma Access (SASE), Prisma Access Browser, and
-  Prisma AIRS with the native Rust `airs` / `scm` CLI (also `airs-cli`, `airs-cli-rs`) and bundled
+  Prisma AIRS with the native Rust `airs` CLI (also `airs-cli`, `airs-cli-rs`) and bundled
   preflight, scan-gate and diagnostic scripts: configure NGFW and
   SASE security policy rulebases, NAT, PBF, zones, interfaces (Ethernet, VLAN, loopback, tunnel,
   aggregate, DHCP, subinterfaces), logical routers, BGP/OSPF routing, IKE/IPsec VPN, QoS, objects,
   identity profiles, GlobalProtect Mobile Agent, Remote Networks, Service Connections, ZTNA
   Connectors, ADEM telemetry, commits/jobs, Prisma Access Browser (`browser`), tenants,
   TSGs, subscriptions, workspaces, multi-step `workflows`, runtime prompt scanning, Enterprise DLP,
-  AI Gateway, AI Red Team, Model Security, and Supply Chain. Use when the user asks to run `airs`
-  or `scm`, configure Strata Cloud Manager / Prisma Access / SASE / firewall policy or interfaces,
+  AI Gateway, AI Red Team, Model Security, and Supply Chain. Use when the user asks to run `airs`,
+  configure Strata Cloud Manager / Prisma Access / SASE / firewall policy or interfaces,
   gate prompts fail-closed, manage AIRS or Prisma Access Browser resources, or diagnose CLI errors.
 metadata:
   min-cli-version: "9.10.0"
 ---
 
-# Prisma AIRS & Strata Cloud Manager CLI (`airs` / `scm`)
+# Prisma AIRS & Strata Cloud Manager CLI (`airs`)
 
-`airs` (pure alias `scm`, also `airs-cli`, `airs-cli-rs`) is the native Rust CLI for Palo Alto
+`airs` (also `airs-cli`, `airs-cli-rs`, and the deprecated alias `scm`, which another program has too: always call `airs`) is the native Rust CLI for Palo Alto
 Networks Strata Cloud Manager, Prisma Access (SASE), Prisma Access Browser, and Prisma AIRS (built
 on `scm-sdk`). Load only the domain reference you need below, prefer the bundled helper scripts for
 repeatable tasks, and run `airs <command> --help` (especially `airs workflows --help`) to inspect

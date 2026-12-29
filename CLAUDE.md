@@ -93,17 +93,17 @@ airs supplychain overrides list --output json
 airs supplychain scans list --output json
 airs mcp status --output json
 
-# Strata Cloud Manager (`airs strata` / `scm strata`) & declarative deploy workflow
-scm strata setup folders list --output json
-scm strata objects addresses list --folder Texas --output json
-scm strata security rules list --folder Texas --position pre --output json
-scm strata network zones list --folder Texas --output json
-scm strata ztna connector-groups list --output json
-scm strata adem agent-score --output json
-scm strata deployment shared-infrastructure-settings get --output json
-scm strata mobile-agent locations get --output json
-scm strata commit --folder Texas --description "Deploy changes" --wait --output json
-scm workflows strata-deploy --dir ./strata-bundle --folder Texas --commit --wait --dry-run --output json
+# Strata Cloud Manager (`airs strata`) & declarative deploy workflow
+airs strata setup folders list --output json
+airs strata objects addresses list --folder Texas --output json
+airs strata security rules list --folder Texas --position pre --output json
+airs strata network zones list --folder Texas --output json
+airs strata ztna connector-groups list --output json
+airs strata adem agent-score --output json
+airs strata deployment shared-infrastructure-settings get --output json
+airs strata mobile-agent locations get --output json
+airs strata commit --folder Texas --description "Deploy changes" --wait --output json
+airs workflows strata-deploy --dir ./strata-bundle --folder Texas --commit --wait --dry-run --output json
 
 # SCM Platform (`airs iam`, `airs tenancy`, `airs subscription`) & Prisma Access Browser (`airs browser`)
 airs iam roles list --output table

@@ -488,7 +488,7 @@ mod staging {
                 "doctorFirst": {
                     "name": "Executable",
                     "status": "pass",
-                    "detail": "no other airs, airs-cli, airs-cli-rs or scm earlier on PATH"
+                    "detail": "no other airs, airs-cli or airs-cli-rs earlier on PATH"
                 }
             })
         );

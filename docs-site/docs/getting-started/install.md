@@ -19,12 +19,15 @@ below; mixing channels puts two copies on `PATH` and the first one wins (see
 ## Names
 
 The command is `airs`. `airs-cli`, `airs-cli-rs` and `scm` run the same program and print the same
-output, byte for byte:
+output, but for a warning of `scm`:
 
 - `airs-cli` is the TypeScript CLI's command name, so scripts written for 7.x keep finding a
   command after the upgrade;
 - `airs-cli-rs` is the Rust CLI's name before 1.0;
-- `scm` is the Strata Cloud Manager CLI alias.
+- `scm` is the Strata Cloud Manager CLI alias. It is deprecated: after 9.10.0 it warns on stderr (not if pnpm
+  installed it), and 10.0 removes it.
+  The new [`scm`](https://github.com/cdot65/scm-cli-rs) is another program. If both are installed, the first one on
+  `PATH` runs.
 
 Help, hints and examples always say `airs`, whatever name started the program. Check the
 version with `airs --version`; it prints the bare version, such as `8.0.0`.
@@ -109,7 +112,7 @@ mkdir -p ~/.local/bin
 install -m 0755 airs ~/.local/bin/airs
 ln -sf airs ~/.local/bin/airs-cli         # the other names, if you want them
 ln -sf airs ~/.local/bin/airs-cli-rs
-ln -sf airs ~/.local/bin/scm
+# no link for scm: that name is deprecated, and a link would replace the new scm there
 ```
 
 `~/.local/bin` must be on `PATH`, ahead of any other `airs`.
@@ -156,8 +159,8 @@ shell runs whichever comes first:
   TypeScript package from every Node version that has it
   (`npm uninstall -g @cdot65/prisma-airs-cli`, and `pnpm remove -g` if you used pnpm), or
   its `airs-cli` keeps answering. Upgrading through npm replaces it in place.
-- **An unrelated `airs` or `scm`.** Another program named `airs` or `scm` (such as Python
-  `pan-scm-cli`) earlier on `PATH` wins by `PATH` order.
+- **An unrelated `airs` or `scm`.** Another program named `airs` or `scm` (such as the new
+  [`scm`](https://github.com/cdot65/scm-cli-rs) or Python `pan-scm-cli`) earlier on `PATH` wins by `PATH` order.
 
 Check what runs:
 
@@ -167,8 +170,8 @@ airs --version
 airs doctor
 ```
 
-`airs doctor` has an `Executable` check that warns when another `airs`, `airs-cli`,
-`airs-cli-rs` or `scm` earlier on `PATH` resolves to a different file than the program that is
+`airs doctor` has an `Executable` check that warns when another `airs`, `airs-cli`
+or `airs-cli-rs` earlier on `PATH` resolves to a different file than the program that is
 running. It is a warning only and never fails the run (see [doctor](../commands/doctor.md)).
 
 ## Next steps

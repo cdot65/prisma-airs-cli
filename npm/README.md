@@ -14,7 +14,8 @@ airs doctor
 ```
 
 It installs three commands, `airs`, `airs-cli` and `scm`, which run the same program. Help
-and hints name `airs`.
+and hints name `airs`. **`scm` is deprecated and will be removed in 10.0:** the new
+[`scm`](https://github.com/cdot65/scm-cli-rs) is another program.
 
 - **Platforms:** macOS on Apple Silicon (signed and notarised) and Linux x64 and arm64
   (static musl builds that run on glibc and musl alike). npm installs the one platform
@@ -25,8 +26,8 @@ and hints name `airs`.
 - **Node:** 18 or newer. Node only starts the binary.
 - **One channel:** install `airs` from one of npm, Homebrew, cargo or a release tarball.
   Homebrew's Node puts npm's global commands in `/opt/homebrew/bin`, where the Homebrew
-  formula links `airs` too. `airs doctor` warns when another `airs`, `airs-cli`,
-  `airs-cli-rs` or `scm` earlier on `PATH` is a different program.
+  formula links `airs` too. `airs doctor` warns when another `airs`, `airs-cli`
+  or `airs-cli-rs` earlier on `PATH` is a different program.
 - **Upgrading from the TypeScript CLI (7.x):** run `airs tenant import` once to copy
   your tenants; see the upgrade guide.
 

@@ -23,13 +23,13 @@ const KEPT_FORMATS: [&str; 4] = [
     ".runtime-profiles",
 ];
 
-/// The lists of the four names that the doctor's `Executable` check looks for on `PATH`
+/// The lists of the three names that the doctor's `Executable` check looks for on `PATH`
 /// (DESIGN §21.15): there `airs-cli-rs` names a file to find, not this program.
 /// Each entry is the list up to the end of `airs-cli-rs` (without a closing quote).
 const PATH_NAME_LISTS: [&str; 3] = [
     "\"airs\", \"airs-cli\", \"airs-cli-rs",
-    "airs, airs-cli, airs-cli-rs",
-    "`airs`, `airs-cli`, `airs-cli-rs",
+    "airs, airs-cli or airs-cli-rs",
+    "`airs`, `airs-cli` or `airs-cli-rs",
 ];
 
 /// The flags after which a name is an invocation besides the normaliser's words

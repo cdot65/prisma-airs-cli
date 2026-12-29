@@ -30,7 +30,7 @@ use crate::strata::container::ContainerArgs;
 use crate::strata::list_query::StrataListArgs;
 use clap::{Args, Subcommand};
 
-/// Strata Cloud Manager configuration and operations umbrella (`airs strata` / `scm strata`).
+/// Strata Cloud Manager configuration and operations umbrella (`airs strata`).
 #[derive(Args, Clone)]
 pub struct StrataGroup {
     #[command(subcommand)]

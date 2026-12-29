@@ -4869,6 +4869,7 @@ raw scan read, §20.16 choice 77).
 | D359 | `runtime receipts upload --mcp C --from-bulk-state PATH` (M7) | unknown command | the validated checkpoint's received results become `client_asserted` receipts (named scanner, its application ID, never an application name; withheld text is null) of the tenant's cloud ID, sent in batches of ≤200 records whose complete serialized request (JSON-RPC wrapper and call envelope included, with 2 KiB of slack) fits the 256 KiB limit, under deterministic keys; a record too large to send alone is never sent and is counted as `oversized`, and a record carrying a secret the invocation knows is counted as `withheld` (a retry returns the stored batch result); items without received metadata and checkpoints without a named scanner are reported as gaps; zero AIRS calls | explicit remote retention of already-received metadata (plan M7.3) |
 | D360 | `--record-history CONNECTION` on `runtime scan\|bulk-scan\|resume-poll` (M7) | unknown option | after the command's normal result, its received results are retained as in D359 within a 2-second overall budget; no interactive sign-in; any failure, and any record not retained (unsent, refused, withheld because it carries a credential, or too large to send), warns once on stderr and never changes the output or exit code; batch planning is linear in the input, so it fits the budget; needs `--scanner NAME` on scan and bulk-scan (usage error otherwise) | opt-in retention without a local database or spool |
 | D361 | One bounded authentication recovery of a submission (M7) | none | when a session's token is refused at a submission's epoch read or send, the CLI refreshes once (never a sign-in) and replays the same idempotency key; a second failure is reported, the receipt (if a key was minted) kept | a lost token never creates a second job |
+| D362 | The name `scm` is deprecated (after 9.10.0) | none | started as `scm`, the CLI warns first on stderr, also with `--quiet` and before a parse error, that the name is removed in 10.0; stdout and exit codes stay; doctor accepts another `scm` on `PATH` (§21.2, §21.15, §21.16) |
 
 ## 13. M4 runtime writes (0.4)
 
@@ -17267,9 +17268,21 @@ cannot differ. The library target keeps the name
 `#[command(name = PROGRAM, bin_name = PROGRAM, version, …)]` with `store::PROGRAM = "airs"`. With `bin_name` set,
 clap never derives it from `argv[0]`, so `airs`, `airs-cli-rs`, a symlink with any other name and a path such as
 `./target/debug/airs-cli-rs` all print `Usage: airs …`, the same help, the same D91 usage line and the same messages.
-Nothing else reads `argv[0]`. For every invocation the compatibility name (and from 8.0 `airs-cli`) prints the same
+Nothing else reads `argv[0]`, but for the warning of the name `scm` below. For every invocation the compatibility name (and from 8.0 `airs-cli`) prints the same
 bytes on stdout and stderr and exits with the same code as `airs` (D326, D330). No deprecation notice is printed in 1.x (choice 5); the compatibility
 name is dropped no earlier than 2.0, announced in that release's notes.
+
+**The name `scm` goes away in 10.0 (D362, after 9.10.0).** [scm-cli](https://github.com/cdot65/scm-cli-rs) is another program and installs
+a command `scm` too, so the first one on `PATH` runs. When the file name of `argv[0]` is exactly `scm`, stderr begins with
+
+```text
+  ⚠ 'scm' from prisma-airs-cli is deprecated and will be removed in 10.0 — use 'airs'. The new 'scm' is another program: https://github.com/cdot65/scm-cli-rs
+```
+
+It comes before every other warning and error, also before a parse error (whoever wants the new `scm` sees an unknown
+command of this one first), and `--quiet` does not hide it. Help and version do not have it. The rest of stderr, stdout and the exit code
+are those of `airs`. The npm launcher passes the name on (§21.16), but not for an install by pnpm: its shim starts
+`airs.js` and hides the name. Doctor does not report another `scm` on `PATH` (§21.15), because the new one belongs there.
 
 How each install path provides the names (the `airs-cli` column from 8.0):
 
@@ -17886,8 +17899,8 @@ versions of the same package).
   is a terminal: a terminal already delivers Ctrl-C and Ctrl-\ to the whole foreground process group, and a second
   SIGINT makes `airs` exit at once (§2.5). The handlers are installed before the spawn, and a signal that arrives
   during it is sent once the child exists: on Linux the binary can run before `spawn` returns, and an unhandled
-  signal there would kill the launcher and orphan the binary. The binary never sees the launcher's `argv[0]` and prints `airs` whatever
-  name started it (§21.2). An unsupported platform (Intel macOS, Windows, any other) and a missing optional
+  signal there would kill the launcher and orphan the binary. The binary prints `airs` whatever
+  name started it. The launcher sets the binary's `argv[0]` only for the start name `scm`, for the warning of §21.2 (D362). An unsupported platform (Intel macOS, Windows, any other) and a missing optional
   dependency (`--omit=optional`, a platform mismatch) print `airs: …` naming `cargo install --locked airs-cli` and
   the Homebrew tap (plus `npm install -g @cdot65/prisma-airs-cli` for the missing package) and exit 1; a binary that
   cannot be started prints `airs: cannot run <path>: <error>` and exits 1.

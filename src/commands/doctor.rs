@@ -115,16 +115,16 @@ pub fn summary(checks: &[Check]) -> (bool, String) {
     }
 }
 
-/// The names this program answers to on `PATH` (DESIGN §21.2): `airs`, the TypeScript
-/// CLI's name, the 0.x/1.x compatibility name and the Strata Cloud Manager alias, i.e.
-/// `airs`, `airs-cli`, `airs-cli-rs` or `scm`.
-pub const PROGRAM_NAMES: [&str; 4] = ["airs", "airs-cli", "airs-cli-rs", "scm"];
+/// The names that belong to this program on `PATH` (DESIGN §21.2): `airs`, the TypeScript
+/// CLI's name and the 0.x/1.x compatibility name. Not the deprecated `scm`: another
+/// program rightly has that name (D362).
+pub const PROGRAM_NAMES: [&str; 3] = ["airs", "airs-cli", "airs-cli-rs"];
 
 /// The environment variable the npm launcher sets to its own real path (§21.16), so the
 /// npm links to it count as this program.
 pub const NPM_LAUNCHER_VAR: &str = "AIRS_NPM_LAUNCHER";
 
-const EXECUTABLE_PASS: &str = "no other airs, airs-cli, airs-cli-rs or scm earlier on PATH";
+const EXECUTABLE_PASS: &str = "no other airs, airs-cli or airs-cli-rs earlier on PATH";
 const EXECUTABLE_HINT: &str = "Remove the other installation or put this one first on PATH; install airs through one channel only (Homebrew, npm, cargo or a release tarball)";
 
 /// What the Executable check knows about this process (§21.15).
@@ -181,7 +181,7 @@ fn first_on_path(path: &OsStr, name: &str) -> Option<(PathBuf, PathBuf)> {
         })
 }
 
-/// The Executable check (§21.15): warns when another `airs`, `airs-cli`, `airs-cli-rs` or `scm`
+/// The Executable check (§21.15): warns when another `airs`, `airs-cli` or `airs-cli-rs`
 /// earlier on `PATH` resolves to a different file than this program; never fails.
 pub fn check_executable(path: Option<&OsStr>, program: &RunningProgram) -> Check {
     if program.exe.is_none() {
@@ -1149,7 +1149,7 @@ mod tests {
         dir.write(&format!("install/bin/{}", PROGRAM_NAMES[2]), b"copy", 0o755);
         dir.write("install/bin/scm", b"copy", 0o755);
         let other = dir.write("other/airs", b"y", 0o755);
-        let other_scm = dir.write("other-scm/scm", b"y", 0o755);
+        dir.write("other-scm/scm", b"y", 0o755);
         dir.write("noexec/airs", b"z", 0o644);
         dir.write("npm/lib/node_modules/pkg/bin/airs.js", b"js", 0o755);
         std::fs::create_dir_all(root.join("links")).unwrap();
@@ -1213,17 +1213,11 @@ mod tests {
                     .display()
             )
         );
-        // Another scm first: a warning naming it.
-        let check = check_executable(Some(&path(&["other-scm", "install/bin"])), &program);
-        assert_eq!(check.status, Status::Warn);
-        assert_eq!(
-            check.detail,
-            format!(
-                "scm on PATH is another program: {}",
-                std::fs::canonicalize(&other_scm).unwrap().display()
-            )
-        );
-        assert_eq!(check.hint.as_deref(), Some(EXECUTABLE_HINT));
+        // Another scm first: that may well be the new one (D362).
+        pass(check_executable(
+            Some(&path(&["other-scm", "install/bin"])),
+            &program,
+        ));
         // Started by that npm launcher, the link is this program.
         let npm = RunningProgram {
             launcher: Some(

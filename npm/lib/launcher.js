@@ -7,8 +7,8 @@
 // `vendor/<rust target>/airs`. There is no postinstall script and no download.
 //
 // docs/DESIGN.md §21.16 is the contract. Every message names `airs`, whatever name the
-// launcher was started under (`airs` or `airs-cli`), and the binary never sees the
-// launcher's argv[0]: it fixes its own program name (DESIGN §21.2).
+// launcher was started under. The binary fixes its own program name (DESIGN §21.2) and
+// learns only one start name, `scm`, so that it can warn that this name goes away.
 
 import { spawn } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
@@ -28,6 +28,9 @@ export const TARGETS = Object.freeze({
 
 /** The environment variable that tells `airs doctor` which launcher started it. */
 export const LAUNCHER_VAR = "AIRS_NPM_LAUNCHER";
+
+/** The command name that goes away in 10.0. The binary warns when its argv[0] says so. */
+const DEPRECATED_NAME = "scm";
 
 /** The signals forwarded to the binary (see `forwarded`). */
 export const SIGNALS = Object.freeze(["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"]);
@@ -146,8 +149,10 @@ export function exitLike(result, proc = process) {
  * a signal can arrive) before `spawn` returns, and a signal with no handler kills the
  * launcher and orphans the binary. A signal that arrives during the spawn is sent once
  * the child exists.
+ *
+ * `startName` is the command the user typed. Only `scm` is passed on, as argv[0].
  */
-export function run({ binary, args, launcher, proc = process, spawnFn = spawn }) {
+export function run({ binary, args, launcher, startName, proc = process, spawnFn = spawn }) {
   const env = { ...proc.env, [LAUNCHER_VAR]: launcher };
   const interactive = interactiveSession(proc);
   let child = null;
@@ -176,7 +181,11 @@ export function run({ binary, args, launcher, proc = process, spawnFn = spawn })
     handlers.set(signal, handler);
     proc.on(signal, handler);
   }
-  child = spawnFn(binary, args, { stdio: "inherit", env });
+  const options = { stdio: "inherit", env };
+  if (startName === DEPRECATED_NAME) {
+    options.argv0 = DEPRECATED_NAME;
+  }
+  child = spawnFn(binary, args, options);
   for (const signal of pending) {
     send(signal);
   }
@@ -212,7 +221,9 @@ export async function main(entry) {
     throw error;
   }
   try {
-    const result = await run({ binary, args: process.argv.slice(2), launcher });
+    // Node keeps the name of the link in argv[1]; `launcher` is the file behind it.
+    const startName = path.basename(process.argv[1] ?? "");
+    const result = await run({ binary, args: process.argv.slice(2), launcher, startName });
     exitLike(result);
   } catch (error) {
     if (error instanceof LaunchError) {

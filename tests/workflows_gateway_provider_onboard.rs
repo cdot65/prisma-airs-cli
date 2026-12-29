@@ -1464,7 +1464,10 @@ fn gateway_provider_onboard_scm_alias_prints_the_same_receipt() {
     let scm_out = f.run_with(&scm(), &alias, &RunOptions::new());
     scm_out.assert_success();
     assert_eq!(airs_out.json(), scm_out.json());
-    assert_eq!(airs_out.stderr, scm_out.stderr);
+    // `scm` warns first that the name goes away (D362).
+    let (warning, rest) = scm_out.stderr.split_once('\n').unwrap();
+    assert!(warning.contains("will be removed in 10.0"), "{warning}");
+    assert_eq!(airs_out.stderr, rest);
     let help = f.run_with(&scm(), &["workflows", "--help"], &RunOptions::new());
     help.assert_success();
     assert!(help.stdout.contains(CMD), "{}", help.stdout);

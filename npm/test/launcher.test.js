@@ -15,6 +15,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
@@ -267,6 +268,21 @@ describe("end to end", { skip: !HOST_SUPPORTED && `no prebuilt platform for ${HO
       const out = launch(start, []);
       assert.equal(out.status, 0, out.stderr);
       assert.equal(out.stdout, `airs\n${realpathSync(launcher)}\n`);
+    }
+  });
+
+  test("the binary learns that it was started as scm, and no other name", () => {
+    const launcher = installed("start-name", "exit 1");
+    // A script does not see its argv[0], so node stands in for the binary.
+    const binary = findBinary({ platform: process.platform, arch: process.arch, resolve: createRequire(launcher).resolve });
+    rmSync(binary);
+    symlinkSync(process.execPath, binary);
+    for (const [name, seen] of [["scm", "scm"], ["airs-cli", binary], ["my-scm", binary]]) {
+      const link = path.join(scratch, "start-name", name);
+      symlinkSync(launcher, link);
+      const out = launch(link, ["-p", "process.argv0"]);
+      assert.equal(out.status, 0, out.stderr);
+      assert.equal(out.stdout, `${seen}\n`, name);
     }
   });
 

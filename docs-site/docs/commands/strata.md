@@ -5,7 +5,7 @@ sidebar_position: 10
 
 # `airs strata`
 
-`airs strata` (equivalently `scm strata`) manages Palo Alto Networks Strata Cloud Manager
+`airs strata` manages Palo Alto Networks Strata Cloud Manager
 configuration and operations on top of `scm-sdk` 0.10.0. It reuses the active tenant's management
 OAuth credentials (`mgmtClientId`, `mgmtClientSecret`, `mgmtTsgId`) or an optional stateless
 `strataBearerToken`, and supports full first-class ad-hoc CLI flags alongside optional YAML/JSON
@@ -234,7 +234,7 @@ HTTP requests, and partial failures emit structured receipts with actionable `re
 
 ```sh
 airs workflows strata-deploy --dir ./strata-bundle --folder Texas --commit --wait --dry-run --output json
-scm workflows strata-deploy --dir ./strata-bundle --folder Texas --on-conflict update --commit --description "Deploy branch bundle" --wait
+airs workflows strata-deploy --dir ./strata-bundle --folder Texas --on-conflict update --commit --description "Deploy branch bundle" --wait
 ```
 
 The Prisma Access tier loads right after `auth-profiles`, in this order:

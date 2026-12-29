@@ -3,6 +3,13 @@
 Release notes for each version are in [docs/RELEASE-NOTES/](docs/RELEASE-NOTES/). This
 file records the changes to the repository itself.
 
+## Unreleased
+
+- **The command name `scm` is deprecated and will be removed in 10.0.** Use `airs`, which runs the same commands.
+  - The new [`scm`](https://github.com/cdot65/scm-cli-rs) is another program. If both are installed, the first one on `PATH` runs.
+  - A command started as `scm` says so on stderr, also with `--quiet` and before a parse error. Help and version do not. Stdout and exit codes do not change. If pnpm installed the CLI, there is no warning, because the name does not get through.
+  - `airs doctor` no longer reports another `scm` on `PATH` as a problem.
+
 ## 9.10.0 (2026-12-23)
 
 Release notes: [9.10.0](docs/RELEASE-NOTES/9.10.0.md).

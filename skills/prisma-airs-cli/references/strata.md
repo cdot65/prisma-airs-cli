@@ -1,6 +1,6 @@
-# Strata Cloud Manager — Core, Policy, Objects & Identity (`airs strata` / `scm strata`)
+# Strata Cloud Manager — Core, Policy, Objects & Identity (`airs strata`)
 
-`airs strata` (equivalently `scm strata`) provides full Palo Alto Networks Strata Cloud Manager
+`airs strata` provides full Palo Alto Networks Strata Cloud Manager
 and Prisma Access configuration and operations (96+ services plus ZTNA and ADEM). This reference
 covers **Setup**, **Operations / Commit / Jobs**, **Objects (19)**, **Security Policy & Profiles (12)**,
 **Identity (6)**, **Incidents & Insights**, **YAML/JSON Backup & Load**, and **Declarative
