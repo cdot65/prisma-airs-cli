@@ -123,8 +123,9 @@ From 1.0 (DESIGN §21), each stable release is also done when:
   its exact pin. A git dependency is allowed only while a milestone is unreleased.
   Every tagged CLI release depends only on published crates.
 - **macOS signing.** Builds are signed with the Developer ID and notarised with the
-  `airs-cli-notary` keychain profile. Signing runs on the maintainer's Mac for now
-  and moves to the `jadzia` runner later.
+  `airs-cli-notary` keychain profile. Signing runs on `jadzia`, as a user that
+  only makes releases and that no CI runner uses; the maintainer's Mac is the fallback
+  ([RELEASING.md](RELEASING.md) §0).
 
 ## Notes for later milestones
 

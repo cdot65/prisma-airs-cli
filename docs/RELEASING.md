@@ -19,21 +19,67 @@ formula and npm. A release has four parts, in this order:
 4. **The Homebrew formula** (§6): rendered from the published crate and committed to
    the tap. It builds from the crates.io crate and needs its checksum.
 
-Signing moves to the `jadzia` runner later ([MILESTONES.md](MILESTONES.md),
-"Dependencies and releases"); that runner must first meet the self-hosted runner
-requirements in [TESTING.md](TESTING.md) §10, and signing then gets its own runner
-registration, user and label that pull requests never reach.
+Part 1 runs on the release Mac, `jadzia`, started from the maintainer's Linux host (§0).
+The maintainer's own Mac, `worf`, is the fallback, where the script is run by hand:
 
 ```sh
-scripts/release.sh <version> [--dry-run] [--skip-notarize]
+release-mac prisma-airs-cli <version> [--dry-run]          # on jadzia, from the Linux host
+scripts/release.sh <version> [--dry-run] [--skip-notarize]    # on worf
 ```
 
 `<version>` is the version in `Cargo.toml`, without the leading `v`. The tag is
 `v<version>`.
 
+**Every release needs the maintainer's explicit OK for that version.** An agent that can
+sign has no permission to release by that. An OK for one version does not cover the next,
+and neither a passed dry run nor a merged version bump is an OK. Dry runs and
+`release-mac --self-test` need none.
+
+## 0. The release Mac
+
+No CI runner signs. `release-mac` connects over ssh to a macOS user that only makes
+releases: a standard user, with a home folder nobody else can open, let in with one ssh
+key, and never used by a runner. It has its own keychain with the Developer ID
+certificate, the `airs-cli-notary` profile, the `airs-cli-forgejo` token and the ssh key
+for `origin`. The keychain's password is not stored on that Mac.
+
+A run unlocks the keychain, clones `main` afresh, takes the Rust version from `RUST` in
+`.forgejo/workflows/ci.yml`, sets `AIRS_SIGN_IDENTITY` and `AIRS_NOTARY_PROFILE`, runs
+`scripts/release.sh`, and locks the keychain however the run ends. While it runs, the
+build scripts of the dependencies run as that user with the keychain open, as on any Mac
+that builds and signs. `--skip-notarize` is not available there; use worf for it.
+
+| Command | Use |
+|---|---|
+| `release-mac --status` | The last run, and every failed or interrupted real run nobody has looked at (then it exits 1) |
+| `release-mac --follow` | Watch a run again; it goes on when the connection is lost |
+| `release-mac --log <run>` | Print the log of a run |
+| `release-mac --stop` | End the run |
+| `release-mac --acknowledge <run>` | After cleaning up a failed real run (§5); until then no other real run of this project starts |
+| `release-mac --self-test` | Sign and notarise a small test program; releases nothing |
+
+`release-mac` and the setup scripts live in the maintainer's private `release-host`
+repository, whose README names the paths and secrets. Commands below are relative to it.
+Follow each change with `release-mac --self-test` and a dry run.
+
+- **Renew the certificate** before it expires; the one installed on 2026-12-30 expires on
+  2028-01-29. `setup/renew-certificate.sh request` makes a signing request, the account
+  holder uploads it to Apple, and `setup/renew-certificate.sh finish <file.cer>` installs
+  the result. Never revoke the old one: that breaks released binaries.
+- **Renew the notary login** when Apple refuses it. It is an App Store Connect API key,
+  which does not expire. Make a team key with the Developer role, store it, and run
+  `bin/load-credentials.py notary`.
+- **Replace the Forgejo token** with `setup/setup.sh --token`, then
+  `bin/load-credentials.py forgejo-token`.
+- **A new Rust version** in `ci.yml` needs `bin/deploy.sh <version>`.
+- **Remove it all** with `setup/setup.sh --uninstall`, which removes the user, its home
+  folder with the keychain, and its ssh rule. Then delete its deploy key and token in
+  Forgejo and the stored keychain password. The certificate stays valid; do not revoke it.
+
 ## 1. Prerequisites
 
-One-time setup on the release Mac:
+The release Mac has all of this for part 1. It has no crates.io, GitHub, npm or Homebrew
+login, so those steps run elsewhere. One-time setup on the fallback Mac:
 
 | What | How to check | How to set up |
 |---|---|---|
@@ -66,9 +112,10 @@ script under `set -x` or `bash -x`.
 3. Commit and push to `main`. Wait for the CI `linux` and `musl` jobs to pass
    ([TESTING.md](TESTING.md) §10). The release script checks that CI passed on the
    exact tree it releases and does not re-run the tests on the Mac.
-4. Run `scripts/release.sh <version> --dry-run` and read the output. It must end with
+4. Run `release-mac prisma-airs-cli <version> --dry-run` (on worf:
+   `scripts/release.sh <version> --dry-run`) and read the output. It must end with
    `dry run finished: every check passed and every build succeeded`.
-5. Run `scripts/release.sh <version>`. Notarisation usually takes a few minutes.
+5. With the maintainer's OK for this version, run the same without `--dry-run`. Notarisation usually takes a few minutes.
 6. Check the release page and download one tarball to verify it
    (§4).
 7. Publish the crates from the tagged commit, on a clean tree, in dependency order:
@@ -79,7 +126,8 @@ script under `set -x` or `bash -x`.
    replaced, so publish after the Forgejo release succeeded. If publishing fails after
    the tag exists, fix the cause and release the next patch version. The script's last
    line names this step and the next.
-8. Create the GitHub release with the same tarballs, which publishes the npm packages,
+8. Create the GitHub release with the same tarballs (after a run on jadzia, downloaded
+   from the Forgejo release), which publishes the npm packages,
    and watch the run (§7).
 9. Render the Homebrew formula from the published crate, check it and commit it to the
    tap (§6). A pre-release (`1.1.0-rc.1`) gets no formula: the tap carries stable
@@ -154,6 +202,11 @@ All four print the bare version. `Identifier=airs` is the signed file's name.
 
 The script never moves, deletes or re-creates an existing tag. Where it stopped decides
 what to do.
+
+On jadzia, `release-mac --status` names the failed run and `release-mac --log <run>` shows
+where it stopped. Its checkout stays in the run's folder until the next run of this
+project. The keychain commands below work only on worf; from another host use `tea api` with
+the same paths. After cleaning up, run `release-mac --acknowledge <run>`.
 
 **A check or a build failed.** Nothing was signed, tagged or published. Fix the cause,
 commit and push to `main` if code changed, and run the script again.

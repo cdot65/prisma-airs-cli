@@ -1054,9 +1054,9 @@ Notes:
     file of the maintainer;
   - require maintainer approval before workflows run for pull requests from forks
     (repository settings), or disable fork pull request workflows;
-  - keep signing off this runner. If signing moves to `jadzia` ([RELEASING.md](RELEASING.md)),
-    it uses a separate runner registration, user and label that only tag pushes on
-    `main` reach, never `pull_request`.
+  - keep signing off this runner. Releases are signed on `jadzia` too, but by a separate
+    user that no runner ever uses ([RELEASING.md](RELEASING.md) §0). The runner's user must
+    not be able to open that user's home folder.
 - **Caches.** The cargo registry and `target/` are cached per job, keyed on the rustc
   version and `Cargo.lock`. Every run restores them; only a push to `main` saves them,
   because a set per pull request filled the runners' disks. Debug info is off in CI
